@@ -1,0 +1,183 @@
+/* Taxonomy PDF Triage for Obsidian — styles.css */
+
+.callout[data-callout="tnt-1"] {
+  --callout-color: var(--tpt-slot-1-rgb, 255, 212, 0);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-2"] {
+  --callout-color: var(--tpt-slot-2-rgb, 241, 152, 55);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-3"] {
+  --callout-color: var(--tpt-slot-3-rgb, 255, 102, 102);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-4"] {
+  --callout-color: var(--tpt-slot-4-rgb, 95, 178, 54);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-5"] {
+  --callout-color: var(--tpt-slot-5-rgb, 46, 168, 229);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-6"] {
+  --callout-color: var(--tpt-slot-6-rgb, 153, 86, 190);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-7"] {
+  --callout-color: var(--tpt-slot-7-rgb, 229, 110, 238);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-8"] {
+  --callout-color: var(--tpt-slot-8-rgb, 126, 131, 134);
+  --callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="tnt-9"] {
+  --callout-color: var(--tpt-slot-9-rgb, 255, 255, 255);
+  --callout-icon: lucide-highlighter;
+}
+
+.tpt-modal-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin-bottom: 10px;
+}
+
+.tpt-stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tpt-stat-pill {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-preview-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+
+.tpt-slot-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--background-secondary);
+}
+
+.tpt-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.tpt-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background-color: var(--tpt-swatch-color, #ffd400);
+  border: 1px solid var(--background-modifier-border);
+  flex-shrink: 0;
+}
+
+.tpt-slot-label {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-quote-list {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-quote-item {
+  margin-bottom: 4px;
+}
+
+.tpt-quote-page {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-skipped-details {
+  margin-bottom: 12px;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-skipped-list {
+  margin: 6px 0 0 16px;
+  padding: 0;
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--text-muted);
+}
+
+.tpt-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tpt-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tpt-progress-status {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.tpt-import-textarea {
+  width: 100%;
+  min-height: 180px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-privacy-box {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.tpt-palette-source {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.tpt-slot-row-readonly {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}

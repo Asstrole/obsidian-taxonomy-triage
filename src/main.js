@@ -1,0 +1,1549 @@
+/* Taxonomy PDF Triage for Obsidian (MIT)
+ *
+ * Optional AI first pass that proposes taxonomy-colored highlights for PDFs,
+ * keeps only quotes verified verbatim against the PDF text layer, and builds
+ * colored visual summary callout cards. Pure Web + Obsidian APIs (Desktop & Mobile).
+ */
+/* global TriageCore */
+"use strict";
+
+const {
+  Plugin,
+  Notice,
+  Modal,
+  PluginSettingTab,
+  Setting,
+  FuzzySuggestModal,
+  TFile,
+  MarkdownView,
+  requestUrl,
+  loadPdfJs,
+  normalizePath,
+} = require("obsidian");
+
+const SECRET_IDS = {
+  gemini: "taxonomy-pdf-triage-gemini",
+  openai: "taxonomy-pdf-triage-openai",
+  zotero: "taxonomy-pdf-triage-zotero",
+};
+
+const DEFAULT_SETTINGS = {
+  provider: "gemini",
+  geminiModel: "gemini-2.5-flash",
+  openaiBaseURL: "http://localhost:11434/v1",
+  openaiModel: "llama3.1",
+  openaiJsonMode: true,
+  paletteSource: "auto", // "auto" | "own"
+  ownSlots: TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s)),
+  enabledSlots: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+  pagesPerChunk: 8,
+  overlapPages: 1,
+  maxCharsPerChunk: 60000,
+  maxPerPage: 2,
+  destination: "ask", // "ask" | "active" | "companion" | "clipboard"
+  summaryFolder: "",
+  summaryNameTemplate: "{{basename}} AI Taxonomy Summary",
+  zoteroEnabled: false,
+  reuseZotFlowKey: false,
+  tag: "#ai-first-pass",
+  commentPrefix: true,
+  // Fallback storage only when app.secretStorage is unavailable
+  geminiApiKey: "",
+  openaiApiKey: "",
+  zoteroApiKey: "",
+};
+
+function setCssVar(el, name, val) {
+  if (!el) return;
+  if (typeof el.setCssProps === "function") {
+    el.setCssProps({ [name]: val });
+  } else if (el.style && typeof el.style.setProperty === "function") {
+    el.style.setProperty(name, val);
+  }
+}
+
+function removeCssVar(el, name) {
+  if (el && el.style && typeof el.style.removeProperty === "function") {
+    el.style.removeProperty(name);
+  }
+}
+
+async function httpObsidian({ url, method = "GET", headers = {}, body = undefined, responseType = "text" }) {
+  const req = {
+    url,
+    method,
+    headers,
+    throw: false,
+  };
+  if (body !== undefined) {
+    req.body = body;
+    const ct = Object.keys(headers).find((k) => k.toLowerCase() === "content-type");
+    if (ct) req.contentType = headers[ct];
+  }
+  const res = await requestUrl(req);
+  const out = {
+    status: res.status,
+    headers: res.headers || {},
+    text: "",
+    json: null,
+    arrayBuffer: res.arrayBuffer || null,
+  };
+  if (responseType !== "arraybuffer") {
+    out.text = typeof res.text === "string" ? res.text : "";
+    try {
+      out.json = res.json || (out.text ? JSON.parse(out.text) : null);
+    } catch (_) {
+      out.json = null;
+    }
+  }
+  return out;
+}
+
+// ── Modals ────────────────────────────────────────────────────────────────────
+
+class PdfPickerModal extends FuzzySuggestModal {
+  constructor(app, files, onChoose) {
+    super(app);
+    this.files = files;
+    this.onChoose = onChoose;
+    this.setPlaceholder("Select a vault PDF to analyze…");
+  }
+  getItems() {
+    return this.files;
+  }
+  getItemText(file) {
+    return file.path;
+  }
+  onChooseItem(file) {
+    this.onChoose(file);
+  }
+}
+
+class ProgressModal extends Modal {
+  constructor(app, title, onCancel) {
+    super(app);
+    this.modalTitle = title;
+    this.onCancel = onCancel;
+    this.statusEl = null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: this.modalTitle });
+    const wrap = contentEl.createDiv({ cls: "tpt-progress-wrap" });
+    this.statusEl = wrap.createDiv({ cls: "tpt-progress-status", text: "Preparing PDF text layer…" });
+    const actions = wrap.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => {
+      if (typeof this.onCancel === "function") this.onCancel();
+      this.close();
+    });
+  }
+  setStatus(text) {
+    if (this.statusEl) this.statusEl.setText(text);
+  }
+}
+
+class ConfirmModal extends Modal {
+  constructor(app, title, message, confirmLabel, onConfirm) {
+    super(app);
+    this.modalTitle = title;
+    this.message = message;
+    this.confirmLabel = confirmLabel;
+    this.onConfirm = onConfirm;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: this.modalTitle });
+    contentEl.createDiv({ cls: "tpt-modal-desc", text: this.message });
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const okBtn = actions.createEl("button", { text: this.confirmLabel, cls: "mod-warning" });
+    okBtn.addEventListener("click", async () => {
+      okBtn.disabled = true;
+      try {
+        await this.onConfirm();
+      } finally {
+        this.close();
+      }
+    });
+  }
+}
+
+class PaletteImportModal extends Modal {
+  constructor(app, onImport) {
+    super(app);
+    this.onImport = onImport;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "Import Palette JSON" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Paste a shared { version: 1, slots: { ... } } Palette JSON exported from Taxonomy Note-Taker or Taxonomy PDF Triage.",
+    });
+    const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
+    ta.placeholder = '{ "version": 1, "slots": { "1": { "hex": "#FFD400", "name": "Yellow", "label": "..." } } }';
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const applyBtn = actions.createEl("button", { text: "Import Palette", cls: "mod-cta" });
+    applyBtn.addEventListener("click", async () => {
+      try {
+        const obj = JSON.parse(ta.value);
+        await this.onImport(obj);
+        this.close();
+      } catch (e) {
+        new Notice(`Import failed: ${e.message}`);
+      }
+    });
+  }
+}
+
+class TriagePreviewModal extends Modal {
+  constructor(app, { title, plan, taxonomy, isZoteroMode, hasActiveNote, defaultDest, onConfirm }) {
+    super(app);
+    this.docTitle = title;
+    this.plan = plan;
+    this.taxonomy = taxonomy;
+    this.isZoteroMode = isZoteroMode;
+    this.hasActiveNote = hasActiveNote;
+    this.defaultDest = defaultDest;
+    this.onConfirm = onConfirm;
+    this.selectedSlots = new Set(
+      (taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => s.num)
+    );
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: `Taxonomy PDF Triage — ${this.docTitle}` });
+
+    const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Pages scanned: ${this.plan.pagesScanned}` });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Chunks: ${this.plan.chunks}` });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Verified: ${this.plan.stats.verified}` });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Skipped: ${this.plan.stats.skipped}` });
+
+    const slotsWrap = contentEl.createDiv({ cls: "tpt-preview-slots" });
+    for (const s of this.taxonomy.slots || []) {
+      const slotHl = (this.plan.highlights || []).filter((h) => String(h.slot) === String(s.num));
+      if (!slotHl.length) continue;
+
+      const card = slotsWrap.createDiv({ cls: "tpt-slot-card" });
+      const head = card.createDiv({ cls: "tpt-slot-head" });
+      const cb = head.createEl("input", { type: "checkbox" });
+      cb.checked = this.selectedSlots.has(s.num);
+      cb.addEventListener("change", () => {
+        if (cb.checked) this.selectedSlots.add(s.num);
+        else this.selectedSlots.delete(s.num);
+      });
+
+      const swatch = head.createSpan({ cls: "tpt-swatch" });
+      setCssVar(swatch, "--tpt-swatch-color", s.hex);
+      head.createSpan({ text: `${s.emoji} ${s.name} (${slotHl.length})` });
+      if (s.label) {
+        card.createDiv({ cls: "tpt-slot-label", text: s.label });
+      }
+
+      const ul = card.createEl("ul", { cls: "tpt-quote-list" });
+      for (const h of slotHl.slice(0, 3)) {
+        const li = ul.createEl("li", { cls: "tpt-quote-item" });
+        const preview = h.text.length > 160 ? h.text.slice(0, 157) + "…" : h.text;
+        li.createSpan({ text: `“${preview}” ` });
+        const reloc = h.relocatedFrom ? ` (relocated from p. ${h.relocatedFrom})` : "";
+        li.createSpan({ cls: "tpt-quote-page", text: `— p. ${h.pageLabel}${reloc}` });
+      }
+      if (slotHl.length > 3) {
+        ul.createEl("li", { cls: "tpt-quote-page", text: `…and ${slotHl.length - 3} more verified passage(s)` });
+      }
+    }
+
+    if (!this.plan.highlights || !this.plan.highlights.length) {
+      slotsWrap.createDiv({
+        cls: "tpt-modal-desc",
+        text: "No passages passed verbatim verification. If this is a scanned PDF without an embedded text layer, OCR it first.",
+      });
+    }
+
+    if (this.plan.skipped && this.plan.skipped.length) {
+      const details = contentEl.createEl("details", { cls: "tpt-skipped-details" });
+      details.createEl("summary", { text: `Skipped / unverified proposals (${this.plan.skipped.length})` });
+      const sul = details.createEl("ul", { cls: "tpt-skipped-list" });
+      for (const sk of this.plan.skipped) {
+        const q = (sk.quote || "").slice(0, 100);
+        sul.createEl("li", { text: `[${sk.reason}] p.${sk.page || "?"} (slot ${sk.slot || "?"}): ${q}` });
+      }
+    }
+
+    let chosenDest = this.defaultDest;
+    if (chosenDest === "ask" || (chosenDest === "active" && !this.hasActiveNote)) {
+      chosenDest = this.hasActiveNote ? "active" : "companion";
+    }
+
+    new Setting(contentEl)
+      .setName("Summary destination")
+      .addDropdown((dd) => {
+        dd.addOption("active", "Insert into active note");
+        dd.addOption("companion", "Create companion note");
+        dd.addOption("clipboard", "Copy to clipboard");
+        if (!this.hasActiveNote) {
+          const opt = dd.selectEl.querySelector('option[value="active"]');
+          if (opt) opt.disabled = true;
+        }
+        dd.setValue(chosenDest);
+        dd.onChange((v) => {
+          chosenDest = v;
+        });
+      });
+
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+
+    const summaryOnlyBtn = actions.createEl("button", {
+      text: "Build colored summary only (no PDF highlights)",
+    });
+    summaryOnlyBtn.disabled = !this.plan.highlights || !this.plan.highlights.length;
+    summaryOnlyBtn.addEventListener("click", async () => {
+      summaryOnlyBtn.disabled = true;
+      await this.onConfirm({
+        action: "summary",
+        destination: chosenDest,
+        includeSlots: [...this.selectedSlots],
+      });
+      this.close();
+    });
+
+    const applyBtn = actions.createEl("button", {
+      text: "Apply highlights + build colored summary",
+      cls: "mod-cta",
+    });
+    if (!this.isZoteroMode) {
+      applyBtn.disabled = true;
+      applyBtn.title = "PDF highlights require Zotero mode";
+    } else if (!this.plan.highlights || !this.plan.highlights.length) {
+      applyBtn.disabled = true;
+    }
+    applyBtn.addEventListener("click", async () => {
+      applyBtn.disabled = true;
+      await this.onConfirm({
+        action: "apply",
+        destination: chosenDest,
+        includeSlots: [...this.selectedSlots],
+      });
+      this.close();
+    });
+  }
+}
+
+// ── Settings Tab ──────────────────────────────────────────────────────────────
+
+class TaxonomyTriageSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    new Setting(containerEl).setName("Privacy & AI Data Disclosure").setHeading();
+    const priv = containerEl.createDiv({ cls: "tpt-privacy-box" });
+    priv.createDiv({
+      text: "PDF text is sent to your chosen endpoint ONLY when you explicitly run an Analyze command. Nothing runs automatically in the background.",
+    });
+    priv.createDiv({
+      text: "To keep PDFs 100% local on your own machine, select OpenAI-Compatible and point the Base URL to Ollama (http://localhost:11434/v1) or LM Studio.",
+    });
+    if (!this.plugin.hasSecretStorage()) {
+      priv.createDiv({
+        text: "Note: This Obsidian version does not expose secretStorage; API keys are stored in the plugin's local data.json.",
+      });
+    }
+
+    new Setting(containerEl).setName("AI Provider (Bring Your Own Key)").setHeading();
+
+    new Setting(containerEl)
+      .setName("Provider")
+      .setDesc("Choose Google Gemini or an OpenAI-compatible / local Ollama endpoint.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("gemini", "Google Gemini API")
+          .addOption("openai", "OpenAI-compatible / Local Ollama / LM Studio")
+          .setValue(this.plugin.settings.provider)
+          .onChange(async (v) => {
+            this.plugin.settings.provider = v;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    if (this.plugin.settings.provider === "gemini") {
+      new Setting(containerEl)
+        .setName("Gemini API key")
+        .setDesc("Stored in Obsidian secretStorage when available.")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setPlaceholder("AIza...")
+            .setValue(this.plugin.getSecret(SECRET_IDS.gemini, "geminiApiKey"))
+            .onChange(async (v) => {
+              await this.plugin.setSecret(SECRET_IDS.gemini, "geminiApiKey", v.trim());
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("Gemini model ID")
+        .addText((t) =>
+          t
+            .setPlaceholder("gemini-2.5-flash")
+            .setValue(this.plugin.settings.geminiModel)
+            .onChange(async (v) => {
+              this.plugin.settings.geminiModel = v.trim() || "gemini-2.5-flash";
+              await this.plugin.saveSettings();
+            })
+        );
+    } else {
+      new Setting(containerEl)
+        .setName("Base URL")
+        .setDesc("Example: http://localhost:11434/v1 (Ollama) or https://api.openai.com/v1")
+        .addText((t) =>
+          t
+            .setPlaceholder("http://localhost:11434/v1")
+            .setValue(this.plugin.settings.openaiBaseURL)
+            .onChange(async (v) => {
+              this.plugin.settings.openaiBaseURL = v.trim() || "http://localhost:11434/v1";
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("API key (optional for local Ollama)")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setPlaceholder("Leave empty for local Ollama")
+            .setValue(this.plugin.getSecret(SECRET_IDS.openai, "openaiApiKey"))
+            .onChange(async (v) => {
+              await this.plugin.setSecret(SECRET_IDS.openai, "openaiApiKey", v.trim());
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("Model ID")
+        .addText((t) =>
+          t
+            .setPlaceholder("llama3.1")
+            .setValue(this.plugin.settings.openaiModel)
+            .onChange(async (v) => {
+              this.plugin.settings.openaiModel = v.trim() || "llama3.1";
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Request JSON object mode")
+        .setDesc("Sends response_format: { type: \"json_object\" }.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.openaiJsonMode).onChange(async (v) => {
+            this.plugin.settings.openaiJsonMode = v;
+            await this.plugin.saveSettings();
+          })
+        );
+    }
+
+    new Setting(containerEl)
+      .setName("Test connection")
+      .setDesc("Sends a tiny test prompt to verify your endpoint and credentials.")
+      .addButton((b) =>
+        b.setButtonText("Test connection").onClick(async () => {
+          b.setDisabled(true);
+          b.setButtonText("Testing…");
+          try {
+            await this.plugin.testConnection();
+            new Notice("Taxonomy PDF Triage: connection succeeded.");
+          } catch (e) {
+            new Notice(`Connection test failed: ${e.message}`);
+          } finally {
+            b.setDisabled(false);
+            b.setButtonText("Test connection");
+          }
+        })
+      );
+
+    // ── Semantic Taxonomy ──────────────────────────────────────────────────
+    new Setting(containerEl).setName("Semantic Taxonomy").setHeading();
+
+    const tax = this.plugin.resolveActiveTaxonomy();
+    const isInherited = tax.source === "taxonomy-notetaker";
+
+    new Setting(containerEl)
+      .setName("Palette source")
+      .setDesc(
+        isInherited
+          ? "Currently inheriting live palette from Taxonomy Note-Taker."
+          : "Using built-in palette (Taxonomy Note-Taker not detected or overridden)."
+      )
+      .addDropdown((dd) =>
+        dd
+          .addOption("auto", "Auto-inherit from Taxonomy Note-Taker")
+          .addOption("own", "Use built-in / custom palette below")
+          .setValue(this.plugin.settings.paletteSource)
+          .onChange(async (v) => {
+            this.plugin.settings.paletteSource = v;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    containerEl.createDiv({
+      cls: "tpt-palette-source",
+      text: isInherited
+        ? "Live slots from Taxonomy Note-Taker (toggle which slots participate in AI triage):"
+        : "Built-in slots (customize hex, name, semantic meaning, and AI participation):",
+    });
+
+    if (isInherited) {
+      for (const slot of tax.slots) {
+        new Setting(containerEl)
+          .setName(`${slot.emoji} Slot ${slot.num}: ${slot.name}`)
+          .setDesc(`${slot.hex} — ${slot.label || "(no meaning set)"}`)
+          .addToggle((tg) =>
+            tg.setValue(slot.enabled).onChange(async (v) => {
+              this.plugin.setSlotEnabled(slot.num, v);
+              await this.plugin.saveSettings();
+            })
+          );
+      }
+    } else {
+      for (let i = 0; i < this.plugin.settings.ownSlots.length; i++) {
+        const slot = this.plugin.settings.ownSlots[i];
+        const enabled = this.plugin.settings.enabledSlots.includes(String(slot.num));
+        const row = new Setting(containerEl).setName(`Slot ${slot.num}`);
+        row.addColorPicker((cp) =>
+          cp.setValue(TriageCore.validHex(slot.hex, "#FFD400")).onChange(async (v) => {
+            slot.hex = v.toUpperCase();
+            slot.emoji = TriageCore.nearestEmoji(slot.hex);
+            await this.plugin.saveSettings();
+          })
+        );
+        row.addText((t) =>
+          t
+            .setPlaceholder("Category name")
+            .setValue(slot.name)
+            .onChange(async (v) => {
+              slot.name = v;
+              await this.plugin.saveSettings();
+            })
+        );
+        row.addText((t) =>
+          t
+            .setPlaceholder("Semantic meaning")
+            .setValue(slot.label)
+            .onChange(async (v) => {
+              slot.label = v;
+              await this.plugin.saveSettings();
+            })
+        );
+        row.addToggle((tg) =>
+          tg.setTooltip("Include in AI triage").setValue(enabled).onChange(async (v) => {
+            this.plugin.setSlotEnabled(slot.num, v);
+            await this.plugin.saveSettings();
+          })
+        );
+      }
+    }
+
+    new Setting(containerEl)
+      .setName("Palette JSON sync")
+      .setDesc("Compatible with Taxonomy Note-Taker { version: 1, slots: { ... } } JSON.")
+      .addButton((b) =>
+        b.setButtonText("Copy Palette JSON").onClick(async () => {
+          await this.plugin.copyPaletteJson();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Import Palette JSON…").onClick(() => {
+          new PaletteImportModal(this.app, async (obj) => {
+            await this.plugin.importPaletteJson(obj);
+            this.display();
+          }).open();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Reset Defaults").onClick(async () => {
+          this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+          this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+          await this.plugin.saveSettings();
+          this.display();
+          new Notice("Reset built-in taxonomy palette to defaults.");
+        })
+      );
+
+    // ── Long Document Chunking ─────────────────────────────────────────────
+    new Setting(containerEl).setName("Long Documents & Triage Limits").setHeading();
+
+    new Setting(containerEl)
+      .setName("Pages per chunk")
+      .addText((t) =>
+        t.setValue(String(this.plugin.settings.pagesPerChunk)).onChange(async (v) => {
+          const n = parseInt(v, 10);
+          if (n > 0) {
+            this.plugin.settings.pagesPerChunk = n;
+            await this.plugin.saveSettings();
+          }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Overlap pages between chunks")
+      .addText((t) =>
+        t.setValue(String(this.plugin.settings.overlapPages)).onChange(async (v) => {
+          const n = parseInt(v, 10);
+          if (n >= 0) {
+            this.plugin.settings.overlapPages = n;
+            await this.plugin.saveSettings();
+          }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Max characters per chunk")
+      .addText((t) =>
+        t.setValue(String(this.plugin.settings.maxCharsPerChunk)).onChange(async (v) => {
+          const n = parseInt(v, 10);
+          if (n >= 1000) {
+            this.plugin.settings.maxCharsPerChunk = n;
+            await this.plugin.saveSettings();
+          }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Max highlights per page")
+      .addText((t) =>
+        t.setValue(String(this.plugin.settings.maxPerPage)).onChange(async (v) => {
+          const n = parseInt(v, 10);
+          if (n >= 1) {
+            this.plugin.settings.maxPerPage = n;
+            await this.plugin.saveSettings();
+          }
+        })
+      );
+
+    // ── Summary Output ─────────────────────────────────────────────────────
+    new Setting(containerEl).setName("Colored Summary Output").setHeading();
+
+    new Setting(containerEl)
+      .setName("Default destination")
+      .addDropdown((dd) =>
+        dd
+          .addOption("ask", "Ask in preview modal")
+          .addOption("active", "Insert into active note")
+          .addOption("companion", "Create companion summary note")
+          .addOption("clipboard", "Copy to clipboard")
+          .setValue(this.plugin.settings.destination)
+          .onChange(async (v) => {
+            this.plugin.settings.destination = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Companion summary folder")
+      .setDesc("Leave blank to auto-use ZotFlow's sourceNoteFolder (if loaded) or the PDF's folder.")
+      .addText((t) =>
+        t
+          .setPlaceholder("(Auto)")
+          .setValue(this.plugin.settings.summaryFolder)
+          .onChange(async (v) => {
+            this.plugin.settings.summaryFolder = v.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Companion note name template")
+      .addText((t) =>
+        t
+          .setPlaceholder("{{basename}} AI Taxonomy Summary")
+          .setValue(this.plugin.settings.summaryNameTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.summaryNameTemplate = v.trim() || "{{basename}} AI Taxonomy Summary";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    // ── Optional Zotero Cloud / ZotFlow Integration ────────────────────────
+    new Setting(containerEl).setName("Optional Zotero Cloud / ZotFlow Integration").setHeading();
+
+    new Setting(containerEl)
+      .setName("Enable Zotero PDF highlight mode")
+      .setDesc("Allows pushing verified #ai-first-pass annotations via the Zotero Web API v3.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.zoteroEnabled).onChange(async (v) => {
+          this.plugin.settings.zoteroEnabled = v;
+          await this.plugin.saveSettings();
+          this.display();
+        })
+      );
+
+    if (this.plugin.settings.zoteroEnabled) {
+      new Setting(containerEl)
+        .setName("Reuse ZotFlow's Zotero API key (if configured)")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.reuseZotFlowKey).onChange(async (v) => {
+            this.plugin.settings.reuseZotFlowKey = v;
+            await this.plugin.saveSettings();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Zotero Web API key")
+        .setDesc("Required unless reusing ZotFlow's configured API key.")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setPlaceholder("Zotero API key with write access")
+            .setValue(this.plugin.getSecret(SECRET_IDS.zotero, "zoteroApiKey"))
+            .onChange(async (v) => {
+              await this.plugin.setSecret(SECRET_IDS.zotero, "zoteroApiKey", v.trim());
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("AI annotation tag")
+        .addText((t) =>
+          t
+            .setPlaceholder("#ai-first-pass")
+            .setValue(this.plugin.settings.tag)
+            .onChange(async (v) => {
+              this.plugin.settings.tag = v.trim() || "#ai-first-pass";
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Prefix annotation comments with [AI]")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.commentPrefix).onChange(async (v) => {
+            this.plugin.settings.commentPrefix = v;
+            await this.plugin.saveSettings();
+          })
+        );
+    }
+  }
+}
+
+// ── Main Plugin ───────────────────────────────────────────────────────────────
+
+class TaxonomyPdfTriagePlugin extends Plugin {
+  async onload() {
+    await this.loadSettings();
+
+    this.addSettingTab(new TaxonomyTriageSettingTab(this.app, this));
+
+    this.addCommand({
+      id: "analyze-active-pdf",
+      name: "Analyze PDF (AI first pass)",
+      callback: () => this.runActiveAnalysis(),
+    });
+
+    this.addCommand({
+      id: "analyze-vault-pdf",
+      name: "Analyze a vault PDF…",
+      callback: () => this.openVaultPdfPicker(),
+    });
+
+    this.addCommand({
+      id: "clear-ai-highlights-zotero",
+      name: "Clear [AI] first-pass highlights on this Zotero PDF",
+      checkCallback: (checking) => {
+        if (!this.settings.zoteroEnabled) return false;
+        const target = this.resolveZoteroContext();
+        if (!target) return false;
+        if (!checking) {
+          this.clearZoteroHighlights(target).catch((e) => {
+            console.error("[Taxonomy PDF Triage]", e);
+            new Notice(`Clear failed: ${e.message}`);
+          });
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "copy-palette-json",
+      name: "Copy taxonomy palette JSON",
+      callback: () => this.copyPaletteJson(),
+    });
+
+    this.addCommand({
+      id: "import-palette-json",
+      name: "Import taxonomy palette JSON…",
+      callback: () => {
+        new PaletteImportModal(this.app, (obj) => this.importPaletteJson(obj)).open();
+      },
+    });
+
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (file instanceof TFile && file.extension && file.extension.toLowerCase() === "pdf") {
+          menu.addItem((item) => {
+            item
+              .setTitle("Analyze with Taxonomy PDF Triage")
+              .setIcon("highlighter")
+              .onClick(() => this.analyzeVaultPdf(file));
+          });
+        }
+      })
+    );
+
+    this.app.workspace.onLayoutReady(() => {
+      this.syncBodyCssVars();
+    });
+  }
+
+  onunload() {
+    for (let i = 1; i <= 9; i++) {
+      removeCssVar(document.body, `--tpt-slot-${i}-rgb`);
+    }
+  }
+
+  async loadSettings() {
+    const saved = (await this.loadData()) || {};
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    if (!Array.isArray(this.settings.ownSlots) || !this.settings.ownSlots.length) {
+      this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+    }
+    if (!Array.isArray(this.settings.enabledSlots)) {
+      this.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    }
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+    this.syncBodyCssVars();
+  }
+
+  hasSecretStorage() {
+    return !!(
+      this.app.secretStorage &&
+      typeof this.app.secretStorage.getSecret === "function" &&
+      typeof this.app.secretStorage.setSecret === "function"
+    );
+  }
+
+  getSecret(secretId, fallbackKey) {
+    if (this.hasSecretStorage()) {
+      const val = this.app.secretStorage.getSecret(secretId);
+      if (val) return String(val);
+    }
+    return String(this.settings[fallbackKey] || "");
+  }
+
+  async setSecret(secretId, fallbackKey, val) {
+    if (this.hasSecretStorage()) {
+      await this.app.secretStorage.setSecret(secretId, val);
+      this.settings[fallbackKey] = "";
+    } else {
+      this.settings[fallbackKey] = val;
+    }
+    await this.saveSettings();
+  }
+
+  getZoteroApiKey() {
+    if (this.settings.reuseZotFlowKey) {
+      const zf = this.app.plugins?.plugins?.zotflow;
+      const runtimeKey = zf?.settings?.zoteroapikey;
+      if (runtimeKey) return String(runtimeKey);
+      const secKey = this.app.secretStorage?.getSecret?.("zoteroapikey");
+      if (secKey) return String(secKey);
+    }
+    return this.getSecret(SECRET_IDS.zotero, "zoteroApiKey");
+  }
+
+  resolveActiveTaxonomy() {
+    const tntSlots = this.settings.paletteSource === "auto"
+      ? (this.app.plugins?.plugins?.["taxonomy-notetaker"]?.settings?.slots ?? null)
+      : null;
+    const external = Array.isArray(tntSlots) ? tntSlots : null;
+    return TriageCore.resolveTaxonomy({
+      external,
+      own: this.settings.ownSlots,
+      enabled: this.settings.enabledSlots,
+    });
+  }
+
+  setSlotEnabled(num, isEnabled) {
+    const set = new Set((this.settings.enabledSlots || []).map(String));
+    if (isEnabled) set.add(String(num));
+    else set.delete(String(num));
+    this.settings.enabledSlots = [...set];
+  }
+
+  syncBodyCssVars() {
+    const tax = this.resolveActiveTaxonomy();
+    for (const s of tax.slots) {
+      const [r, g, b] = TriageCore.hexToRgb(s.hex);
+      setCssVar(document.body, `--tpt-slot-${s.num}-rgb`, `${r}, ${g}, ${b}`);
+    }
+  }
+
+  async copyPaletteJson() {
+    const tax = this.resolveActiveTaxonomy();
+    const json = JSON.stringify(TriageCore.buildPaletteJSON(tax.slots), null, 2);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(json);
+      new Notice("Copied taxonomy palette JSON to clipboard.");
+    }
+  }
+
+  async importPaletteJson(obj) {
+    const parsed = TriageCore.parsePaletteJSON(obj);
+    const next = TriageCore.DEFAULT_SLOTS.map((def) => {
+      const inc = parsed[def.num];
+      if (!inc) return Object.assign({}, def);
+      return Object.assign({}, def, {
+        hex: inc.hex,
+        name: inc.name || def.name,
+        label: inc.label,
+        emoji: TriageCore.nearestEmoji(inc.hex),
+      });
+    });
+    this.settings.ownSlots = next;
+    this.settings.paletteSource = "own";
+    await this.saveSettings();
+    new Notice("Imported palette JSON into Taxonomy PDF Triage.");
+  }
+
+  getLlmConfig() {
+    const provider = this.settings.provider || "gemini";
+    if (provider === "gemini") {
+      return {
+        provider: "gemini",
+        apiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
+        model: this.settings.geminiModel || "gemini-2.5-flash",
+      };
+    }
+    return {
+      provider: "openai",
+      baseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
+      apiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
+      model: this.settings.openaiModel || "llama3.1",
+      jsonMode: !!this.settings.openaiJsonMode,
+    };
+  }
+
+  ensureLlmReady(cfg) {
+    if (cfg.provider === "gemini" && !cfg.apiKey) {
+      throw new Error("Set your Gemini API key in Taxonomy PDF Triage settings first.");
+    }
+    if (cfg.provider === "openai" && !cfg.baseURL) {
+      throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
+    }
+  }
+
+  async testConnection() {
+    const cfg = this.getLlmConfig();
+    this.ensureLlmReady(cfg);
+    const tinyPrompt = {
+      system: "Return valid JSON only.",
+      user: "Return {\"ok\":true}.",
+      schema: {
+        type: "OBJECT",
+        properties: { ok: { type: "BOOLEAN" } },
+        required: ["ok"],
+      },
+    };
+    await TriageCore.callLLM(cfg, tinyPrompt, httpObsidian);
+  }
+
+  // ── Target Resolution ─────────────────────────────────────────────────────
+
+  resolveZoteroContext() {
+    const leafView = this.app.workspace.activeLeaf?.view;
+    if (leafView && leafView.getViewType?.() === "zotflow-zotero-reader-view") {
+      const st = leafView.getState?.() || {};
+      if (st.itemKey) {
+        return {
+          mode: "zotero",
+          libraryID: String(st.libraryID || ""),
+          key: String(st.itemKey),
+          attachmentOnly: true,
+          title: leafView.getDisplayText?.() || String(st.itemKey),
+          sourceNoteFile: null,
+        };
+      }
+    }
+    const mdFile = this.app.workspace.getActiveFile();
+    if (mdFile && mdFile.extension === "md") {
+      const cache = this.app.metadataCache.getFileCache(mdFile);
+      const fm = cache?.frontmatter;
+      if (fm && fm["zotero-key"] && fm["library-id"] !== undefined) {
+        return {
+          mode: "zotero",
+          libraryID: String(fm["library-id"]),
+          key: String(fm["zotero-key"]),
+          attachmentOnly: false,
+          title: String(fm.title || mdFile.basename),
+          sourceNoteFile: mdFile,
+        };
+      }
+    }
+    return null;
+  }
+
+  findLinkedPdfInMarkdown(mdFile) {
+    if (!mdFile || mdFile.extension !== "md") return null;
+    const cache = this.app.metadataCache.getFileCache(mdFile);
+    const refs = [...(cache?.embeds || []), ...(cache?.links || [])];
+    for (const ref of refs) {
+      const linkPath = String(ref.link || "").split("#")[0];
+      if (!linkPath) continue;
+      const dest = this.app.metadataCache.getFirstLinkpathDest(linkPath, mdFile.path);
+      if (dest instanceof TFile && dest.extension.toLowerCase() === "pdf") {
+        return dest;
+      }
+    }
+    return null;
+  }
+
+  async runActiveAnalysis() {
+    const activeView = this.app.workspace.activeLeaf?.view;
+    const activeFile = activeView?.file || this.app.workspace.getActiveFile();
+
+    if (activeFile instanceof TFile && activeFile.extension.toLowerCase() === "pdf") {
+      return this.analyzeVaultPdf(activeFile);
+    }
+
+    if (this.settings.zoteroEnabled && activeView?.getViewType?.() === "zotflow-zotero-reader-view") {
+      const zCtx = this.resolveZoteroContext();
+      if (zCtx) return this.analyzeZoteroPdf(zCtx);
+    }
+
+    if (activeFile instanceof TFile && activeFile.extension === "md") {
+      const linkedPdf = this.findLinkedPdfInMarkdown(activeFile);
+      if (linkedPdf) {
+        return this.analyzeVaultPdf(linkedPdf, activeFile);
+      }
+      if (this.settings.zoteroEnabled) {
+        const zCtx = this.resolveZoteroContext();
+        if (zCtx) return this.analyzeZoteroPdf(zCtx);
+      }
+    }
+
+    return this.openVaultPdfPicker();
+  }
+
+  openVaultPdfPicker() {
+    const pdfs = this.app.vault.getFiles().filter((f) => f.extension && f.extension.toLowerCase() === "pdf");
+    if (!pdfs.length) {
+      new Notice("No PDF files found in this vault.");
+      return;
+    }
+    new PdfPickerModal(this.app, pdfs, (file) => {
+      this.analyzeVaultPdf(file);
+    }).open();
+  }
+
+  // ── PDF Extraction via Obsidian loadPdfJs() ───────────────────────────────
+
+  async extractPagesFromBuffer(arrayBuffer) {
+    const pdfjs = await loadPdfJs();
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
+    const doc = await loadingTask.promise;
+    try {
+      let labels = null;
+      try {
+        if (typeof doc.getPageLabels === "function") {
+          labels = await doc.getPageLabels();
+        }
+      } catch (_) {
+        labels = null;
+      }
+
+      const pages = [];
+      for (let i = 0; i < doc.numPages; i++) {
+        const page = await doc.getPage(i + 1);
+        const textContent = await page.getTextContent();
+        const label = Array.isArray(labels) && labels[i] != null && String(labels[i]).trim() !== ""
+          ? String(labels[i])
+          : String(i + 1);
+        pages.push({
+          pageIndex: i,
+          label,
+          view: Array.isArray(page.view) ? [...page.view] : [0, 0, 612, 792],
+          items: TriageCore.itemsFromTextContent(textContent),
+        });
+      }
+      return pages;
+    } finally {
+      try {
+        await doc.destroy();
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  // ── Analysis Workflows ────────────────────────────────────────────────────
+
+  getActiveMarkdownFile(preferred = null) {
+    if (preferred instanceof TFile && preferred.extension === "md") return preferred;
+    const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (mdView?.file) return mdView.file;
+    const active = this.app.workspace.getActiveFile();
+    if (active instanceof TFile && active.extension === "md") return active;
+    return null;
+  }
+
+  async analyzeVaultPdf(pdfFile, preferredNote = null) {
+    let cfg;
+    try {
+      cfg = this.getLlmConfig();
+      this.ensureLlmReady(cfg);
+    } catch (e) {
+      new Notice(e.message);
+      return;
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    let cancelled = false;
+    const progress = new ProgressModal(this.app, `Analyzing ${pdfFile.basename}`, () => {
+      cancelled = true;
+    });
+    progress.open();
+
+    try {
+      progress.setStatus("Reading PDF text layer via PDF.js…");
+      const buf = await this.app.vault.readBinary(pdfFile);
+      const pages = await this.extractPagesFromBuffer(buf);
+
+      const plan = await TriageCore.runTriage({
+        pages,
+        taxonomy,
+        opts: {
+          pagesPerChunk: this.settings.pagesPerChunk,
+          overlapPages: this.settings.overlapPages,
+          maxCharsPerChunk: this.settings.maxCharsPerChunk,
+          maxPerPage: this.settings.maxPerPage,
+        },
+        isCancelled: () => cancelled,
+        onProgress: ({ chunkIndex, totalChunks }) => {
+          progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
+        },
+        llm: (prompt) => TriageCore.callLLM(cfg, prompt, httpObsidian),
+      });
+
+      progress.close();
+      if (cancelled) return;
+
+      const activeNote = this.getActiveMarkdownFile(preferredNote);
+      new TriagePreviewModal(this.app, {
+        title: pdfFile.basename,
+        plan,
+        taxonomy,
+        isZoteroMode: false,
+        hasActiveNote: !!activeNote,
+        defaultDest: this.settings.destination,
+        onConfirm: async ({ destination, includeSlots }) => {
+          await this.emitVaultSummary({
+            pdfFile,
+            activeNote,
+            plan,
+            taxonomy,
+            cfg,
+            destination,
+            includeSlots,
+          });
+        },
+      }).open();
+    } catch (e) {
+      progress.close();
+      if (!cancelled) {
+        console.error("[Taxonomy PDF Triage]", e);
+        new Notice(`Analysis failed: ${e.message}`);
+      }
+    }
+  }
+
+  async analyzeZoteroPdf(zCtx) {
+    let cfg;
+    const zApiKey = this.getZoteroApiKey();
+    try {
+      if (!zApiKey) throw new Error("Set your Zotero API key (or enable ZotFlow key reuse) in settings.");
+      cfg = this.getLlmConfig();
+      this.ensureLlmReady(cfg);
+    } catch (e) {
+      new Notice(e.message);
+      return;
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    let cancelled = false;
+    const progress = new ProgressModal(this.app, `Analyzing ${zCtx.title}`, () => {
+      cancelled = true;
+    });
+    progress.open();
+
+    try {
+      progress.setStatus("Resolving Zotero attachment…");
+      const keyInfo = await TriageCore.zoteroGetKeyInfo(httpObsidian, zApiKey);
+      const userID = String(keyInfo?.userID || "");
+      const libPrefix = TriageCore.libPrefixFor(zCtx.libraryID, userID);
+      const att = await TriageCore.zoteroFindPdfAttachment(httpObsidian, {
+        apiKey: zApiKey,
+        libPrefix,
+        key: zCtx.key,
+      });
+      if (!att) throw new Error("No PDF attachment found for this Zotero item.");
+      const attKey = att.key || att.data?.key;
+      const docTitle = att.data?.title || zCtx.title || attKey;
+
+      progress.setStatus("Downloading PDF from Zotero Cloud…");
+      const buf = await TriageCore.zoteroDownloadFile(httpObsidian, {
+        apiKey: zApiKey,
+        libPrefix,
+        attKey,
+      });
+      if (cancelled) return;
+
+      progress.setStatus("Extracting PDF text layer…");
+      const pages = await this.extractPagesFromBuffer(buf);
+
+      const plan = await TriageCore.runTriage({
+        pages,
+        taxonomy,
+        opts: {
+          pagesPerChunk: this.settings.pagesPerChunk,
+          overlapPages: this.settings.overlapPages,
+          maxCharsPerChunk: this.settings.maxCharsPerChunk,
+          maxPerPage: this.settings.maxPerPage,
+        },
+        isCancelled: () => cancelled,
+        onProgress: ({ chunkIndex, totalChunks }) => {
+          progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
+        },
+        llm: (prompt) => TriageCore.callLLM(cfg, prompt, httpObsidian),
+      });
+
+      progress.close();
+      if (cancelled) return;
+
+      const activeNote = this.getActiveMarkdownFile(zCtx.sourceNoteFile);
+      new TriagePreviewModal(this.app, {
+        title: docTitle,
+        plan,
+        taxonomy,
+        isZoteroMode: true,
+        hasActiveNote: !!activeNote,
+        defaultDest: this.settings.destination,
+        onConfirm: async ({ action, destination, includeSlots }) => {
+          let annKeyMap = new Map();
+          let createdCount = 0;
+          let dupSkipped = 0;
+          if (action === "apply") {
+            const res = await this.pushZoteroHighlights({
+              apiKey: zApiKey,
+              libPrefix,
+              attKey,
+              plan,
+              taxonomy,
+              includeSlots,
+            });
+            annKeyMap = res.annKeyMap;
+            createdCount = res.createdCount;
+            dupSkipped = res.dupSkipped;
+          }
+          await this.emitZoteroSummary({
+            zCtx,
+            attKey,
+            libPrefix,
+            docTitle,
+            activeNote,
+            plan,
+            taxonomy,
+            cfg,
+            destination,
+            includeSlots,
+            annKeyMap,
+            withAnnLinks: action === "apply",
+          });
+          if (action === "apply") {
+            new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+          }
+        },
+      }).open();
+    } catch (e) {
+      progress.close();
+      if (!cancelled) {
+        console.error("[Taxonomy PDF Triage]", e);
+        new Notice(`Zotero analysis failed: ${e.message}`);
+      }
+    }
+  }
+
+  async pushZoteroHighlights({ apiKey, libPrefix, attKey, plan, taxonomy, includeSlots }) {
+    const slotMap = new Map((taxonomy.slots || []).map((s) => [String(s.num), s]));
+    const includeSet = new Set((includeSlots || []).map(String));
+    const existingRes = await httpObsidian({
+      url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(attKey)}/children?itemType=annotation`,
+      method: "GET",
+      headers: { "Zotero-API-Key": apiKey, "Zotero-API-Version": "3" },
+    });
+    const existingKeysByPageText = new Set();
+    if (Array.isArray(existingRes.json)) {
+      for (const ch of existingRes.json) {
+        try {
+          const pos = JSON.parse(ch.data?.annotationPosition || "{}");
+          const txt = String(ch.data?.annotationText || "").trim();
+          if (txt) existingKeysByPageText.add(`${pos.pageIndex ?? 0}::${txt}`);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    }
+
+    const toCreate = [];
+    const targetHighlights = [];
+    let dupSkipped = 0;
+
+    for (const h of plan.highlights || []) {
+      if (!includeSet.has(String(h.slot))) continue;
+      const sig = `${h.pageIndex}::${String(h.text || "").trim()}`;
+      if (existingKeysByPageText.has(sig)) {
+        dupSkipped++;
+        continue;
+      }
+      const slot = slotMap.get(String(h.slot));
+      if (!slot) continue;
+      toCreate.push(
+        TriageCore.buildWebAnnotation(h, slot, {
+          parentKey: attKey,
+          tag: this.settings.tag || "#ai-first-pass",
+          commentPrefix: this.settings.commentPrefix !== false,
+        })
+      );
+      targetHighlights.push(h);
+    }
+
+    const created = toCreate.length
+      ? await TriageCore.zoteroCreateItems(httpObsidian, { apiKey, libPrefix, items: toCreate })
+      : {};
+    const annKeyMap = new Map();
+    for (let i = 0; i < targetHighlights.length; i++) {
+      if (created[i]) annKeyMap.set(targetHighlights[i].id, created[i]);
+    }
+
+    this.app.commands?.executeCommandById?.("zotflow:sync-all-libraries");
+    return { annKeyMap, createdCount: Object.keys(created).length, dupSkipped };
+  }
+
+  async clearZoteroHighlights(zCtx) {
+    const zApiKey = this.getZoteroApiKey();
+    if (!zApiKey) throw new Error("Set your Zotero API key in settings.");
+    const keyInfo = await TriageCore.zoteroGetKeyInfo(httpObsidian, zApiKey);
+    const libPrefix = TriageCore.libPrefixFor(zCtx.libraryID, String(keyInfo?.userID || ""));
+    const att = await TriageCore.zoteroFindPdfAttachment(httpObsidian, {
+      apiKey: zApiKey,
+      libPrefix,
+      key: zCtx.key,
+    });
+    if (!att) throw new Error("No PDF attachment found for this Zotero item.");
+    const attKey = att.key || att.data?.key;
+    const tag = this.settings.tag || "#ai-first-pass";
+    const { keys, version } = await TriageCore.zoteroListTaggedChildKeys(httpObsidian, {
+      apiKey: zApiKey,
+      libPrefix,
+      attKey,
+      tag,
+    });
+    if (!keys.length) {
+      new Notice(`No ${tag} annotations found on this PDF.`);
+      return;
+    }
+    new ConfirmModal(
+      this.app,
+      "Clear [AI] First-Pass Highlights",
+      `Delete ${keys.length} annotation(s) tagged ${tag} from this Zotero PDF? Manual highlights will remain untouched.`,
+      `Delete ${keys.length} AI highlight(s)`,
+      async () => {
+        const deleted = await TriageCore.zoteroDeleteItems(httpObsidian, {
+          apiKey: zApiKey,
+          libPrefix,
+          keys,
+          version,
+        });
+        this.app.commands?.executeCommandById?.("zotflow:sync-all-libraries");
+        new Notice(`Cleared ${deleted} ${tag} highlight(s).`);
+      }
+    ).open();
+  }
+
+  // ── Summary Writers ───────────────────────────────────────────────────────
+
+  resolveSummaryFolder(fallbackDir = "") {
+    const configured = String(this.settings.summaryFolder || "").trim();
+    if (configured) return normalizePath(configured);
+    const zfFolder = this.app.plugins?.plugins?.zotflow?.settings?.sourceNoteFolder;
+    if (zfFolder && String(zfFolder).trim()) return normalizePath(String(zfFolder).trim());
+    return fallbackDir ? normalizePath(fallbackDir) : "";
+  }
+
+  async ensureFolder(folderPath) {
+    if (!folderPath) return;
+    const parts = normalizePath(folderPath).split("/").filter(Boolean);
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(cur)) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (_) {
+          /* already exists */
+        }
+      }
+    }
+  }
+
+  async writeSummaryToDestination({ destination, activeNote, companionPath, sourceLink, cfg, buildBlock }) {
+    this.syncBodyCssVars();
+
+    if (destination === "clipboard") {
+      const block = buildBlock("");
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(block);
+        new Notice("Copied colored taxonomy summary to clipboard.");
+      }
+      return;
+    }
+
+    if (destination === "active" && activeNote instanceof TFile) {
+      const block = buildBlock(activeNote.path);
+      let replaced = false;
+      await this.app.vault.process(activeNote, (content) => {
+        const next = TriageCore.upsertSummaryBlock(content, block);
+        if (next !== null) {
+          replaced = true;
+          return next;
+        }
+        return content;
+      });
+      if (!replaced) {
+        const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (mdView && mdView.file?.path === activeNote.path && mdView.editor) {
+          const cur = mdView.editor.getCursor();
+          mdView.editor.replaceRange("\n" + block + "\n", cur);
+        } else {
+          await this.app.vault.process(activeNote, (content) =>
+            content ? `${content.replace(/\s+$/, "")}\n\n${block}\n` : `${block}\n`
+          );
+        }
+      }
+      new Notice(`Saved colored taxonomy summary in ${activeNote.basename}.`);
+      return;
+    }
+
+    // Companion note
+    const normPath = normalizePath(companionPath);
+    const parentDir = normPath.includes("/") ? normPath.slice(0, normPath.lastIndexOf("/")) : "";
+    await this.ensureFolder(parentDir);
+
+    const block = buildBlock(normPath);
+    const existing = this.app.vault.getAbstractFileByPath(normPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.process(existing, (content) => {
+        const next = TriageCore.upsertSummaryBlock(content, block);
+        if (next !== null) return next;
+        return content ? `${content.replace(/\s+$/, "")}\n\n${block}\n` : `${block}\n`;
+      });
+      await this.app.workspace.openLinkText(normPath, "", false);
+      new Notice(`Updated companion summary note: ${existing.basename}`);
+      return;
+    }
+
+    const fm = [
+      "---",
+      `source-pdf: "${sourceLink.replace(/"/g, '\\"')}"`,
+      `generated: ${new Date().toISOString().slice(0, 10)}`,
+      `ai-provider: ${cfg.provider}`,
+      `ai-model: ${cfg.model}`,
+      "tags:",
+      "  - ai-first-pass",
+      "---",
+      "",
+      block,
+      "",
+    ].join("\n");
+    const created = await this.app.vault.create(normPath, fm);
+    await this.app.workspace.openLinkText(created.path, "", false);
+    new Notice(`Created companion summary note: ${created.basename}`);
+  }
+
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots }) {
+    const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
+    const baseName = TriageCore.sanitizeFileName(
+      (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
+    );
+    const companionPath = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
+
+    await this.writeSummaryToDestination({
+      destination,
+      activeNote,
+      companionPath,
+      sourceLink: `[[${pdfFile.path}]]`,
+      cfg,
+      buildBlock: (notePath) =>
+        TriageCore.formatObsidianSummary(plan, taxonomy, {
+          title: pdfFile.basename,
+          provider: cfg.provider,
+          model: cfg.model,
+          includeSlots,
+          linkFor: (h) =>
+            this.app.fileManager.generateMarkdownLink(
+              pdfFile,
+              notePath || "",
+              `#page=${h.pageIndex + 1}`,
+              `p. ${h.pageLabel}`
+            ),
+        }),
+    });
+  }
+
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks }) {
+    const folder = this.resolveSummaryFolder("");
+    const baseName = TriageCore.sanitizeFileName(
+      (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
+    );
+    const companionPath = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
+    const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+
+    await this.writeSummaryToDestination({
+      destination,
+      activeNote,
+      companionPath,
+      sourceLink: `zotero://open-pdf/${zPrefix}/items/${attKey}`,
+      cfg,
+      buildBlock: () =>
+        TriageCore.formatObsidianSummary(plan, taxonomy, {
+          title: docTitle,
+          provider: cfg.provider,
+          model: cfg.model,
+          includeSlots,
+          linkFor: (h) => {
+            const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
+            const url = annKey
+              ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}&annotation=${annKey}`
+              : `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`;
+            return `[p. ${h.pageLabel}](${url})`;
+          },
+        }),
+    });
+  }
+}
+
+module.exports = TaxonomyPdfTriagePlugin;

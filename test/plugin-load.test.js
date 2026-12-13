@@ -1,0 +1,166 @@
+"use strict";
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+
+function createStubObsidian() {
+  class Plugin {
+    constructor(app, manifest) {
+      this.app = app;
+      this.manifest = manifest;
+      this._commands = [];
+      this._settingTabs = [];
+      this._events = [];
+    }
+    addCommand(cmd) {
+      this._commands.push(cmd);
+      return cmd;
+    }
+    addSettingTab(tab) {
+      this._settingTabs.push(tab);
+    }
+    registerEvent(ev) {
+      this._events.push(ev);
+    }
+    async loadData() {
+      return {};
+    }
+    async saveData() {}
+  }
+
+  class Notice {
+    constructor(msg) {
+      this.message = msg;
+    }
+  }
+  class Modal {
+    constructor(app) {
+      this.app = app;
+      this.contentEl = {};
+    }
+    open() {}
+    close() {}
+  }
+  class PluginSettingTab {
+    constructor(app, plugin) {
+      this.app = app;
+      this.plugin = plugin;
+      this.containerEl = {};
+    }
+  }
+  class Setting {
+    constructor() {}
+    setName() { return this; }
+    setDesc() { return this; }
+    setHeading() { return this; }
+    addDropdown() { return this; }
+    addText() { return this; }
+    addToggle() { return this; }
+    addButton() { return this; }
+    addColorPicker() { return this; }
+  }
+  class FuzzySuggestModal extends Modal {}
+  class TFile {}
+  class MarkdownView {}
+
+  return {
+    Plugin,
+    Notice,
+    Modal,
+    PluginSettingTab,
+    Setting,
+    FuzzySuggestModal,
+    TFile,
+    MarkdownView,
+    requestUrl: async () => ({ status: 200, headers: {}, text: "{}", json: {} }),
+    loadPdfJs: async () => ({}),
+    normalizePath: (p) => String(p || "").replace(/\/+/g, "/").replace(/^\/|\/$/g, ""),
+  };
+}
+
+describe("obsidian plugin load & taxonomy inheritance", () => {
+  it("loads cleanly, registers >=5 commands and settings tab, resolves live vs fallback taxonomy, and unloads cleanly", async () => {
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const removedProps = [];
+    const setProps = [];
+
+    globalThis.document = {
+      body: {
+        style: {
+          setProperty(k, v) { setProps.push([k, v]); },
+          removeProperty(k) { removedProps.push(k); },
+        },
+      },
+    };
+
+    Module._load = function (request, parent, isMain) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      const PluginClass = require("../main.js");
+      const mockApp = {
+        workspace: {
+          on: () => ({}),
+          onLayoutReady: (cb) => cb(),
+          getActiveFile: () => null,
+          getActiveViewOfType: () => null,
+        },
+        vault: {
+          getFiles: () => [],
+        },
+        metadataCache: {
+          getFileCache: () => null,
+        },
+        plugins: {
+          plugins: {
+            "taxonomy-notetaker": {
+              settings: {
+                slots: [
+                  { num: "1", hex: "#123456", name: "Custom Slot One", label: "Custom meaning one" },
+                  { num: "2", hex: "#ABCDEF", name: "", label: "" },
+                ],
+              },
+            },
+          },
+        },
+      };
+
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.0.0" });
+      await plugin.onload();
+
+      assert.ok(plugin._commands.length >= 5, `expected >= 5 commands, got ${plugin._commands.length}`);
+      const ids = plugin._commands.map((c) => c.id);
+      for (const expected of [
+        "analyze-active-pdf",
+        "analyze-vault-pdf",
+        "clear-ai-highlights-zotero",
+        "copy-palette-json",
+        "import-palette-json",
+      ]) {
+        assert.ok(ids.includes(expected), `missing command ${expected}`);
+      }
+      assert.equal(plugin._settingTabs.length, 1);
+
+      const liveTax = plugin.resolveActiveTaxonomy();
+      assert.equal(liveTax.source, "taxonomy-notetaker");
+      assert.equal(liveTax.slots.length, 1);
+      assert.equal(liveTax.slots[0].name, "Custom Slot One");
+
+      delete mockApp.plugins.plugins["taxonomy-notetaker"];
+      const fallbackTax = plugin.resolveActiveTaxonomy();
+      assert.equal(fallbackTax.source, "built-in");
+      assert.equal(fallbackTax.slots.length, 9);
+
+      plugin.onunload();
+      assert.equal(removedProps.length, 9);
+      assert.ok(setProps.length > 0);
+    } finally {
+      Module._load = origLoad;
+      delete globalThis.document;
+    }
+  });
+});
