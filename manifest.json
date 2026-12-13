@@ -1,9 +1,9 @@
 {
   "id": "taxonomy-pdf-triage",
   "name": "Taxonomy PDF Triage",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minAppVersion": "1.5.0",
-  "description": "Optional AI first pass for PDFs: verbatim-verified taxonomy highlights, colored summary callouts, and zero-overlap Excalidraw Visual Books (with offline highlight mode & Zotero links). Bring your own key or local model.",
+  "description": "Optional AI first pass for PDFs: verbatim-verified taxonomy highlights, colored summary callouts, Excalidraw & shareable PDF Visual Books (with offline highlight mode & Zotero links). Bring your own key or local model.",
   "author": "Asstrole",
   "authorUrl": "https://github.com/Asstrole",
   "isDesktopOnly": false

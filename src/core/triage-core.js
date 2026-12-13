@@ -1218,7 +1218,7 @@
     return s ? `${block}\n\n${s}` : `${block}\n`;
   }
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
+  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1240,9 +1240,29 @@
     metaParts.push(`${(plan.skipped || []).length} skipped`);
     metaParts.push("AI first pass: verify before citing");
 
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .map((v) => {
+        if (!v || typeof v !== "object") return "";
+        if (v.markdownLink && String(v.markdownLink).trim()) return String(v.markdownLink).trim();
+        if (v.url && String(v.url).trim()) {
+          const lbl = String(v.label || "Visual Output").trim();
+          return `[${lbl}](${String(v.url).trim()})`;
+        }
+        return "";
+      })
+      .filter(Boolean);
+
+    const headerLines = [
+      `> [!info] 📊 AI Taxonomy Summary — ${title}`,
+      `> ${metaParts.join(" · ")}`,
+    ];
+    if (validVisualLinks.length) {
+      headerLines.push(`> **Visual Outputs:** ${validVisualLinks.join(" · ")}`);
+    }
+
     const blocks = [
       SUMMARY_START,
-      `> [!info] 📊 AI Taxonomy Summary — ${title}\n> ${metaParts.join(" · ")}`,
+      headerLines.join("\n"),
     ];
 
     for (const s of slots) {
@@ -1320,7 +1340,7 @@
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
+  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1344,6 +1364,17 @@
       `<h1>📊 AI Taxonomy Summary — ${escapeHtml(title)}</h1>`,
       `<p>${escapeHtml(metaParts.join(" · "))}</p>`,
     ];
+
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .filter((v) => v && typeof v === "object" && (v.href || v.url))
+      .map((v) => {
+        const href = String(v.href || v.url).trim();
+        const label = String(v.label || "Visual Output").trim();
+        return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+      });
+    if (validVisualLinks.length) {
+      parts.push(`<p><strong>🎨 Visual Outputs:</strong> ${validVisualLinks.join(" · ")}</p>`);
+    }
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;

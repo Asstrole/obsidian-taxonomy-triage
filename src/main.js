@@ -48,8 +48,9 @@ const DEFAULT_SETTINGS = {
   reuseZotFlowKey: false,
   tag: "#ai-first-pass",
   commentPrefix: true,
-  // Excalidraw Visual Books
+  // Excalidraw & Shareable PDF Visual Books
   visualBookEnabledInPreview: true,
+  visualBookAlsoExportPdf: false,
   visualBookFolder: "Visual Summaries",
   visualBookFileTemplate: "VS — {{title}}",
   visualBookLayout: "bento", // "bento" | "radial" | "flow"
@@ -293,19 +294,32 @@ class VisualBookConflictModal extends Modal {
 }
 
 class OfflineVisualBookModal extends Modal {
-  constructor(app, { title, groups, sourceSummary, defaultLayout, defaultTheme, onConfirm }) {
+  constructor(app, {
+    title,
+    groups,
+    sourceSummary,
+    defaultLayout,
+    defaultTheme,
+    defaultExportExcalidraw = true,
+    defaultExportPdf = false,
+    hasExcalidraw = true,
+    onConfirm,
+  }) {
     super(app);
     this.docTitle = title;
     this.groups = groups;
     this.sourceSummary = sourceSummary;
     this.layout = defaultLayout || "bento";
     this.theme = defaultTheme || "auto";
+    this.exportExcalidraw = Boolean(defaultExportExcalidraw);
+    this.exportPdf = Boolean(defaultExportPdf);
+    this.hasExcalidraw = Boolean(hasExcalidraw);
     this.onConfirm = onConfirm;
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: `🎨 Offline Excalidraw Visual Book — ${this.docTitle}` });
+    contentEl.createEl("h3", { text: `🎨 Offline Visual Book — ${this.docTitle}` });
     const totalQuotes = this.groups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: "Mode: Offline / Zero AI" });
@@ -323,6 +337,24 @@ class OfflineVisualBookModal extends Modal {
       setCssVar(swatch, "--tpt-swatch-color", g.slot.hex);
       head.createSpan({ text: `${g.slot.emoji} ${g.slot.name} (${g.quotes.length})` });
       if (g.slot.label) card.createDiv({ cls: "tpt-slot-label", text: g.slot.label });
+    }
+
+    const fmtPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
+    const exRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const exCheck = exRow.createEl("input", { type: "checkbox" });
+    exCheck.checked = this.exportExcalidraw;
+    exRow.createSpan({ text: "🎨 Generate Excalidraw Visual Book (.excalidraw.md)" });
+
+    const pdfRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
+    pdfCheck.checked = this.exportPdf;
+    pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
+
+    if (!this.hasExcalidraw) {
+      fmtPanel.createDiv({
+        cls: "tpt-vb-hint",
+        text: "Excalidraw plugin not detected — PDF Visual Books open natively in Obsidian's built-in PDF viewer.",
+      });
     }
 
     new Setting(contentEl)
@@ -354,9 +386,21 @@ class OfflineVisualBookModal extends Modal {
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const genBtn = actions.createEl("button", { text: "🎨 Generate Visual Book", cls: "mod-cta" });
+    const syncGenState = () => {
+      genBtn.disabled = !exCheck.checked && !pdfCheck.checked;
+    };
+    exCheck.addEventListener("change", syncGenState);
+    pdfCheck.addEventListener("change", syncGenState);
+    syncGenState();
+
     genBtn.addEventListener("click", async () => {
       genBtn.disabled = true;
-      await this.onConfirm({ layout: this.layout, theme: this.theme });
+      await this.onConfirm({
+        layout: this.layout,
+        theme: this.theme,
+        exportExcalidraw: exCheck.checked,
+        exportPdf: pdfCheck.checked,
+      });
       this.close();
     });
   }
@@ -371,6 +415,8 @@ class TriagePreviewModal extends Modal {
     hasActiveNote,
     defaultDest,
     visualBookEnabled,
+    visualBookAlsoExportPdf = false,
+    hasExcalidraw = true,
     visualBookLayout,
     visualBookTheme,
     researchProfiles,
@@ -385,6 +431,8 @@ class TriagePreviewModal extends Modal {
     this.hasActiveNote = hasActiveNote;
     this.defaultDest = defaultDest;
     this.visualBookEnabled = visualBookEnabled !== false;
+    this.visualBookAlsoExportPdf = Boolean(visualBookAlsoExportPdf);
+    this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
     this.researchProfiles = Array.isArray(researchProfiles) ? researchProfiles : [];
@@ -495,12 +543,24 @@ class TriagePreviewModal extends Modal {
         });
     }
 
-    // Excalidraw Visual Book controls
+    // Excalidraw & Shareable PDF Visual Book controls
     const vbPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
     const vbRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
     const vbCheck = vbRow.createEl("input", { type: "checkbox" });
     vbCheck.checked = this.visualBookEnabled;
     vbRow.createSpan({ text: "🎨 Also generate Excalidraw Visual Book (.excalidraw.md)" });
+
+    const pdfRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
+    pdfCheck.checked = this.visualBookAlsoExportPdf;
+    pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
+
+    if (!this.hasExcalidraw) {
+      vbPanel.createDiv({
+        cls: "tpt-vb-hint",
+        text: "Excalidraw plugin not detected — PDF Visual Books open natively in Obsidian's built-in PDF viewer.",
+      });
+    }
 
     let vbLayout = this.visualBookLayout;
     let vbTheme = this.visualBookTheme;
@@ -536,15 +596,24 @@ class TriagePreviewModal extends Modal {
       vbTheme = thmSel.value;
     });
 
-    const payloadFor = (action, forceVb = false) => ({
-      action,
-      destination: chosenDest,
-      includeSlots: [...this.selectedSlots],
-      generateVisualBook: forceVb ? true : vbCheck.checked,
-      visualBookLayout: vbLayout,
-      visualBookTheme: vbTheme,
-      profileId: chosenProfileId,
-    });
+    const payloadFor = (action, forceVb = false) => {
+      let genEx = vbCheck.checked;
+      let genPdf = pdfCheck.checked;
+      if (forceVb && !genEx && !genPdf) {
+        if (this.hasExcalidraw) genEx = true;
+        else genPdf = true;
+      }
+      return {
+        action,
+        destination: chosenDest,
+        includeSlots: [...this.selectedSlots],
+        generateVisualBook: genEx,
+        generatePdf: genPdf,
+        visualBookLayout: vbLayout,
+        visualBookTheme: vbTheme,
+        profileId: chosenProfileId,
+      };
+    };
 
     const hasHighlights = Boolean(this.plan.highlights && this.plan.highlights.length);
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
@@ -987,9 +1056,31 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     // ── Excalidraw Visual Books ────────────────────────────────────────────
     new Setting(containerEl).setName("Excalidraw Visual Books").setHeading();
 
+    const hasExcalidrawInstalled = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    if (!hasExcalidrawInstalled) {
+      containerEl.createDiv({
+        cls: "tpt-modal-desc",
+        text: "Tip: Excalidraw plugin is not currently installed — enable Shareable PDF Visual Books (.pdf) below to view vector Visual Books natively in Obsidian's built-in PDF viewer.",
+      });
+    }
+
+    new Setting(containerEl)
+      .setName("Also export shareable PDF Visual Book (.pdf)")
+      .setDesc(
+        hasExcalidrawInstalled
+          ? "Exports a crisp, infinitely sharp vector PDF poster alongside (or instead of) the Excalidraw canvas."
+          : "Exports a self-contained vector PDF Visual Book that opens natively in Obsidian's built-in PDF viewer (zero Excalidraw plugin required)."
+      )
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.visualBookAlsoExportPdf).onChange(async (v) => {
+          this.plugin.settings.visualBookAlsoExportPdf = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
     new Setting(containerEl)
       .setName("Visual Book folder")
-      .setDesc("Vault folder where generated .excalidraw.md Visual Books are saved.")
+      .setDesc("Vault folder where generated .excalidraw.md and .pdf Visual Books are saved.")
       .addText((t) =>
         t
           .setPlaceholder("Visual Summaries")
@@ -1964,6 +2055,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       const activeNote = this.getActiveMarkdownFile(preferredNote);
       const zCtx = activeNote ? this.resolveZoteroContext() : null;
+      const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
       new TriagePreviewModal(this.app, {
         title: pdfFile.basename,
         plan,
@@ -1971,22 +2063,35 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: false,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
+        visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
-        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+        onConfirm: async ({
+          action,
+          destination,
+          includeSlots,
+          generateVisualBook,
+          generatePdf,
+          visualBookLayout,
+          visualBookTheme,
+          profileId,
+        }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+            this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           await this.saveSettings();
 
+          const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
           const activeProfile = this.getResearchProfileById(profileId);
           const needSynthesis =
-            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -1998,20 +2103,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null };
 
-          if (action !== "visual-book-only") {
-            await this.emitVaultSummary({
-              pdfFile,
-              activeNote,
-              plan,
-              taxonomy,
-              cfg,
-              destination,
-              includeSlots,
-              projectConnections: synthesis.projectConnections,
-            });
-          }
-
-          if (generateVisualBook || action === "visual-book-only") {
+          let visualLinks = [];
+          if (wantAnyVisual) {
             const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
             const vbInput = VisualBookCore.buildVisualBookFromPlan({
               plan,
@@ -2032,13 +2125,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               includeSlots,
               linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
             });
-            await this.generateAndSaveVisualBook({
+            const vbRes = await this.generateAndSaveVisualBook({
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
               sourceNote: activeNote,
               zCtx,
               titleMeta: noteMeta,
+              generateExcalidraw: !!generateVisualBook,
+              generatePdf: !!generatePdf,
+            });
+            visualLinks = vbRes?.visualLinks || [];
+          }
+
+          if (action !== "visual-book-only") {
+            await this.emitVaultSummary({
+              pdfFile,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              projectConnections: synthesis.projectConnections,
+              visualLinks,
             });
           }
         },
@@ -2156,6 +2266,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (cancelled) return;
 
       const activeNote = this.getActiveMarkdownFile(zCtx.sourceNoteFile);
+      const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
       new TriagePreviewModal(this.app, {
         title: docTitle,
         plan,
@@ -2163,14 +2274,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: canPushHighlights,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
+        visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
-        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+        onConfirm: async ({
+          action,
+          destination,
+          includeSlots,
+          generateVisualBook,
+          generatePdf,
+          visualBookLayout,
+          visualBookTheme,
+          profileId,
+        }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+            this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
@@ -2193,9 +2316,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             dupSkipped = res.dupSkipped;
           }
 
+          const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
           const activeProfile = this.getResearchProfileById(profileId);
           const needSynthesis =
-            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -2207,28 +2331,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null };
 
-          if (action !== "visual-book-only") {
-            await this.emitZoteroSummary({
-              zCtx,
-              attKey,
-              libPrefix,
-              docTitle,
-              activeNote,
-              plan,
-              taxonomy,
-              cfg,
-              destination,
-              includeSlots,
-              annKeyMap,
-              withAnnLinks: action === "apply" && canPushHighlights,
-              projectConnections: synthesis.projectConnections,
-            });
-            if (action === "apply" && canPushHighlights) {
-              new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
-            }
-          }
-
-          if (generateVisualBook || action === "visual-book-only") {
+          let visualLinks = [];
+          if (wantAnyVisual) {
             const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
             const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
             const parentKey = await this.resolveZoteroParentKey(zCtx, { apiKey: zApiKey, libPrefix, cachedParentKey: cached?.parentKey });
@@ -2256,7 +2360,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                   : `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`;
               },
             });
-            await this.generateAndSaveVisualBook({
+            const vbRes = await this.generateAndSaveVisualBook({
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
@@ -2264,7 +2368,32 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               zCtx: Object.assign({}, zCtx, { parentKey: parentKey || zCtx.parentKey || "" }),
               libPrefixOverride: libPrefix,
               titleMeta: noteMeta,
+              generateExcalidraw: !!generateVisualBook,
+              generatePdf: !!generatePdf,
             });
+            visualLinks = vbRes?.visualLinks || [];
+          }
+
+          if (action !== "visual-book-only") {
+            await this.emitZoteroSummary({
+              zCtx,
+              attKey,
+              libPrefix,
+              docTitle,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              annKeyMap,
+              withAnnLinks: action === "apply" && canPushHighlights,
+              projectConnections: synthesis.projectConnections,
+              visualLinks,
+            });
+            if (action === "apply" && canPushHighlights) {
+              new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+            }
           }
         },
       }).open();
@@ -2474,7 +2603,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null }) {
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
@@ -2494,6 +2623,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          visualLinks,
           linkFor: (h) =>
             this.app.fileManager.generateMarkdownLink(
               pdfFile,
@@ -2505,7 +2635,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
-  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null }) {
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder("");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
@@ -2526,6 +2656,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          visualLinks,
           linkFor: (h) => {
             const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
             const url = annKey
@@ -2689,14 +2820,66 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { file: created, status: "created" };
   }
 
-  async upsertVisualBookBannerInNote(noteFile, vbFile) {
-    if (!this.settings.visualBookInsertLinkInNote || !(noteFile instanceof TFile) || !(vbFile instanceof TFile)) {
+  async writeVisualBookPdfSafely(targetPdfPath, pdfBytes) {
+    const normPath = normalizePath(targetPdfPath);
+    const parentDir = normPath.includes("/") ? normPath.slice(0, normPath.lastIndexOf("/")) : "";
+    await this.ensureFolder(parentDir);
+
+    const buf =
+      pdfBytes instanceof Uint8Array
+        ? pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength)
+        : pdfBytes;
+    const existing = this.app.vault.getAbstractFileByPath(normPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modifyBinary(existing, buf);
+      return { file: existing, status: "updated" };
+    }
+    const created = await this.app.vault.createBinary(normPath, buf);
+    return { file: created, status: "created" };
+  }
+
+  buildVisualOutputLinks({ excalidrawFile = null, pdfFile = null } = {}) {
+    const links = [];
+    if (excalidrawFile instanceof TFile) {
+      const targetNoMd = excalidrawFile.path.replace(/\.md$/i, "");
+      links.push({
+        label: "Excalidraw Visual Book",
+        markdownLink: `🎨 [[${targetNoMd}|Excalidraw Visual Book]]`,
+      });
+    }
+    if (pdfFile instanceof TFile) {
+      links.push({
+        label: "PDF Visual Book",
+        markdownLink: `📄 [[${pdfFile.path}|PDF Visual Book]]`,
+      });
+    }
+    return links;
+  }
+
+  async upsertVisualBookBannerInNote(noteFile, filesOrSingle) {
+    if (!this.settings.visualBookInsertLinkInNote || !(noteFile instanceof TFile)) {
       return;
     }
-    const targetNoMd = vbFile.path.replace(/\.md$/i, "");
-    const banner = `🎨 [[${targetNoMd}|Visual Book (Excalidraw): ${vbFile.basename.replace(/\.excalidraw$/i, "")}]]`;
+    let excalidrawFile = null;
+    let pdfFile = null;
+    if (filesOrSingle instanceof TFile) {
+      if (filesOrSingle.path.toLowerCase().endsWith(".pdf")) pdfFile = filesOrSingle;
+      else excalidrawFile = filesOrSingle;
+    } else if (filesOrSingle && typeof filesOrSingle === "object") {
+      excalidrawFile = filesOrSingle.excalidrawFile instanceof TFile ? filesOrSingle.excalidrawFile : null;
+      pdfFile = filesOrSingle.pdfFile instanceof TFile ? filesOrSingle.pdfFile : null;
+    }
+    const parts = [];
+    if (excalidrawFile) {
+      const targetNoMd = excalidrawFile.path.replace(/\.md$/i, "");
+      parts.push(`🎨 [[${targetNoMd}|Visual Book (Excalidraw): ${excalidrawFile.basename.replace(/\.excalidraw$/i, "")}]]`);
+    }
+    if (pdfFile) {
+      parts.push(`📄 [[${pdfFile.path}|Visual Book (PDF): ${pdfFile.basename}]]`);
+    }
+    if (!parts.length) return;
     await this.app.vault.process(noteFile, (content) =>
-      TriageCore.upsertVisualBookLinkBanner(content, banner)
+      TriageCore.upsertVisualBookLinkBanner(content, parts.join("  ·  "))
     );
   }
 
@@ -2772,12 +2955,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
   }
 
-  async generateAndSaveVisualBook({ vbInput, layout, theme, sourceNote = null, zCtx = null, libPrefixOverride = "", titleMeta = {} }) {
+  async generateAndSaveVisualBook({
+    vbInput,
+    layout,
+    theme,
+    sourceNote = null,
+    zCtx = null,
+    libPrefixOverride = "",
+    titleMeta = {},
+    generateExcalidraw = true,
+    generatePdf = false,
+  }) {
+    if (!generateExcalidraw && !generatePdf) {
+      return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
+    }
     const effTheme = this.resolveEffectiveVisualBookTheme(theme);
-    const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
-      layout: layout || this.settings.visualBookLayout || "bento",
-      theme: effTheme,
-    });
+    const effLayout = layout || this.settings.visualBookLayout || "bento";
 
     const { fullPath, shortTitle } = this.resolveVisualBookPath({
       title: titleMeta.title || vbInput.title,
@@ -2786,28 +2979,53 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       author: titleMeta.author,
     });
 
-    const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
-    if (!writeRes.file) {
-      new Notice("Visual Book generation cancelled.");
-      return null;
+    let excalidrawFile = null;
+    if (generateExcalidraw) {
+      const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+      });
+      const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
+      if (writeRes.file) {
+        excalidrawFile = writeRes.file;
+      } else if (!generatePdf) {
+        new Notice("Visual Book generation cancelled.");
+        return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
+      }
     }
 
-    const vbFile = writeRes.file;
-    if (sourceNote instanceof TFile) {
+    let pdfFile = null;
+    if (generatePdf) {
+      const pdfTargetPath = excalidrawFile
+        ? excalidrawFile.path.replace(/\.excalidraw\.md$/i, ".pdf")
+        : fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+      const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+        obsidianVaultName: this.app.vault.getName?.() || "",
+      });
+      const pdfWrite = await this.writeVisualBookPdfSafely(pdfTargetPath, pdfRes.bytes);
+      pdfFile = pdfWrite.file;
+    }
+
+    const visualLinks = this.buildVisualOutputLinks({ excalidrawFile, pdfFile });
+
+    if (sourceNote instanceof TFile && (excalidrawFile || pdfFile)) {
       try {
-        await this.upsertVisualBookBannerInNote(sourceNote, vbFile);
+        await this.upsertVisualBookBannerInNote(sourceNote, { excalidrawFile, pdfFile });
       } catch (e) {
         console.warn("[Taxonomy PDF Triage] Could not insert Visual Book banner:", e);
       }
     }
 
+    const primaryFileForZotero = excalidrawFile || pdfFile;
     let zRes = null;
-    if (zCtx && this.settings.zoteroEnabled && this.settings.visualBookAutoAttachZotero) {
+    if (primaryFileForZotero && zCtx && this.settings.zoteroEnabled && this.settings.visualBookAutoAttachZotero) {
       try {
         zRes = await this.attachVisualBookToZotero({
           zCtx,
-          vbFile,
-          shortTitle: vbFile.basename.replace(/\.excalidraw$/i, "") || shortTitle,
+          vbFile: primaryFileForZotero,
+          shortTitle: primaryFileForZotero.basename.replace(/\.excalidraw$/i, "") || shortTitle,
           libPrefixOverride,
         });
       } catch (e) {
@@ -2816,18 +3034,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     }
 
-    await this.openVisualBookFile(vbFile);
-
     const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    if (excalidrawFile && hasExcalidraw) {
+      await this.openVisualBookFile(excalidrawFile);
+    } else if (pdfFile) {
+      await this.openVisualBookFile(pdfFile);
+    } else if (excalidrawFile) {
+      await this.openVisualBookFile(excalidrawFile);
+    }
+
+    const savedLabels = [];
+    if (excalidrawFile) savedLabels.push(excalidrawFile.path);
+    if (pdfFile) savedLabels.push(pdfFile.path);
     const baseMsg = zRes
-      ? `Created Visual Book and linked it to Zotero item ${zRes.parentKey}.`
-      : `Saved Visual Book: ${vbFile.path}`;
-    if (!hasExcalidraw) {
-      new Notice(`${baseMsg} (Install the Excalidraw plugin to view the interactive canvas; Markdown fallback is included.)`, 6000);
+      ? `Created Visual Book (${savedLabels.join(" + ")}) and linked it to Zotero item ${zRes.parentKey}.`
+      : `Saved Visual Book: ${savedLabels.join(" + ")}`;
+    if (excalidrawFile && !hasExcalidraw && !pdfFile) {
+      new Notice(`${baseMsg} (Install Excalidraw to edit the canvas, or enable PDF export for native viewing.)`, 6000);
     } else {
       new Notice(baseMsg, 4500);
     }
-    return vbFile;
+    return { excalidrawFile, pdfFile, visualLinks };
   }
 
   // ── Offline / Zero-AI Annotation Readers & Visual Book Builder ────────────
@@ -3097,6 +3324,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     const noteMeta = this.extractMetadataFromNote(activeNote, resolvedZCtx?.title || activeNote?.basename || "Document");
     const totalQuotes = groups.reduce((acc, g) => acc + g.quotes.length, 0);
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
 
     new OfflineVisualBookModal(this.app, {
       title: noteMeta.title,
@@ -3104,9 +3332,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       sourceSummary: sourceLabel,
       defaultLayout: this.settings.visualBookLayout,
       defaultTheme: this.settings.visualBookTheme,
-      onConfirm: async ({ layout, theme }) => {
+      defaultExportExcalidraw: hasExcalidraw,
+      defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+      hasExcalidraw,
+      onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf }) => {
         this.settings.visualBookLayout = layout;
         this.settings.visualBookTheme = theme;
+        this.settings.visualBookAlsoExportPdf = !!exportPdf;
         await this.saveSettings();
 
         const linkedPdf = activeNote ? this.findLinkedPdfInMarkdown(activeNote) : null;
@@ -3132,9 +3364,102 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           sourceNote: activeNote,
           zCtx: resolvedZCtx,
           titleMeta: noteMeta,
+          generateExcalidraw: !!exportExcalidraw,
+          generatePdf: !!exportPdf,
         });
       },
     }).open();
+  }
+
+  /**
+   * Public Layer 1 handoff API called by obsidian-taxonomy-notetaker (1.4.0+)
+   * from TaxonomyDigestModal to export filtered Digest passages as an Excalidraw
+   * and/or Shareable PDF Visual Book with full topology, theme & Zotero link support.
+   */
+  async generateVisualBookFromDigest({
+    title = "",
+    groups = [],
+    sourceNote = null,
+    zCtx = null,
+    citekey = "",
+    subtitle = "",
+    citation = "",
+    pdfPath = "",
+  } = {}) {
+    const cleanGroups = (Array.isArray(groups) ? groups : []).filter(
+      (g) => g && g.slot && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    if (!cleanGroups.length) {
+      new Notice("No coded passages available to build a Visual Book.");
+      return null;
+    }
+
+    const activeNote = sourceNote instanceof TFile ? sourceNote : this.getActiveMarkdownFile(null);
+    const resolvedZCtx = zCtx || (activeNote ? this.resolveZoteroContext() : null);
+    const noteMeta = this.extractMetadataFromNote(activeNote, title || resolvedZCtx?.title || activeNote?.basename || "Digest Visual Book");
+    const finalMeta = Object.assign({}, noteMeta, {
+      title: String(title || "").trim() || noteMeta.title,
+      citekey: String(citekey || "").replace(/^@/, "").trim() || noteMeta.citekey,
+      subtitle: String(subtitle || "").trim() || noteMeta.subtitle,
+      citation: String(citation || "").trim() || noteMeta.citation,
+    });
+    const totalQuotes = cleanGroups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+
+    return await new Promise((resolve) => {
+      let handled = false;
+      const modal = new OfflineVisualBookModal(this.app, {
+        title: finalMeta.title,
+        groups: cleanGroups,
+        sourceSummary: "Taxonomy Digest (Layer 1)",
+        defaultLayout: this.settings.visualBookLayout,
+        defaultTheme: this.settings.visualBookTheme,
+        defaultExportExcalidraw: hasExcalidraw,
+        defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
+        onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf }) => {
+          handled = true;
+          this.settings.visualBookLayout = layout;
+          this.settings.visualBookTheme = theme;
+          this.settings.visualBookAlsoExportPdf = !!exportPdf;
+          await this.saveSettings();
+
+          const linkedPdf = pdfPath || (activeNote ? this.findLinkedPdfInMarkdown(activeNote)?.path || "" : "");
+          const vbInput = {
+            title: finalMeta.title,
+            subtitle: finalMeta.subtitle,
+            citekey: finalMeta.citekey,
+            citation: finalMeta.citation,
+            sourceNotePath: activeNote ? activeNote.path : "",
+            pdfPath: linkedPdf,
+            zoteroParentKey: finalMeta.zoteroKey || (resolvedZCtx && !resolvedZCtx.attachmentOnly ? resolvedZCtx.key : ""),
+            zoteroLibPath: "library",
+            thesis: "",
+            modelLabel: "",
+            dateISO: new Date().toISOString().slice(0, 10),
+            stats: { verified: totalQuotes, skipped: 0, pagesScanned: 0, mode: "offline" },
+            groups: cleanGroups,
+          };
+          const res = await this.generateAndSaveVisualBook({
+            vbInput,
+            layout,
+            theme,
+            sourceNote: activeNote,
+            zCtx: resolvedZCtx,
+            titleMeta: finalMeta,
+            generateExcalidraw: !!exportExcalidraw,
+            generatePdf: !!exportPdf,
+          });
+          resolve(res);
+        },
+      });
+      const origClose = modal.onClose.bind(modal);
+      modal.onClose = () => {
+        origClose();
+        if (!handled) resolve(null);
+      };
+      modal.open();
+    });
   }
 
   findExistingVisualBookByZoteroKey(zoteroKey) {

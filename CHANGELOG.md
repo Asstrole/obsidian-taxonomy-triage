@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 — 2026-12-13
+
+- **Pure-JS Shareable PDF Visual Book Export (`.pdf`):** Added zero-dependency PDF 1.4 vector poster rendering (`renderVisualBookPDF` + `renderVisualBoardSVG` in `visual-book-core.js`, `isDesktopOnly: false`) with crisp circular taxonomy swatch dots, WinAnsi-safe typography, exact byte-offset `xref`, and clickable `/URI` link annotations. Works alongside OR completely without the Excalidraw plugin (opens natively in Obsidian's built-in PDF viewer).
+- **Visual Output Links Inside Summary Notes & Source Banners:** Automatically resolves and inserts clickable links to every generated Visual Book (`.excalidraw.md` and/or `.pdf`) inside the top `> [!info] 📊 AI Taxonomy Summary` header callout (`**Visual Outputs:** ...`) as well as `<!-- TNT_VISUAL_BOOK_LINK_START -->` source-note banners.
+- **Layer 1 Digest Handoff API:** Exposed `generateVisualBookFromDigest(...)` on `TaxonomyPdfTriagePlugin` so `Taxonomy Note-Taker 1.4.0+` can hand off filtered Digest passages directly into Visual Book export (Excalidraw and/or Shareable PDF).
+
 ## 1.2.0 — 2026-12-13
 
 - **Native Excalidraw Visual Books (`.excalidraw.md`):** Added pure-JS deterministic layout engine (`visual-book-core.js`, `isDesktopOnly: false`) generating zero-overlap Excalidraw Visual Books across 3 topologies (**Scholarly Bento Dashboard**, **Concept-Flow Hub**, **Research Arc Storyboard**) and **Dark / Light / Match Obsidian** themes, with 100% dynamic taxonomy colors, clickable `## Element Links`, and a `tpt_generated_hash` manual-edit safety guard.

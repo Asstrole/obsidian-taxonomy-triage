@@ -243,6 +243,57 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(fallbackTax.source, "built-in");
       assert.equal(fallbackTax.slots.length, 9);
 
+      // Test PDF Visual Book write + dual-link visualLinks + banner + Layer 1 digest handoff API
+      assert.equal(typeof plugin.generateVisualBookFromDigest, "function", "Layer 1 handoff method must be exposed");
+      const createdTexts = new Map();
+      const createdBins = new Map();
+      mockApp.vault.getName = () => "TestVault";
+      mockApp.vault.getAbstractFileByPath = (p) => createdTexts.get(p) || createdBins.get(p) || null;
+      mockApp.vault.createFolder = async () => {};
+      mockApp.vault.create = async (p, content) => {
+        const f = Object.assign(new stubObsidian.TFile(), { path: p, basename: p.split("/").pop().replace(/\.md$/, ""), _content: content });
+        createdTexts.set(p, f);
+        return f;
+      };
+      mockApp.vault.createBinary = async (p, ab) => {
+        const f = Object.assign(new stubObsidian.TFile(), { path: p, basename: p.split("/").pop().replace(/\.pdf$/, ""), _bytes: new Uint8Array(ab) });
+        createdBins.set(p, f);
+        return f;
+      };
+      let processedBanner = "";
+      const fakeSourceNote = Object.assign(new stubObsidian.TFile(), { path: "Notes/Study.md", basename: "Study" });
+      mockApp.vault.process = async (_f, fn) => {
+        processedBanner = fn("# Study\nBody.");
+      };
+      plugin.openVisualBookFile = async () => {};
+
+      const vbRes = await plugin.generateAndSaveVisualBook({
+        vbInput: {
+          title: "PDF + Excalidraw Dual Test",
+          dateISO: "2026-12-13",
+          groups: [
+            {
+              slot: { num: "4", hex: "#5FB236", name: "Findings", label: "Outcomes", emoji: "🟢" },
+              takeaways: [],
+              quotes: [{ text: "Verified dual visual book output quote.", pageLabel: "2", linkUrl: "zotero://open-pdf/library/items/ATT1?page=2" }],
+            },
+          ],
+        },
+        layout: "bento",
+        theme: "dark",
+        sourceNote: fakeSourceNote,
+        generateExcalidraw: true,
+        generatePdf: true,
+      });
+      assert.ok(vbRes.excalidrawFile, "expected Excalidraw Visual Book file");
+      assert.ok(vbRes.pdfFile, "expected PDF Visual Book file");
+      assert.equal(vbRes.visualLinks.length, 2, "expected both Excalidraw and PDF links");
+      assert.ok(vbRes.visualLinks[0].markdownLink.includes(".excalidraw|Excalidraw Visual Book]]"));
+      assert.ok(vbRes.visualLinks[1].markdownLink.includes(".pdf|PDF Visual Book]]"));
+      assert.ok(processedBanner.includes("Visual Book (Excalidraw):") && processedBanner.includes("Visual Book (PDF):"));
+      const pdfHeader = Buffer.from(vbRes.pdfFile._bytes.slice(0, 8)).toString("latin1");
+      assert.equal(pdfHeader, "%PDF-1.4");
+
       plugin.onunload();
       assert.equal(removedProps.length, 9);
       assert.ok(setProps.length > 0);

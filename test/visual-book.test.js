@@ -573,4 +573,94 @@ describe("research objectives synthesis grounding & Zotero Visual Book linking",
     assert.equal(parsed.length, 1);
     assert.deepEqual(parsed[0].lenses, ["Methods", "Epistemology"]);
   });
+
+  it("renders visualLinks inside both Obsidian Markdown summary callout and Zotero HTML summary note", () => {
+    const tax = core.resolveTaxonomy();
+    const plan = {
+      pagesScanned: 4,
+      chunks: 1,
+      highlights: [
+        { id: "c0_h1", pageIndex: 0, pageLabel: "1", slot: "4", text: "Verified finding text here.", reason: "Outcome" },
+      ],
+      skipped: [],
+      takeaways: [],
+    };
+    const md = core.formatObsidianSummary(plan, tax, {
+      title: "Visual Links Study",
+      visualLinks: [
+        { label: "Excalidraw Visual Book", markdownLink: "🎨 [[Visual Summaries/VS — Study.excalidraw|Excalidraw Visual Book]]" },
+        { label: "PDF Visual Book", markdownLink: "📄 [[Visual Summaries/VS — Study.pdf|PDF Visual Book]]" },
+      ],
+    });
+    assert.ok(
+      md.includes("> **Visual Outputs:** 🎨 [[Visual Summaries/VS — Study.excalidraw|Excalidraw Visual Book]] · 📄 [[Visual Summaries/VS — Study.pdf|PDF Visual Book]]"),
+      "expected Visual Outputs line inside top [!info] callout"
+    );
+
+    const html = core.formatZoteroSummaryHTML(plan, tax, {
+      title: "Visual Links Study",
+      visualLinks: [
+        { label: "📄 Open PDF Visual Book", href: "zotero://open-pdf/library/items/PDFVB123" },
+        { label: "🎨 Select SVG Visual Board", href: "zotero://select/library/items/SVGVB456" },
+      ],
+    });
+    assert.ok(html.includes("<p><strong>🎨 Visual Outputs:</strong>"), "expected Visual Outputs link bar in Zotero HTML");
+    assert.ok(html.includes('href="zotero://open-pdf/library/items/PDFVB123"'));
+    assert.ok(html.includes('href="zotero://select/library/items/SVGVB456"'));
+  });
+});
+
+describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", () => {
+  for (const layout of ["bento", "radial", "flow"]) {
+    for (const theme of ["dark", "light"]) {
+      it(`renders well-formed SVG and byte-accurate PDF 1.4 for layout=${layout}, theme=${theme}`, () => {
+        const input = makeRichFixtureInput();
+
+        // 1. SVG Vector Poster
+        const svgRes = vb.renderVisualBoardSVG(input, { layout, theme, obsidianVaultName: "ResearchVault" });
+        assert.ok(svgRes.svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+        assert.ok(svgRes.svg.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
+        assert.ok(svgRes.svg.trim().endsWith("</svg>"));
+        assert.ok(svgRes.width > 1000 && svgRes.height > 600);
+        assert.ok(svgRes.svg.includes("<circle "), "SVG should render crisp vector circular swatch dots");
+        assert.ok(svgRes.svg.includes('href="zotero://open-pdf/library/items/PDFKEY11?page=4&amp;annotation=ANN001"'), "SVG should embed clickable XML-escaped zotero:// links");
+        assert.ok(svgRes.svg.includes("Why It Matters"), "SVG should include Why It Matters panel");
+        assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(svgRes.svg), "SVG text should strip raw emoji glyphs in favor of vector dots");
+
+        // 2. Pure-JS PDF 1.4 Vector Poster
+        const pdfRes = vb.renderVisualBookPDF(input, { layout, theme, obsidianVaultName: "ResearchVault" });
+        assert.ok(pdfRes.bytes instanceof Uint8Array);
+        assert.ok(pdfRes.bytes.length > 5000);
+        assert.ok(pdfRes.widthPt > 0 && pdfRes.widthPt <= 14400);
+        assert.ok(pdfRes.heightPt > 0 && pdfRes.heightPt <= 14400);
+        assert.ok(pdfRes.linkCount >= 8, `expected clickable PDF URI link annotations, got ${pdfRes.linkCount}`);
+
+        const raw = Buffer.from(pdfRes.bytes).toString("latin1");
+        assert.ok(raw.startsWith("%PDF-1.4\n"), "PDF must start with %PDF-1.4 header");
+        assert.ok(raw.includes("/BaseFont /Helvetica /Encoding /WinAnsiEncoding"));
+        assert.ok(raw.includes("/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding"));
+        assert.ok(raw.includes("/Subtype /Link"));
+        assert.ok(raw.includes("/URI (zotero://open-pdf/library/items/PDFKEY11?page=4&annotation=ANN001)"));
+        assert.ok(raw.trimEnd().endsWith("%%EOF"));
+
+        // Verify startxref and every single xref byte offset points cleanly to its indirect object!
+        const startXrefMatch = /startxref\n(\d+)\n%%EOF\s*$/.exec(raw);
+        assert.ok(startXrefMatch, "PDF must contain startxref before %%EOF");
+        const xrefPos = Number(startXrefMatch[1]);
+        assert.equal(raw.slice(xrefPos, xrefPos + 4), "xref", "startxref byte offset must point directly to xref");
+
+        const xrefBlock = raw.slice(xrefPos);
+        const objOffsets = [...xrefBlock.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+        assert.ok(objOffsets.length >= 7);
+        for (let i = 0; i < objOffsets.length; i++) {
+          const expectedHeader = `${i + 1} 0 obj\n`;
+          assert.equal(
+            raw.slice(objOffsets[i], objOffsets[i] + expectedHeader.length),
+            expectedHeader,
+            `xref entry ${i + 1} byte offset mismatch`
+          );
+        }
+      });
+    }
+  }
 });

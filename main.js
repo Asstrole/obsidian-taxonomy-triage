@@ -1221,7 +1221,7 @@ const TriageCore = (() => {
     return s ? `${block}\n\n${s}` : `${block}\n`;
   }
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
+  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1243,9 +1243,29 @@ const TriageCore = (() => {
     metaParts.push(`${(plan.skipped || []).length} skipped`);
     metaParts.push("AI first pass: verify before citing");
 
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .map((v) => {
+        if (!v || typeof v !== "object") return "";
+        if (v.markdownLink && String(v.markdownLink).trim()) return String(v.markdownLink).trim();
+        if (v.url && String(v.url).trim()) {
+          const lbl = String(v.label || "Visual Output").trim();
+          return `[${lbl}](${String(v.url).trim()})`;
+        }
+        return "";
+      })
+      .filter(Boolean);
+
+    const headerLines = [
+      `> [!info] 📊 AI Taxonomy Summary — ${title}`,
+      `> ${metaParts.join(" · ")}`,
+    ];
+    if (validVisualLinks.length) {
+      headerLines.push(`> **Visual Outputs:** ${validVisualLinks.join(" · ")}`);
+    }
+
     const blocks = [
       SUMMARY_START,
-      `> [!info] 📊 AI Taxonomy Summary — ${title}\n> ${metaParts.join(" · ")}`,
+      headerLines.join("\n"),
     ];
 
     for (const s of slots) {
@@ -1323,7 +1343,7 @@ const TriageCore = (() => {
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
+  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1347,6 +1367,17 @@ const TriageCore = (() => {
       `<h1>📊 AI Taxonomy Summary — ${escapeHtml(title)}</h1>`,
       `<p>${escapeHtml(metaParts.join(" · "))}</p>`,
     ];
+
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .filter((v) => v && typeof v === "object" && (v.href || v.url))
+      .map((v) => {
+        const href = String(v.href || v.url).trim();
+        const label = String(v.label || "Visual Output").trim();
+        return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+      });
+    if (validVisualLinks.length) {
+      parts.push(`<p><strong>🎨 Visual Outputs:</strong> ${validVisualLinks.join(" · ")}</p>`);
+    }
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -2399,6 +2430,13 @@ const VisualBookCore = (() => {
       });
       const txtX = rect.x + Math.max(padX, Math.floor((rect.width - blk.width) / 2));
       const txtY = rect.y + Math.max(padY, Math.floor((rect.height - blk.height) / 2));
+      const textCustom = {};
+      if (customData && typeof customData === "object") {
+        if (customData.tptParentCardId) textCustom.tptParentCardId = customData.tptParentCardId;
+        if (customData.tptFontWeight) textCustom.tptFontWeight = customData.tptFontWeight;
+        if (customData.tptSwatchColor) textCustom.tptSwatchColor = customData.tptSwatchColor;
+        if (customData.tptSwatchRing) textCustom.tptSwatchRing = customData.tptSwatchRing;
+      }
       const txt = addText({
         x: txtX,
         y: txtY,
@@ -2413,6 +2451,7 @@ const VisualBookCore = (() => {
         containerId: rect.id,
         groupIds,
         link,
+        customData: Object.keys(textCustom).length ? textCustom : undefined,
       });
       rect.boundElements.push({ id: txt.id, type: "text" });
       return { rect, text: txt };
@@ -2600,6 +2639,7 @@ const VisualBookCore = (() => {
       strokeWidth: 0,
       roundness: null,
       groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
     });
 
     let curY = y + padTop;
@@ -2616,6 +2656,7 @@ const VisualBookCore = (() => {
       backgroundColor: T.badgeBg,
       textColor: T.badgeText,
       groupIds: [gid],
+      customData: { tptFontWeight: "bold", tptSwatchColor: T.heroAccent },
     });
 
     // Quick-jump link pills on right (or second row if narrow)
@@ -2643,6 +2684,7 @@ const VisualBookCore = (() => {
           textColor: T.linkBadgeText,
           groupIds: [gid],
           link: p.link,
+          customData: { tptFontWeight: "bold", tptSwatchColor: T.linkBadgeBorder },
         });
         px += p.w + badgeGap;
       }
@@ -2662,7 +2704,7 @@ const VisualBookCore = (() => {
       strokeColor: T.heroTitle,
       groupIds: [gid],
       link: primaryLink,
-      customData: { tptParentCardId: cardRect.id },
+      customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold" },
     });
     curY += titleBlk.height;
 
@@ -2753,13 +2795,15 @@ const VisualBookCore = (() => {
         typeof n.slot === "object" && n.slot
           ? n.slot
           : slotMap.get(String(n.slot || "")) || null;
-      const slotPal = computeSlotPalette(slotObj ? slotObj.hex : "#64748B", T.theme);
+      const rawHex = slotObj ? validHex(slotObj.hex, "#64748B") : "#64748B";
+      const slotPal = computeSlotPalette(rawHex, T.theme);
       const headLine = (slotObj && slotObj.emoji ? `${slotObj.emoji} ` : "") + String(n.label).trim();
       const fullText = n.sublabel ? `${headLine}\n${String(n.sublabel).trim()}` : headLine;
       const lines = wrapTextToWidth(fullText, pillW - pillPadX * 2, 14);
       const blk = measureTextBlock(lines, 14, 1.3);
       return {
         node: n,
+        rawHex,
         pal: slotPal,
         lines,
         blk,
@@ -2828,7 +2872,7 @@ const VisualBookCore = (() => {
       lineHeight: 1.25,
       strokeColor: T.diagramTitle,
       groupIds: [gid],
-      customData: { tptParentCardId: frameRect.id },
+      customData: { tptParentCardId: frameRect.id, tptFontWeight: "bold", tptSwatchColor: T.heroAccent },
     });
     if (subBlk) {
       builder.addText({
@@ -2883,7 +2927,12 @@ const VisualBookCore = (() => {
           verticalAlign: "middle",
           containerId: nRect.id,
           groupIds: [gid],
-          customData: { tptParentCardId: frameRect.id },
+          customData: {
+            tptParentCardId: frameRect.id,
+            tptFirstLineBold: true,
+            tptSwatchColor: m.rawHex,
+            tptSwatchRing: m.pal.border,
+          },
         });
         nRect.boundElements.push({ id: nTxt.id, type: "text" });
         nodeRectById.set(n.id, { rect: nRect, pal: m.pal, row: rIdx, col: posIndex.get(n.id).col });
@@ -3163,7 +3212,12 @@ const VisualBookCore = (() => {
       lineHeight: 1.22,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
+      customData: {
+        tptParentCardId: cardRect.id,
+        tptFontWeight: "bold",
+        tptSwatchColor: validHex(spec.slot.hex, pal.border),
+        tptSwatchRing: pal.border,
+      },
     });
 
     // Count pill on right of header
@@ -3179,7 +3233,7 @@ const VisualBookCore = (() => {
       textColor: pal.pillText,
       strokeWidth: 1,
       groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
+      customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold" },
     });
 
     // Optional semantic label subtitle
@@ -3212,7 +3266,7 @@ const VisualBookCore = (() => {
         lineHeight: 1.2,
         strokeColor: pal.headerText,
         groupIds: [gid],
-        customData: { tptParentCardId: cardRect.id },
+        customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold" },
       });
       curY += 22;
       for (const tw of spec.takeawaySpecs) {
@@ -3247,7 +3301,7 @@ const VisualBookCore = (() => {
           lineHeight: 1.2,
           strokeColor: pal.headerText,
           groupIds: [gid],
-          customData: { tptParentCardId: cardRect.id },
+          customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold" },
         });
         curY += 22;
       }
@@ -3409,7 +3463,12 @@ const VisualBookCore = (() => {
       lineHeight: 1.22,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
+      customData: {
+        tptParentCardId: cardRect.id,
+        tptFontWeight: "bold",
+        tptSwatchColor: pal.border,
+        tptSwatchRing: pal.headerText,
+      },
     });
 
     builder.addBoundPill({
@@ -3424,7 +3483,7 @@ const VisualBookCore = (() => {
       textColor: pal.pillText,
       strokeWidth: 1,
       groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
+      customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold" },
     });
 
     let curY = y + headerH + 16;
@@ -3758,7 +3817,7 @@ const VisualBookCore = (() => {
     return `"${String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
   }
 
-  function renderVisualBookFile(input, opts = {}) {
+  function buildCanvasLayout(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
     const layoutRaw = String(opts.layout || "bento").toLowerCase();
     const layout = layoutRaw === "radial" || layoutRaw === "flow" ? layoutRaw : "bento";
@@ -3789,6 +3848,12 @@ const VisualBookCore = (() => {
     } else {
       bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
     }
+
+    return { builder, bounds, layout, themeName, groups, safeInput };
+  }
+
+  function renderVisualBookFile(input, opts = {}) {
+    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
 
     const appState = {
       theme: builder.theme.theme,
@@ -3897,6 +3962,728 @@ const VisualBookCore = (() => {
       textElements: textEntries,
       bounds,
       topLevelCards: builder.topLevelCards,
+      meta: { layout, theme: themeName, groupCount: groups.length },
+    };
+  }
+
+  // ── Shared Vector Helpers (SVG & Pure-JS PDF 1.4) ─────────────────────────
+
+  const EMOJI_STRIP_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}]+/gu;
+
+  function escapeXml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function cleanVectorLine(line, { isFirstLine = false, hasSwatch = false } = {}) {
+    let s = String(line || "");
+    s = s.replace(/\uFF03/g, "#");
+    s = s.replace(/\u275D\s*/g, ""); // ❝ (quote already starts with “)
+    s = s.replace(/\u25B8\s*/g, "\u2022 "); // ▸ -> •
+    s = s.replace(/\u21B3\s*/g, "\u203A "); // ↳ -> ›
+    s = s.replace(/\u2605\s*/g, "\u2022 "); // ★ -> •
+    s = s.replace(/\u2726\s*/g, "\u2022 "); // ✦ -> •
+    s = s.replace(/\u25C8\s*/g, ""); // ◈ (rendered via vector swatch dot)
+    s = s.replace(EMOJI_STRIP_RE, "");
+    if (isFirstLine && hasSwatch) {
+      s = s.replace(/^\s+/, "");
+    } else {
+      // Preserve intentional hanging indent ("  ") while trimming orphaned space left by leading emoji
+      s = s.replace(/^\s{1}(?=\S)/, "");
+    }
+    return s;
+  }
+
+  function resolveExternalUri(rawLink, opts = {}) {
+    const s = String(rawLink || "").trim();
+    if (!s) return null;
+    if (/^(?:https?:|zotero:|obsidian:)/i.test(s)) return s;
+    const wiki = /^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/.exec(s);
+    if (wiki && opts.obsidianVaultName) {
+      const target = wiki[1].split("#")[0].trim();
+      if (target) {
+        return `obsidian://open?vault=${encodeURIComponent(String(opts.obsidianVaultName))}&file=${encodeURIComponent(target)}`;
+      }
+    }
+    return null;
+  }
+
+  function cornerRadiusForRect(el) {
+    if (!el || !el.roundness) return 0;
+    return Math.min(12, Math.floor(Math.min(el.width, el.height) * 0.24));
+  }
+
+  function computeArrowGeometry(el) {
+    const pts = Array.isArray(el.points) && el.points.length >= 2 ? el.points : [[0, 0], [1, 0]];
+    const p0 = [el.x + pts[0][0], el.y + pts[0][1]];
+    const ctrl = pts.length >= 3 ? [el.x + pts[1][0], el.y + pts[1][1]] : null;
+    const last = pts[pts.length - 1];
+    const p2 = [el.x + last[0], el.y + last[1]];
+    const ref = ctrl || p0;
+    let dx = p2[0] - ref[0];
+    let dy = p2[1] - ref[1];
+    let len = Math.hypot(dx, dy);
+    if (len < 0.001) {
+      dx = p2[0] - p0[0];
+      dy = p2[1] - p0[1];
+      len = Math.hypot(dx, dy) || 1;
+    }
+    const ux = dx / len;
+    const uy = dy / len;
+    const headLen = 10;
+    const headHalfW = 4.6;
+    const lineEnd = [p2[0] - ux * (headLen * 0.68), p2[1] - uy * (headLen * 0.68)];
+    const leftWing = [p2[0] - ux * headLen - uy * headHalfW, p2[1] - uy * headLen + ux * headHalfW];
+    const rightWing = [p2[0] - ux * headLen + uy * headHalfW, p2[1] - uy * headLen - ux * headHalfW];
+    return { p0, ctrl, p2, lineEnd, leftWing, rightWing };
+  }
+
+  function isInnerClippedBand(el) {
+    return (
+      el &&
+      el.type === "rectangle" &&
+      el.strokeWidth === 0 &&
+      !el.roundness &&
+      el.customData &&
+      Boolean(el.customData.tptParentCardId)
+    );
+  }
+
+  // ── Pure-JS Vector SVG Poster Renderer ────────────────────────────────────
+
+  function renderVisualBoardSVG(input, opts = {}) {
+    const { builder, bounds, layout, themeName, groups } = buildCanvasLayout(input, opts);
+    const T = builder.theme;
+    const pad = Math.max(16, Number(opts.padding) || 40);
+    const width = Math.ceil(bounds.width + pad * 2);
+    const height = Math.ceil(bounds.height + pad * 2);
+    const byId = new Map(builder.elements.map((e) => [e.id, e]));
+
+    const defs = [];
+    const clipIdMap = new Map();
+    for (const el of builder.elements) {
+      if (isInnerClippedBand(el)) {
+        const pid = el.customData.tptParentCardId;
+        if (!clipIdMap.has(pid)) {
+          const parent = byId.get(pid);
+          if (parent && parent.type === "rectangle") {
+            const cid = `clip_${pid}`;
+            const r = Math.max(0, cornerRadiusForRect(parent) - 1);
+            defs.push(
+              `<clipPath id="${cid}"><rect x="${parent.x + 1}" y="${parent.y + 1}" width="${Math.max(1, parent.width - 2)}" height="${Math.max(1, parent.height - 2)}" rx="${r}" ry="${r}"/></clipPath>`
+            );
+            clipIdMap.set(pid, cid);
+          }
+        }
+      }
+    }
+
+    const fontStack = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+    const bodyParts = [];
+
+    const wrapLink = (uri, inner) =>
+      uri ? `<a href="${escapeXml(uri)}" xlink:href="${escapeXml(uri)}" target="_blank">${inner}</a>` : inner;
+
+    for (const el of builder.elements) {
+      const uri = resolveExternalUri(el.link, opts);
+
+      if (el.type === "rectangle") {
+        const fill = el.backgroundColor && el.backgroundColor !== "transparent" ? el.backgroundColor : "none";
+        const stroke =
+          el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0 ? el.strokeColor : "none";
+        const rx = cornerRadiusForRect(el);
+        const clipAttr = isInnerClippedBand(el) && clipIdMap.has(el.customData.tptParentCardId)
+          ? ` clip-path="url(#${clipIdMap.get(el.customData.tptParentCardId)})"`
+          : "";
+        const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
+        const rectTag = `<rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}"${rx > 0 ? ` rx="${rx}" ry="${rx}"` : ""} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}${clipAttr}/>`;
+        bodyParts.push(wrapLink(uri, rectTag));
+        continue;
+      }
+
+      if (el.type === "arrow") {
+        const g = computeArrowGeometry(el);
+        const stroke = el.strokeColor || T.arrowNeutral;
+        const sw = el.strokeWidth || 2;
+        const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
+        const d = g.ctrl
+          ? `M ${g.p0[0].toFixed(1)} ${g.p0[1].toFixed(1)} Q ${g.ctrl[0].toFixed(1)} ${g.ctrl[1].toFixed(1)} ${g.lineEnd[0].toFixed(1)} ${g.lineEnd[1].toFixed(1)}`
+          : `M ${g.p0[0].toFixed(1)} ${g.p0[1].toFixed(1)} L ${g.lineEnd[0].toFixed(1)} ${g.lineEnd[1].toFixed(1)}`;
+        const ptsAttr = `${g.p2[0].toFixed(1)},${g.p2[1].toFixed(1)} ${g.leftWing[0].toFixed(1)},${g.leftWing[1].toFixed(1)} ${g.rightWing[0].toFixed(1)},${g.rightWing[1].toFixed(1)}`;
+        bodyParts.push(
+          `<g${opAttr}><path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/><polygon points="${ptsAttr}" fill="${escapeXml(stroke)}"/></g>`
+        );
+        continue;
+      }
+
+      if (el.type === "text") {
+        const cd = el.customData || {};
+        const rawLines = String(el.text || "").split("\n");
+        const fs = Number(el.fontSize) || 16;
+        const lh = Number(el.lineHeight) || 1.32;
+        const lineStep = fs * lh;
+        const container = el.containerId ? byId.get(el.containerId) : null;
+        const isCentered = el.textAlign === "center";
+        const isBoldAll = cd.tptFontWeight === "bold";
+        const isFirstBold = Boolean(cd.tptFirstLineBold);
+        const swatchColor = cd.tptSwatchColor ? validHex(cd.tptSwatchColor, "") : "";
+        const swatchRing = cd.tptSwatchRing ? validHex(cd.tptSwatchRing, swatchColor) : swatchColor;
+        const dotR = fs >= 18 ? 6 : fs >= 14 ? 4.8 : 4;
+        const dotAdvance = dotR * 2 + 7;
+
+        const cleanLines = rawLines.map((ln, idx) =>
+          cleanVectorLine(ln, { isFirstLine: idx === 0, hasSwatch: Boolean(swatchColor) })
+        );
+
+        const groupPieces = [];
+        if (cd.tptEdgeLabel) {
+          groupPieces.push(
+            `<rect x="${el.x - 4}" y="${el.y - 2}" width="${el.width + 8}" height="${el.height + 4}" rx="4" ry="4" fill="${escapeXml(T.edgeLabelBg)}" opacity="0.94"/>`
+          );
+        }
+
+        const blockH = cleanLines.length * lineStep;
+        const startTopY =
+          container && el.verticalAlign === "middle"
+            ? container.y + (container.height - blockH) / 2
+            : el.y;
+        const centerX = container ? container.x + container.width / 2 : el.x + el.width / 2;
+
+        for (let idx = 0; idx < cleanLines.length; idx++) {
+          const line = cleanLines[idx];
+          const baselineY = startTopY + idx * lineStep + fs * 0.86;
+          const bold = isBoldAll || (isFirstBold && idx === 0);
+          const weightAttr = bold ? ' font-weight="700"' : ' font-weight="400"';
+          const drawDot = idx === 0 && Boolean(swatchColor);
+
+          if (isCentered) {
+            if (drawDot) {
+              const estW = measureLineWidth(line, fs) * (bold ? 0.96 : 0.92);
+              const totalW = dotAdvance + estW;
+              const startX = centerX - totalW / 2;
+              const dotCx = startX + dotR;
+              const dotCy = baselineY - fs * 0.32;
+              groupPieces.push(
+                `<circle cx="${dotCx.toFixed(1)}" cy="${dotCy.toFixed(1)}" r="${dotR}" fill="${escapeXml(swatchColor)}" stroke="${escapeXml(swatchRing)}" stroke-width="1.2"/>`
+              );
+              groupPieces.push(
+                `<text x="${(startX + dotAdvance).toFixed(1)}" y="${baselineY.toFixed(1)}" font-family="${fontStack}" font-size="${fs}"${weightAttr} fill="${escapeXml(el.strokeColor)}" text-anchor="start">${escapeXml(line)}</text>`
+              );
+            } else {
+              groupPieces.push(
+                `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" font-family="${fontStack}" font-size="${fs}"${weightAttr} fill="${escapeXml(el.strokeColor)}" text-anchor="middle">${escapeXml(line)}</text>`
+              );
+            }
+          } else {
+            let textX = el.x;
+            if (drawDot) {
+              const dotCx = el.x + dotR + 1;
+              const dotCy = baselineY - fs * 0.34;
+              groupPieces.push(
+                `<circle cx="${dotCx.toFixed(1)}" cy="${dotCy.toFixed(1)}" r="${dotR}" fill="${escapeXml(swatchColor)}" stroke="${escapeXml(swatchRing)}" stroke-width="1.4"/>`
+              );
+              textX = el.x + dotAdvance + 1;
+            }
+            groupPieces.push(
+              `<text x="${textX.toFixed(1)}" y="${baselineY.toFixed(1)}" font-family="${fontStack}" font-size="${fs}"${weightAttr} fill="${escapeXml(el.strokeColor)}" text-anchor="start" xml:space="preserve">${escapeXml(line)}</text>`
+            );
+          }
+        }
+
+        const inner = groupPieces.length > 1 ? `<g>${groupPieces.join("")}</g>` : (groupPieces[0] || "");
+        if (inner) bodyParts.push(wrapLink(uri, inner));
+      }
+    }
+
+    const svg = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
+      defs.length ? `<defs>${defs.join("")}</defs>` : "",
+      `<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(T.canvasBg)}"/>`,
+      `<g transform="translate(${pad},${pad})">`,
+      bodyParts.join("\n"),
+      `</g>`,
+      `</svg>`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return {
+      svg,
+      width,
+      height,
+      bounds,
+      meta: { layout, theme: themeName, groupCount: groups.length },
+    };
+  }
+
+  // ── Pure-JS Self-Contained PDF 1.4 Vector Generator (Zero Dependencies) ───
+
+  // Standard Adobe Type1 Helvetica character widths (per 1000 em units, ASCII 32..126)
+  const HELV_WIDTHS = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+    1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+    333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+    556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+  ];
+
+  const WINANSI_EXTRA = {
+    0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85,
+    0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A,
+    0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92,
+    0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
+    0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C,
+    0x017E: 0x9E, 0x0178: 0x9F,
+  };
+
+  const SCHOLARLY_TRANSLIT = {
+    "\u2192": "->",
+    "\u2190": "<-",
+    "\u2194": "<->",
+    "\u21D2": "=>",
+    "\u2265": ">=",
+    "\u2264": "<=",
+    "\u2260": "!=",
+    "\u2248": "~",
+    "\u2212": "-",
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2015": "\u2014",
+    "\u00A0": " ",
+    "\u2009": " ",
+    "\u202F": " ",
+    "\u200B": "",
+    "\u00AD": "",
+  };
+
+  function toWinAnsiBytes(text) {
+    const bytes = [];
+    for (const ch of Array.from(String(text || ""))) {
+      const repl = SCHOLARLY_TRANSLIT[ch];
+      if (repl !== undefined) {
+        for (const rch of Array.from(repl)) {
+          const rcp = rch.codePointAt(0);
+          if (rcp >= 0x20 && rcp <= 0x7E) bytes.push(rcp);
+          else if (WINANSI_EXTRA[rcp] !== undefined) bytes.push(WINANSI_EXTRA[rcp]);
+        }
+        continue;
+      }
+      const cp = ch.codePointAt(0);
+      if (cp >= 0x20 && cp <= 0x7E) {
+        bytes.push(cp);
+      } else if (cp >= 0xA0 && cp <= 0xFF) {
+        bytes.push(cp);
+      } else if (WINANSI_EXTRA[cp] !== undefined) {
+        bytes.push(WINANSI_EXTRA[cp]);
+      } else {
+        // Decompose Latin Extended characters (e.g. č, ł, ō) cleanly to base ASCII
+        const norm = ch.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+        for (const nch of Array.from(norm)) {
+          const ncp = nch.codePointAt(0);
+          if (ncp >= 0x20 && ncp <= 0x7E) bytes.push(ncp);
+          else if (ncp >= 0xA0 && ncp <= 0xFF) bytes.push(ncp);
+        }
+      }
+    }
+    return bytes;
+  }
+
+  function encodePdfLiteralFromBytes(bytes) {
+    let out = "(";
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i] & 0xFF;
+      if (b === 0x28) out += "\\(";
+      else if (b === 0x29) out += "\\)";
+      else if (b === 0x5C) out += "\\\\";
+      else if (b >= 0x20 && b <= 0x7E) out += String.fromCharCode(b);
+      else out += "\\" + b.toString(8).padStart(3, "0");
+    }
+    return out + ")";
+  }
+
+  function encodePdfInfoUtf16Hex(text) {
+    const s = String(text || "");
+    let hex = "FEFF";
+    for (let i = 0; i < s.length; i++) {
+      hex += s.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+    }
+    return `<${hex}>`;
+  }
+
+  function encodePdfUriLiteral(uri) {
+    let encoded;
+    try {
+      encoded = encodeURI(String(uri || "").trim());
+    } catch (_) {
+      encoded = String(uri || "").trim();
+    }
+    let out = "(";
+    for (let i = 0; i < encoded.length; i++) {
+      const c = encoded.charCodeAt(i);
+      if (c === 0x28) out += "\\(";
+      else if (c === 0x29) out += "\\)";
+      else if (c === 0x5C) out += "\\\\";
+      else if (c >= 0x20 && c <= 0x7E) out += encoded[i];
+      else out += "%" + (c & 0xFF).toString(16).toUpperCase().padStart(2, "0");
+    }
+    return out + ")";
+  }
+
+  function measurePdfHelveticaWidth(bytes, fontSizePt, isBold) {
+    let units = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      if (b >= 32 && b <= 126) units += HELV_WIDTHS[b - 32];
+      else if (b === 0x85 || b === 0x97) units += 1000;
+      else if (b === 0x91 || b === 0x92) units += 222;
+      else if (b === 0x93 || b === 0x94 || b === 0x9B || b === 0x8B) units += 333;
+      else if (b === 0x95) units += 350;
+      else if (b === 0xB7) units += 278;
+      else units += 556;
+    }
+    return (units / 1000) * fontSizePt * (isBold ? 1.055 : 1.0);
+  }
+
+  function pdfNum(n) {
+    const v = Math.round(Number(n) * 100) / 100;
+    return Object.is(v, -0) ? "0" : String(v);
+  }
+
+  function pdfRgb(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return `${(r / 255).toFixed(3)} ${(g / 255).toFixed(3)} ${(b / 255).toFixed(3)}`;
+  }
+
+  function pdfRoundedRectPath(x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    if (rad <= 0.1) {
+      return `${pdfNum(x)} ${pdfNum(y)} ${pdfNum(w)} ${pdfNum(h)} re`;
+    }
+    const k = rad * 0.55228475;
+    const x0 = x;
+    const y0 = y;
+    const x1 = x + w;
+    const y1 = y + h;
+    return [
+      `${pdfNum(x0 + rad)} ${pdfNum(y0)} m`,
+      `${pdfNum(x1 - rad)} ${pdfNum(y0)} l`,
+      `${pdfNum(x1 - rad + k)} ${pdfNum(y0)} ${pdfNum(x1)} ${pdfNum(y0 + rad - k)} ${pdfNum(x1)} ${pdfNum(y0 + rad)} c`,
+      `${pdfNum(x1)} ${pdfNum(y1 - rad)} l`,
+      `${pdfNum(x1)} ${pdfNum(y1 - rad + k)} ${pdfNum(x1 - rad + k)} ${pdfNum(y1)} ${pdfNum(x1 - rad)} ${pdfNum(y1)} c`,
+      `${pdfNum(x0 + rad)} ${pdfNum(y1)} l`,
+      `${pdfNum(x0 + rad - k)} ${pdfNum(y1)} ${pdfNum(x0)} ${pdfNum(y1 - rad + k)} ${pdfNum(x0)} ${pdfNum(y1 - rad)} c`,
+      `${pdfNum(x0)} ${pdfNum(y0 + rad)} l`,
+      `${pdfNum(x0)} ${pdfNum(y0 + rad - k)} ${pdfNum(x0 + rad - k)} ${pdfNum(y0)} ${pdfNum(x0 + rad)} ${pdfNum(y0)} c`,
+      "h",
+    ].join(" ");
+  }
+
+  function pdfCirclePath(cx, cy, r) {
+    const k = r * 0.55228475;
+    return [
+      `${pdfNum(cx + r)} ${pdfNum(cy)} m`,
+      `${pdfNum(cx + r)} ${pdfNum(cy + k)} ${pdfNum(cx + k)} ${pdfNum(cy + r)} ${pdfNum(cx)} ${pdfNum(cy + r)} c`,
+      `${pdfNum(cx - k)} ${pdfNum(cy + r)} ${pdfNum(cx - r)} ${pdfNum(cy + k)} ${pdfNum(cx - r)} ${pdfNum(cy)} c`,
+      `${pdfNum(cx - r)} ${pdfNum(cy - k)} ${pdfNum(cx - k)} ${pdfNum(cy - r)} ${pdfNum(cx)} ${pdfNum(cy - r)} c`,
+      `${pdfNum(cx + k)} ${pdfNum(cy - r)} ${pdfNum(cx + r)} ${pdfNum(cy - k)} ${pdfNum(cx + r)} ${pdfNum(cy)} c`,
+      "h",
+    ].join(" ");
+  }
+
+  function renderVisualBookPDF(input, opts = {}) {
+    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
+    const T = builder.theme;
+    const pad = Math.max(16, Number(opts.padding) || 40);
+    const canvasW = bounds.width + pad * 2;
+    const canvasH = bounds.height + pad * 2;
+    // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
+    const scale = Math.min(0.75, 14000 / Math.max(canvasW, canvasH, 1));
+    const pageW = Math.round(canvasW * scale * 100) / 100;
+    const pageH = Math.round(canvasH * scale * 100) / 100;
+
+    const px = (cx) => (cx + pad) * scale;
+    const py = (cy) => pageH - (cy + pad) * scale;
+    const ps = (len) => len * scale;
+
+    const byId = new Map(builder.elements.map((e) => [e.id, e]));
+    const ops = [];
+
+    // Background fill covering entire poster page
+    ops.push(`${pdfRgb(T.canvasBg)} rg 0 0 ${pdfNum(pageW)} ${pdfNum(pageH)} re f`);
+
+    // Collect clickable link annotations (deduplicated against overlapping identical URIs)
+    const linkAnnots = [];
+    const registerLink = (uri, rectPdf) => {
+      if (!uri) return;
+      const [x1, y1, x2, y2] = rectPdf;
+      if (x2 <= x1 || y2 <= y1) return;
+      const dup = linkAnnots.some(
+        (a) =>
+          a.uri === uri &&
+          Math.min(a.rect[2], x2) > Math.max(a.rect[0], x1) &&
+          Math.min(a.rect[3], y2) > Math.max(a.rect[1], y1)
+      );
+      if (!dup) linkAnnots.push({ uri, rect: [x1, y1, x2, y2] });
+    };
+
+    for (const el of builder.elements) {
+      const uri = resolveExternalUri(el.link, opts);
+
+      if (el.type === "rectangle") {
+        const hasFill = Boolean(el.backgroundColor && el.backgroundColor !== "transparent");
+        const hasStroke = Boolean(el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0);
+        if (!hasFill && !hasStroke) continue;
+
+        const rx = px(el.x);
+        const ry = py(el.y + el.height);
+        const rw = ps(el.width);
+        const rh = ps(el.height);
+        const rad = ps(cornerRadiusForRect(el));
+
+        const clippedParent = isInnerClippedBand(el) ? byId.get(el.customData.tptParentCardId) : null;
+        if (clippedParent && clippedParent.type === "rectangle") {
+          const cx = px(clippedParent.x + 1);
+          const cy = py(clippedParent.y + clippedParent.height - 1);
+          const cw = ps(Math.max(1, clippedParent.width - 2));
+          const ch = ps(Math.max(1, clippedParent.height - 2));
+          const crad = ps(Math.max(0, cornerRadiusForRect(clippedParent) - 1));
+          ops.push(`q ${pdfRoundedRectPath(cx, cy, cw, ch, crad)} W n`);
+        }
+
+        if (hasFill) ops.push(`${pdfRgb(el.backgroundColor)} rg`);
+        if (hasStroke) ops.push(`${pdfRgb(el.strokeColor)} RG ${pdfNum(Math.max(0.5, ps(el.strokeWidth)))} w`);
+        const paintOp = hasFill && hasStroke ? "B" : hasFill ? "f" : "S";
+        ops.push(`${pdfRoundedRectPath(rx, ry, rw, rh, rad)} ${paintOp}`);
+
+        if (clippedParent && clippedParent.type === "rectangle") {
+          ops.push("Q");
+        }
+
+        if (uri) registerLink(uri, [rx, ry, rx + rw, ry + rh]);
+        continue;
+      }
+
+      if (el.type === "arrow") {
+        const g = computeArrowGeometry(el);
+        const stroke = el.strokeColor || T.arrowNeutral;
+        const sw = Math.max(0.75, ps(el.strokeWidth || 2));
+        const p0x = px(g.p0[0]);
+        const p0y = py(g.p0[1]);
+        const e1x = px(g.lineEnd[0]);
+        const e1y = py(g.lineEnd[1]);
+
+        ops.push(`q ${pdfRgb(stroke)} RG ${pdfRgb(stroke)} rg ${pdfNum(sw)} w 1 J 1 j`);
+        if (g.ctrl) {
+          const qx = px(g.ctrl[0]);
+          const qy = py(g.ctrl[1]);
+          // Exact degree elevation from quadratic Bezier (p0, q, e1) to cubic Bezier (p0, c1, c2, e1)
+          const c1x = p0x + (2 / 3) * (qx - p0x);
+          const c1y = p0y + (2 / 3) * (qy - p0y);
+          const c2x = e1x + (2 / 3) * (qx - e1x);
+          const c2y = e1y + (2 / 3) * (qy - e1y);
+          ops.push(`${pdfNum(p0x)} ${pdfNum(p0y)} m ${pdfNum(c1x)} ${pdfNum(c1y)} ${pdfNum(c2x)} ${pdfNum(c2y)} ${pdfNum(e1x)} ${pdfNum(e1y)} c S`);
+        } else {
+          ops.push(`${pdfNum(p0x)} ${pdfNum(p0y)} m ${pdfNum(e1x)} ${pdfNum(e1y)} l S`);
+        }
+        // Vector filled arrowhead
+        ops.push(
+          `${pdfNum(px(g.p2[0]))} ${pdfNum(py(g.p2[1]))} m ${pdfNum(px(g.leftWing[0]))} ${pdfNum(py(g.leftWing[1]))} l ${pdfNum(px(g.rightWing[0]))} ${pdfNum(py(g.rightWing[1]))} l h f Q`
+        );
+        continue;
+      }
+
+      if (el.type === "text") {
+        const cd = el.customData || {};
+        const rawLines = String(el.text || "").split("\n");
+        const fsCanvas = Number(el.fontSize) || 16;
+        const fsPt = ps(fsCanvas);
+        const lh = Number(el.lineHeight) || 1.32;
+        const lineStepCanvas = fsCanvas * lh;
+        const container = el.containerId ? byId.get(el.containerId) : null;
+        const isCentered = el.textAlign === "center";
+        const isBoldAll = cd.tptFontWeight === "bold";
+        const isFirstBold = Boolean(cd.tptFirstLineBold);
+        const swatchColor = cd.tptSwatchColor ? validHex(cd.tptSwatchColor, "") : "";
+        const swatchRing = cd.tptSwatchRing ? validHex(cd.tptSwatchRing, swatchColor) : swatchColor;
+        const dotRCanvas = fsCanvas >= 18 ? 6 : fsCanvas >= 14 ? 4.8 : 4;
+        const dotAdvanceCanvas = dotRCanvas * 2 + 7;
+
+        const cleanLines = rawLines.map((ln, idx) =>
+          cleanVectorLine(ln, { isFirstLine: idx === 0, hasSwatch: Boolean(swatchColor) })
+        );
+
+        if (cd.tptEdgeLabel) {
+          const bx = px(el.x - 4);
+          const by = py(el.y + el.height + 2);
+          const bw = ps(el.width + 8);
+          const bh = ps(el.height + 4);
+          ops.push(`${pdfRgb(T.edgeLabelBg)} rg ${pdfRoundedRectPath(bx, by, bw, bh, ps(4))} f`);
+        }
+
+        const blockHCanvas = cleanLines.length * lineStepCanvas;
+        const startTopY =
+          container && el.verticalAlign === "middle"
+            ? container.y + (container.height - blockHCanvas) / 2
+            : el.y;
+        const centerXCanvas = container ? container.x + container.width / 2 : el.x + el.width / 2;
+        const parentCard = cd.tptParentCardId ? byId.get(cd.tptParentCardId) : null;
+        const availRightCanvas = container
+          ? container.x + container.width - 8
+          : parentCard
+          ? parentCard.x + parentCard.width - 18
+          : el.x + el.width + 20;
+
+        for (let idx = 0; idx < cleanLines.length; idx++) {
+          const lineStr = cleanLines[idx];
+          const bytes = toWinAnsiBytes(lineStr);
+          if (!bytes.length && !(idx === 0 && swatchColor)) continue;
+
+          const baselineYCanvas = startTopY + idx * lineStepCanvas + fsCanvas * 0.85;
+          const bold = isBoldAll || (isFirstBold && idx === 0);
+          const fontTag = bold ? "/F2" : "/F1";
+          const drawDot = idx === 0 && Boolean(swatchColor);
+          const textWidthPt = measurePdfHelveticaWidth(bytes, fsPt, bold);
+          const dotAdvPt = ps(dotAdvanceCanvas);
+          const dotRPt = ps(dotRCanvas);
+
+          let textXPt;
+          let maxLineWPt;
+
+          if (isCentered) {
+            const boxMaxW = container ? ps(container.width - 16) : ps(Math.max(el.width, 40));
+            if (drawDot) {
+              const totalW = Math.min(boxMaxW, dotAdvPt + textWidthPt);
+              const startX = px(centerXCanvas) - totalW / 2;
+              const dotCx = startX + dotRPt;
+              const dotCy = py(baselineYCanvas - fsCanvas * 0.32);
+              ops.push(
+                `${pdfRgb(swatchColor)} rg ${pdfRgb(swatchRing)} RG ${pdfNum(Math.max(0.5, ps(1.2)))} w ${pdfCirclePath(dotCx, dotCy, dotRPt)} B`
+              );
+              textXPt = startX + dotAdvPt;
+              maxLineWPt = Math.max(20, boxMaxW - dotAdvPt);
+            } else {
+              const clampedW = Math.min(boxMaxW, textWidthPt);
+              textXPt = px(centerXCanvas) - clampedW / 2;
+              maxLineWPt = boxMaxW;
+            }
+          } else {
+            let startCanvasX = el.x;
+            if (drawDot) {
+              const dotCx = px(el.x + dotRCanvas + 1);
+              const dotCy = py(baselineYCanvas - fsCanvas * 0.34);
+              ops.push(
+                `${pdfRgb(swatchColor)} rg ${pdfRgb(swatchRing)} RG ${pdfNum(Math.max(0.5, ps(1.3)))} w ${pdfCirclePath(dotCx, dotCy, dotRPt)} B`
+              );
+              startCanvasX = el.x + dotAdvanceCanvas + 1;
+            }
+            textXPt = px(startCanvasX);
+            maxLineWPt = Math.max(24, ps(availRightCanvas - startCanvasX));
+          }
+
+          if (bytes.length) {
+            const tz = textWidthPt > maxLineWPt && textWidthPt > 0
+              ? Math.max(76, Math.floor((maxLineWPt / textWidthPt) * 100))
+              : 100;
+            const tzCmd = tz < 100 ? `${tz} Tz ` : "";
+            const resetTz = tz < 100 ? " 100 Tz" : "";
+            ops.push(
+              `BT ${fontTag} ${pdfNum(fsPt)} Tf ${pdfRgb(el.strokeColor)} rg ${tzCmd}1 0 0 1 ${pdfNum(textXPt)} ${pdfNum(py(baselineYCanvas))} Tm ${encodePdfLiteralFromBytes(bytes)} Tj${resetTz} ET`
+            );
+          }
+        }
+
+        if (uri) {
+          registerLink(uri, [px(el.x), py(el.y + el.height), px(el.x + el.width), py(el.y)]);
+        }
+      }
+    }
+
+    const contentStream = ops.join("\n") + "\n";
+    const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(safeInput.title || "Taxonomy Visual Book"));
+    const subjectLiteral = encodePdfInfoUtf16Hex(
+      cleanVectorLine(`${layout} layout (${themeName} theme) — Taxonomy PDF Triage`)
+    );
+
+    // Assemble PDF 1.4 objects with exact single-byte offsets
+    // Obj 1: Catalog, Obj 2: Info, Obj 3: Pages, Obj 4: Font Regular (/F1), Obj 5: Font Bold (/F2),
+    // Obj 6: Content Stream, Obj 7: Page, Obj 8..: Link Annotations
+    const annotStartId = 8;
+    const annotRefs = linkAnnots.map((_, i) => `${annotStartId + i} 0 R`).join(" ");
+    const pageDictParts = [
+      "/Type /Page",
+      "/Parent 3 0 R",
+      `/MediaBox [0 0 ${pdfNum(pageW)} ${pdfNum(pageH)}]`,
+      "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >>",
+      "/Contents 6 0 R",
+    ];
+    if (linkAnnots.length) {
+      pageDictParts.push(`/Annots [${annotRefs}]`);
+    }
+
+    const objects = [
+      "<< /Type /Catalog /Pages 3 0 R >>",
+      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
+      "<< /Type /Pages /Kids [7 0 R] /Count 1 >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+      `<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream`,
+      `<< ${pageDictParts.join(" ")} >>`,
+    ];
+
+    for (const a of linkAnnots) {
+      const r = a.rect.map(pdfNum).join(" ");
+      objects.push(
+        `<< /Type /Annot /Subtype /Link /Rect [${r}] /Border [0 0 0] /A << /S /URI /URI ${encodePdfUriLiteral(a.uri)} >> >>`
+      );
+    }
+
+    const chunks = [];
+    let byteOffset = 0;
+    const pushStr = (s) => {
+      chunks.push(s);
+      byteOffset += s.length;
+    };
+
+    // Binary header marker per PDF 1.4 spec Section 3.4.1
+    pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+
+    const offsets = [0]; // index 0 = free object
+    for (let i = 0; i < objects.length; i++) {
+      offsets.push(byteOffset);
+      pushStr(`${i + 1} 0 obj\n${objects[i]}\nendobj\n`);
+    }
+
+    const xrefOffset = byteOffset;
+    pushStr(`xref\n0 ${objects.length + 1}\n`);
+    pushStr("0000000000 65535 f \n");
+    for (let i = 1; i < offsets.length; i++) {
+      pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+    }
+    pushStr(
+      `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    );
+
+    const bytes = new Uint8Array(byteOffset);
+    let pos = 0;
+    for (const ch of chunks) {
+      for (let i = 0; i < ch.length; i++) {
+        bytes[pos++] = ch.charCodeAt(i) & 0xFF;
+      }
+    }
+
+    return {
+      bytes,
+      widthPt: pageW,
+      heightPt: pageH,
+      bounds,
+      linkCount: linkAnnots.length,
       meta: { layout, theme: themeName, groupCount: groups.length },
     };
   }
@@ -4304,6 +5091,8 @@ const VisualBookCore = (() => {
     isUntouchedAutoGenerated,
     normalizeExcalidrawLink,
     renderVisualBookFile,
+    renderVisualBoardSVG,
+    renderVisualBookPDF,
     buildVisualBookFromPlan,
     extractMarkdownHighlightsForOfflineBook,
     matchHexToActiveSlot,
@@ -4364,8 +5153,9 @@ const DEFAULT_SETTINGS = {
   reuseZotFlowKey: false,
   tag: "#ai-first-pass",
   commentPrefix: true,
-  // Excalidraw Visual Books
+  // Excalidraw & Shareable PDF Visual Books
   visualBookEnabledInPreview: true,
+  visualBookAlsoExportPdf: false,
   visualBookFolder: "Visual Summaries",
   visualBookFileTemplate: "VS — {{title}}",
   visualBookLayout: "bento", // "bento" | "radial" | "flow"
@@ -4609,19 +5399,32 @@ class VisualBookConflictModal extends Modal {
 }
 
 class OfflineVisualBookModal extends Modal {
-  constructor(app, { title, groups, sourceSummary, defaultLayout, defaultTheme, onConfirm }) {
+  constructor(app, {
+    title,
+    groups,
+    sourceSummary,
+    defaultLayout,
+    defaultTheme,
+    defaultExportExcalidraw = true,
+    defaultExportPdf = false,
+    hasExcalidraw = true,
+    onConfirm,
+  }) {
     super(app);
     this.docTitle = title;
     this.groups = groups;
     this.sourceSummary = sourceSummary;
     this.layout = defaultLayout || "bento";
     this.theme = defaultTheme || "auto";
+    this.exportExcalidraw = Boolean(defaultExportExcalidraw);
+    this.exportPdf = Boolean(defaultExportPdf);
+    this.hasExcalidraw = Boolean(hasExcalidraw);
     this.onConfirm = onConfirm;
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: `🎨 Offline Excalidraw Visual Book — ${this.docTitle}` });
+    contentEl.createEl("h3", { text: `🎨 Offline Visual Book — ${this.docTitle}` });
     const totalQuotes = this.groups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: "Mode: Offline / Zero AI" });
@@ -4639,6 +5442,24 @@ class OfflineVisualBookModal extends Modal {
       setCssVar(swatch, "--tpt-swatch-color", g.slot.hex);
       head.createSpan({ text: `${g.slot.emoji} ${g.slot.name} (${g.quotes.length})` });
       if (g.slot.label) card.createDiv({ cls: "tpt-slot-label", text: g.slot.label });
+    }
+
+    const fmtPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
+    const exRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const exCheck = exRow.createEl("input", { type: "checkbox" });
+    exCheck.checked = this.exportExcalidraw;
+    exRow.createSpan({ text: "🎨 Generate Excalidraw Visual Book (.excalidraw.md)" });
+
+    const pdfRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
+    pdfCheck.checked = this.exportPdf;
+    pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
+
+    if (!this.hasExcalidraw) {
+      fmtPanel.createDiv({
+        cls: "tpt-vb-hint",
+        text: "Excalidraw plugin not detected — PDF Visual Books open natively in Obsidian's built-in PDF viewer.",
+      });
     }
 
     new Setting(contentEl)
@@ -4670,9 +5491,21 @@ class OfflineVisualBookModal extends Modal {
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
     const genBtn = actions.createEl("button", { text: "🎨 Generate Visual Book", cls: "mod-cta" });
+    const syncGenState = () => {
+      genBtn.disabled = !exCheck.checked && !pdfCheck.checked;
+    };
+    exCheck.addEventListener("change", syncGenState);
+    pdfCheck.addEventListener("change", syncGenState);
+    syncGenState();
+
     genBtn.addEventListener("click", async () => {
       genBtn.disabled = true;
-      await this.onConfirm({ layout: this.layout, theme: this.theme });
+      await this.onConfirm({
+        layout: this.layout,
+        theme: this.theme,
+        exportExcalidraw: exCheck.checked,
+        exportPdf: pdfCheck.checked,
+      });
       this.close();
     });
   }
@@ -4687,6 +5520,8 @@ class TriagePreviewModal extends Modal {
     hasActiveNote,
     defaultDest,
     visualBookEnabled,
+    visualBookAlsoExportPdf = false,
+    hasExcalidraw = true,
     visualBookLayout,
     visualBookTheme,
     researchProfiles,
@@ -4701,6 +5536,8 @@ class TriagePreviewModal extends Modal {
     this.hasActiveNote = hasActiveNote;
     this.defaultDest = defaultDest;
     this.visualBookEnabled = visualBookEnabled !== false;
+    this.visualBookAlsoExportPdf = Boolean(visualBookAlsoExportPdf);
+    this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
     this.researchProfiles = Array.isArray(researchProfiles) ? researchProfiles : [];
@@ -4811,12 +5648,24 @@ class TriagePreviewModal extends Modal {
         });
     }
 
-    // Excalidraw Visual Book controls
+    // Excalidraw & Shareable PDF Visual Book controls
     const vbPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
     const vbRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
     const vbCheck = vbRow.createEl("input", { type: "checkbox" });
     vbCheck.checked = this.visualBookEnabled;
     vbRow.createSpan({ text: "🎨 Also generate Excalidraw Visual Book (.excalidraw.md)" });
+
+    const pdfRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
+    pdfCheck.checked = this.visualBookAlsoExportPdf;
+    pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
+
+    if (!this.hasExcalidraw) {
+      vbPanel.createDiv({
+        cls: "tpt-vb-hint",
+        text: "Excalidraw plugin not detected — PDF Visual Books open natively in Obsidian's built-in PDF viewer.",
+      });
+    }
 
     let vbLayout = this.visualBookLayout;
     let vbTheme = this.visualBookTheme;
@@ -4852,15 +5701,24 @@ class TriagePreviewModal extends Modal {
       vbTheme = thmSel.value;
     });
 
-    const payloadFor = (action, forceVb = false) => ({
-      action,
-      destination: chosenDest,
-      includeSlots: [...this.selectedSlots],
-      generateVisualBook: forceVb ? true : vbCheck.checked,
-      visualBookLayout: vbLayout,
-      visualBookTheme: vbTheme,
-      profileId: chosenProfileId,
-    });
+    const payloadFor = (action, forceVb = false) => {
+      let genEx = vbCheck.checked;
+      let genPdf = pdfCheck.checked;
+      if (forceVb && !genEx && !genPdf) {
+        if (this.hasExcalidraw) genEx = true;
+        else genPdf = true;
+      }
+      return {
+        action,
+        destination: chosenDest,
+        includeSlots: [...this.selectedSlots],
+        generateVisualBook: genEx,
+        generatePdf: genPdf,
+        visualBookLayout: vbLayout,
+        visualBookTheme: vbTheme,
+        profileId: chosenProfileId,
+      };
+    };
 
     const hasHighlights = Boolean(this.plan.highlights && this.plan.highlights.length);
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
@@ -5303,9 +6161,31 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     // ── Excalidraw Visual Books ────────────────────────────────────────────
     new Setting(containerEl).setName("Excalidraw Visual Books").setHeading();
 
+    const hasExcalidrawInstalled = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    if (!hasExcalidrawInstalled) {
+      containerEl.createDiv({
+        cls: "tpt-modal-desc",
+        text: "Tip: Excalidraw plugin is not currently installed — enable Shareable PDF Visual Books (.pdf) below to view vector Visual Books natively in Obsidian's built-in PDF viewer.",
+      });
+    }
+
+    new Setting(containerEl)
+      .setName("Also export shareable PDF Visual Book (.pdf)")
+      .setDesc(
+        hasExcalidrawInstalled
+          ? "Exports a crisp, infinitely sharp vector PDF poster alongside (or instead of) the Excalidraw canvas."
+          : "Exports a self-contained vector PDF Visual Book that opens natively in Obsidian's built-in PDF viewer (zero Excalidraw plugin required)."
+      )
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.visualBookAlsoExportPdf).onChange(async (v) => {
+          this.plugin.settings.visualBookAlsoExportPdf = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
     new Setting(containerEl)
       .setName("Visual Book folder")
-      .setDesc("Vault folder where generated .excalidraw.md Visual Books are saved.")
+      .setDesc("Vault folder where generated .excalidraw.md and .pdf Visual Books are saved.")
       .addText((t) =>
         t
           .setPlaceholder("Visual Summaries")
@@ -6280,6 +7160,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       const activeNote = this.getActiveMarkdownFile(preferredNote);
       const zCtx = activeNote ? this.resolveZoteroContext() : null;
+      const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
       new TriagePreviewModal(this.app, {
         title: pdfFile.basename,
         plan,
@@ -6287,22 +7168,35 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: false,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
+        visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
-        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+        onConfirm: async ({
+          action,
+          destination,
+          includeSlots,
+          generateVisualBook,
+          generatePdf,
+          visualBookLayout,
+          visualBookTheme,
+          profileId,
+        }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+            this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           await this.saveSettings();
 
+          const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
           const activeProfile = this.getResearchProfileById(profileId);
           const needSynthesis =
-            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -6314,20 +7208,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null };
 
-          if (action !== "visual-book-only") {
-            await this.emitVaultSummary({
-              pdfFile,
-              activeNote,
-              plan,
-              taxonomy,
-              cfg,
-              destination,
-              includeSlots,
-              projectConnections: synthesis.projectConnections,
-            });
-          }
-
-          if (generateVisualBook || action === "visual-book-only") {
+          let visualLinks = [];
+          if (wantAnyVisual) {
             const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
             const vbInput = VisualBookCore.buildVisualBookFromPlan({
               plan,
@@ -6348,13 +7230,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               includeSlots,
               linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
             });
-            await this.generateAndSaveVisualBook({
+            const vbRes = await this.generateAndSaveVisualBook({
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
               sourceNote: activeNote,
               zCtx,
               titleMeta: noteMeta,
+              generateExcalidraw: !!generateVisualBook,
+              generatePdf: !!generatePdf,
+            });
+            visualLinks = vbRes?.visualLinks || [];
+          }
+
+          if (action !== "visual-book-only") {
+            await this.emitVaultSummary({
+              pdfFile,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              projectConnections: synthesis.projectConnections,
+              visualLinks,
             });
           }
         },
@@ -6472,6 +7371,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (cancelled) return;
 
       const activeNote = this.getActiveMarkdownFile(zCtx.sourceNoteFile);
+      const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
       new TriagePreviewModal(this.app, {
         title: docTitle,
         plan,
@@ -6479,14 +7379,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: canPushHighlights,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
+        visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
-        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+        onConfirm: async ({
+          action,
+          destination,
+          includeSlots,
+          generateVisualBook,
+          generatePdf,
+          visualBookLayout,
+          visualBookTheme,
+          profileId,
+        }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+            this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
@@ -6509,9 +7421,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             dupSkipped = res.dupSkipped;
           }
 
+          const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
           const activeProfile = this.getResearchProfileById(profileId);
           const needSynthesis =
-            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -6523,28 +7436,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null };
 
-          if (action !== "visual-book-only") {
-            await this.emitZoteroSummary({
-              zCtx,
-              attKey,
-              libPrefix,
-              docTitle,
-              activeNote,
-              plan,
-              taxonomy,
-              cfg,
-              destination,
-              includeSlots,
-              annKeyMap,
-              withAnnLinks: action === "apply" && canPushHighlights,
-              projectConnections: synthesis.projectConnections,
-            });
-            if (action === "apply" && canPushHighlights) {
-              new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
-            }
-          }
-
-          if (generateVisualBook || action === "visual-book-only") {
+          let visualLinks = [];
+          if (wantAnyVisual) {
             const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
             const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
             const parentKey = await this.resolveZoteroParentKey(zCtx, { apiKey: zApiKey, libPrefix, cachedParentKey: cached?.parentKey });
@@ -6572,7 +7465,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                   : `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`;
               },
             });
-            await this.generateAndSaveVisualBook({
+            const vbRes = await this.generateAndSaveVisualBook({
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
@@ -6580,7 +7473,32 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               zCtx: Object.assign({}, zCtx, { parentKey: parentKey || zCtx.parentKey || "" }),
               libPrefixOverride: libPrefix,
               titleMeta: noteMeta,
+              generateExcalidraw: !!generateVisualBook,
+              generatePdf: !!generatePdf,
             });
+            visualLinks = vbRes?.visualLinks || [];
+          }
+
+          if (action !== "visual-book-only") {
+            await this.emitZoteroSummary({
+              zCtx,
+              attKey,
+              libPrefix,
+              docTitle,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              annKeyMap,
+              withAnnLinks: action === "apply" && canPushHighlights,
+              projectConnections: synthesis.projectConnections,
+              visualLinks,
+            });
+            if (action === "apply" && canPushHighlights) {
+              new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+            }
           }
         },
       }).open();
@@ -6790,7 +7708,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null }) {
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
@@ -6810,6 +7728,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          visualLinks,
           linkFor: (h) =>
             this.app.fileManager.generateMarkdownLink(
               pdfFile,
@@ -6821,7 +7740,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
-  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null }) {
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder("");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
@@ -6842,6 +7761,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          visualLinks,
           linkFor: (h) => {
             const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
             const url = annKey
@@ -7005,14 +7925,66 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { file: created, status: "created" };
   }
 
-  async upsertVisualBookBannerInNote(noteFile, vbFile) {
-    if (!this.settings.visualBookInsertLinkInNote || !(noteFile instanceof TFile) || !(vbFile instanceof TFile)) {
+  async writeVisualBookPdfSafely(targetPdfPath, pdfBytes) {
+    const normPath = normalizePath(targetPdfPath);
+    const parentDir = normPath.includes("/") ? normPath.slice(0, normPath.lastIndexOf("/")) : "";
+    await this.ensureFolder(parentDir);
+
+    const buf =
+      pdfBytes instanceof Uint8Array
+        ? pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength)
+        : pdfBytes;
+    const existing = this.app.vault.getAbstractFileByPath(normPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modifyBinary(existing, buf);
+      return { file: existing, status: "updated" };
+    }
+    const created = await this.app.vault.createBinary(normPath, buf);
+    return { file: created, status: "created" };
+  }
+
+  buildVisualOutputLinks({ excalidrawFile = null, pdfFile = null } = {}) {
+    const links = [];
+    if (excalidrawFile instanceof TFile) {
+      const targetNoMd = excalidrawFile.path.replace(/\.md$/i, "");
+      links.push({
+        label: "Excalidraw Visual Book",
+        markdownLink: `🎨 [[${targetNoMd}|Excalidraw Visual Book]]`,
+      });
+    }
+    if (pdfFile instanceof TFile) {
+      links.push({
+        label: "PDF Visual Book",
+        markdownLink: `📄 [[${pdfFile.path}|PDF Visual Book]]`,
+      });
+    }
+    return links;
+  }
+
+  async upsertVisualBookBannerInNote(noteFile, filesOrSingle) {
+    if (!this.settings.visualBookInsertLinkInNote || !(noteFile instanceof TFile)) {
       return;
     }
-    const targetNoMd = vbFile.path.replace(/\.md$/i, "");
-    const banner = `🎨 [[${targetNoMd}|Visual Book (Excalidraw): ${vbFile.basename.replace(/\.excalidraw$/i, "")}]]`;
+    let excalidrawFile = null;
+    let pdfFile = null;
+    if (filesOrSingle instanceof TFile) {
+      if (filesOrSingle.path.toLowerCase().endsWith(".pdf")) pdfFile = filesOrSingle;
+      else excalidrawFile = filesOrSingle;
+    } else if (filesOrSingle && typeof filesOrSingle === "object") {
+      excalidrawFile = filesOrSingle.excalidrawFile instanceof TFile ? filesOrSingle.excalidrawFile : null;
+      pdfFile = filesOrSingle.pdfFile instanceof TFile ? filesOrSingle.pdfFile : null;
+    }
+    const parts = [];
+    if (excalidrawFile) {
+      const targetNoMd = excalidrawFile.path.replace(/\.md$/i, "");
+      parts.push(`🎨 [[${targetNoMd}|Visual Book (Excalidraw): ${excalidrawFile.basename.replace(/\.excalidraw$/i, "")}]]`);
+    }
+    if (pdfFile) {
+      parts.push(`📄 [[${pdfFile.path}|Visual Book (PDF): ${pdfFile.basename}]]`);
+    }
+    if (!parts.length) return;
     await this.app.vault.process(noteFile, (content) =>
-      TriageCore.upsertVisualBookLinkBanner(content, banner)
+      TriageCore.upsertVisualBookLinkBanner(content, parts.join("  ·  "))
     );
   }
 
@@ -7088,12 +8060,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
   }
 
-  async generateAndSaveVisualBook({ vbInput, layout, theme, sourceNote = null, zCtx = null, libPrefixOverride = "", titleMeta = {} }) {
+  async generateAndSaveVisualBook({
+    vbInput,
+    layout,
+    theme,
+    sourceNote = null,
+    zCtx = null,
+    libPrefixOverride = "",
+    titleMeta = {},
+    generateExcalidraw = true,
+    generatePdf = false,
+  }) {
+    if (!generateExcalidraw && !generatePdf) {
+      return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
+    }
     const effTheme = this.resolveEffectiveVisualBookTheme(theme);
-    const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
-      layout: layout || this.settings.visualBookLayout || "bento",
-      theme: effTheme,
-    });
+    const effLayout = layout || this.settings.visualBookLayout || "bento";
 
     const { fullPath, shortTitle } = this.resolveVisualBookPath({
       title: titleMeta.title || vbInput.title,
@@ -7102,28 +8084,53 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       author: titleMeta.author,
     });
 
-    const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
-    if (!writeRes.file) {
-      new Notice("Visual Book generation cancelled.");
-      return null;
+    let excalidrawFile = null;
+    if (generateExcalidraw) {
+      const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+      });
+      const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
+      if (writeRes.file) {
+        excalidrawFile = writeRes.file;
+      } else if (!generatePdf) {
+        new Notice("Visual Book generation cancelled.");
+        return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
+      }
     }
 
-    const vbFile = writeRes.file;
-    if (sourceNote instanceof TFile) {
+    let pdfFile = null;
+    if (generatePdf) {
+      const pdfTargetPath = excalidrawFile
+        ? excalidrawFile.path.replace(/\.excalidraw\.md$/i, ".pdf")
+        : fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+      const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+        obsidianVaultName: this.app.vault.getName?.() || "",
+      });
+      const pdfWrite = await this.writeVisualBookPdfSafely(pdfTargetPath, pdfRes.bytes);
+      pdfFile = pdfWrite.file;
+    }
+
+    const visualLinks = this.buildVisualOutputLinks({ excalidrawFile, pdfFile });
+
+    if (sourceNote instanceof TFile && (excalidrawFile || pdfFile)) {
       try {
-        await this.upsertVisualBookBannerInNote(sourceNote, vbFile);
+        await this.upsertVisualBookBannerInNote(sourceNote, { excalidrawFile, pdfFile });
       } catch (e) {
         console.warn("[Taxonomy PDF Triage] Could not insert Visual Book banner:", e);
       }
     }
 
+    const primaryFileForZotero = excalidrawFile || pdfFile;
     let zRes = null;
-    if (zCtx && this.settings.zoteroEnabled && this.settings.visualBookAutoAttachZotero) {
+    if (primaryFileForZotero && zCtx && this.settings.zoteroEnabled && this.settings.visualBookAutoAttachZotero) {
       try {
         zRes = await this.attachVisualBookToZotero({
           zCtx,
-          vbFile,
-          shortTitle: vbFile.basename.replace(/\.excalidraw$/i, "") || shortTitle,
+          vbFile: primaryFileForZotero,
+          shortTitle: primaryFileForZotero.basename.replace(/\.excalidraw$/i, "") || shortTitle,
           libPrefixOverride,
         });
       } catch (e) {
@@ -7132,18 +8139,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     }
 
-    await this.openVisualBookFile(vbFile);
-
     const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    if (excalidrawFile && hasExcalidraw) {
+      await this.openVisualBookFile(excalidrawFile);
+    } else if (pdfFile) {
+      await this.openVisualBookFile(pdfFile);
+    } else if (excalidrawFile) {
+      await this.openVisualBookFile(excalidrawFile);
+    }
+
+    const savedLabels = [];
+    if (excalidrawFile) savedLabels.push(excalidrawFile.path);
+    if (pdfFile) savedLabels.push(pdfFile.path);
     const baseMsg = zRes
-      ? `Created Visual Book and linked it to Zotero item ${zRes.parentKey}.`
-      : `Saved Visual Book: ${vbFile.path}`;
-    if (!hasExcalidraw) {
-      new Notice(`${baseMsg} (Install the Excalidraw plugin to view the interactive canvas; Markdown fallback is included.)`, 6000);
+      ? `Created Visual Book (${savedLabels.join(" + ")}) and linked it to Zotero item ${zRes.parentKey}.`
+      : `Saved Visual Book: ${savedLabels.join(" + ")}`;
+    if (excalidrawFile && !hasExcalidraw && !pdfFile) {
+      new Notice(`${baseMsg} (Install Excalidraw to edit the canvas, or enable PDF export for native viewing.)`, 6000);
     } else {
       new Notice(baseMsg, 4500);
     }
-    return vbFile;
+    return { excalidrawFile, pdfFile, visualLinks };
   }
 
   // ── Offline / Zero-AI Annotation Readers & Visual Book Builder ────────────
@@ -7413,6 +8429,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     const noteMeta = this.extractMetadataFromNote(activeNote, resolvedZCtx?.title || activeNote?.basename || "Document");
     const totalQuotes = groups.reduce((acc, g) => acc + g.quotes.length, 0);
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
 
     new OfflineVisualBookModal(this.app, {
       title: noteMeta.title,
@@ -7420,9 +8437,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       sourceSummary: sourceLabel,
       defaultLayout: this.settings.visualBookLayout,
       defaultTheme: this.settings.visualBookTheme,
-      onConfirm: async ({ layout, theme }) => {
+      defaultExportExcalidraw: hasExcalidraw,
+      defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+      hasExcalidraw,
+      onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf }) => {
         this.settings.visualBookLayout = layout;
         this.settings.visualBookTheme = theme;
+        this.settings.visualBookAlsoExportPdf = !!exportPdf;
         await this.saveSettings();
 
         const linkedPdf = activeNote ? this.findLinkedPdfInMarkdown(activeNote) : null;
@@ -7448,9 +8469,102 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           sourceNote: activeNote,
           zCtx: resolvedZCtx,
           titleMeta: noteMeta,
+          generateExcalidraw: !!exportExcalidraw,
+          generatePdf: !!exportPdf,
         });
       },
     }).open();
+  }
+
+  /**
+   * Public Layer 1 handoff API called by obsidian-taxonomy-notetaker (1.4.0+)
+   * from TaxonomyDigestModal to export filtered Digest passages as an Excalidraw
+   * and/or Shareable PDF Visual Book with full topology, theme & Zotero link support.
+   */
+  async generateVisualBookFromDigest({
+    title = "",
+    groups = [],
+    sourceNote = null,
+    zCtx = null,
+    citekey = "",
+    subtitle = "",
+    citation = "",
+    pdfPath = "",
+  } = {}) {
+    const cleanGroups = (Array.isArray(groups) ? groups : []).filter(
+      (g) => g && g.slot && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    if (!cleanGroups.length) {
+      new Notice("No coded passages available to build a Visual Book.");
+      return null;
+    }
+
+    const activeNote = sourceNote instanceof TFile ? sourceNote : this.getActiveMarkdownFile(null);
+    const resolvedZCtx = zCtx || (activeNote ? this.resolveZoteroContext() : null);
+    const noteMeta = this.extractMetadataFromNote(activeNote, title || resolvedZCtx?.title || activeNote?.basename || "Digest Visual Book");
+    const finalMeta = Object.assign({}, noteMeta, {
+      title: String(title || "").trim() || noteMeta.title,
+      citekey: String(citekey || "").replace(/^@/, "").trim() || noteMeta.citekey,
+      subtitle: String(subtitle || "").trim() || noteMeta.subtitle,
+      citation: String(citation || "").trim() || noteMeta.citation,
+    });
+    const totalQuotes = cleanGroups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+
+    return await new Promise((resolve) => {
+      let handled = false;
+      const modal = new OfflineVisualBookModal(this.app, {
+        title: finalMeta.title,
+        groups: cleanGroups,
+        sourceSummary: "Taxonomy Digest (Layer 1)",
+        defaultLayout: this.settings.visualBookLayout,
+        defaultTheme: this.settings.visualBookTheme,
+        defaultExportExcalidraw: hasExcalidraw,
+        defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        hasExcalidraw,
+        onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf }) => {
+          handled = true;
+          this.settings.visualBookLayout = layout;
+          this.settings.visualBookTheme = theme;
+          this.settings.visualBookAlsoExportPdf = !!exportPdf;
+          await this.saveSettings();
+
+          const linkedPdf = pdfPath || (activeNote ? this.findLinkedPdfInMarkdown(activeNote)?.path || "" : "");
+          const vbInput = {
+            title: finalMeta.title,
+            subtitle: finalMeta.subtitle,
+            citekey: finalMeta.citekey,
+            citation: finalMeta.citation,
+            sourceNotePath: activeNote ? activeNote.path : "",
+            pdfPath: linkedPdf,
+            zoteroParentKey: finalMeta.zoteroKey || (resolvedZCtx && !resolvedZCtx.attachmentOnly ? resolvedZCtx.key : ""),
+            zoteroLibPath: "library",
+            thesis: "",
+            modelLabel: "",
+            dateISO: new Date().toISOString().slice(0, 10),
+            stats: { verified: totalQuotes, skipped: 0, pagesScanned: 0, mode: "offline" },
+            groups: cleanGroups,
+          };
+          const res = await this.generateAndSaveVisualBook({
+            vbInput,
+            layout,
+            theme,
+            sourceNote: activeNote,
+            zCtx: resolvedZCtx,
+            titleMeta: finalMeta,
+            generateExcalidraw: !!exportExcalidraw,
+            generatePdf: !!exportPdf,
+          });
+          resolve(res);
+        },
+      });
+      const origClose = modal.onClose.bind(modal);
+      modal.onClose = () => {
+        origClose();
+        if (!handled) resolve(null);
+      };
+      modal.open();
+    });
   }
 
   findExistingVisualBookByZoteroKey(zoteroKey) {
