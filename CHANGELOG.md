@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — 2026-12-13
+
+- **High-Recall Triage, Two-Column Header Filtering & Auto-Skip References:** Upgraded default chunking to `4` pages / `24,000` chars with `maxPerPage: 3`, automatic detection/skipping of pure References/Bibliography tail pages (`skipReferences`, preserving prose before a `References` heading), full-coverage multi-category Pass 1 prompting (including explicit coverage of Knowledge Gaps / Future Directions and active Research Objectives reading cues), top/bottom running header & page-number filtering in two-column PDFs, and punctuation spacing cleanup.
+- **Multi-Provider BYOK AI + Live Model Fetching:** Added first-class **Anthropic Claude API** (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5` with `secretStorage`), upgraded default Gemini model to **`gemini-3.8-flash`** (with Gemini 4 Hydrogen / Neon / Carbon presets), added 1-click OpenAI-compatible endpoint presets (**Local Ollama**, **LM Studio**, **OpenAI**, **OpenRouter**, **Groq**), and added live **`↻ Fetch models`** lookup across all three providers.
+- **Source-Primed, Multi-Color Research Objectives (`🎯 Why It Matters`):**
+  - Assign a custom **block color** to each Research Objective (default warm yellow `#FFD400`) and enable **multiple objectives simultaneously** across Settings and the Preview modal; each renders as its own color-coded callout (`[!tnt-objective]`, `[!tnt-objective-2]`, …) and color-coded Excalidraw / SVG / PDF card.
+  - Attach **Vault Notes** (`+ Attach Vault Note…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item…` via Zotero Local API) as Context Sources, click **`✨ Distill Sources into Framework Brief`** to build an editable ~300-word primer stored on the profile, and define structured lenses (`Lens Name: definition…`) including novel working constructs.
+  - Added an in-app **`? Guide & Example`** modal clearly explaining Pass 1 (Verbatim Grounding) vs. Pass 2 (Conceptual Synthesis), plus transparent notices when an objective finds zero grounded connections.
+
 ## 1.2.1 — 2026-12-13
 
 - **Pure-JS Shareable PDF Visual Book Export (`.pdf`):** Added zero-dependency PDF 1.4 vector poster rendering (`renderVisualBookPDF` + `renderVisualBoardSVG` in `visual-book-core.js`, `isDesktopOnly: false`) with crisp circular taxonomy swatch dots, WinAnsi-safe typography, exact byte-offset `xref`, and clickable `/URI` link annotations. Works alongside OR completely without the Excalidraw plugin (opens natively in Obsidian's built-in PDF viewer).

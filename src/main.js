@@ -24,23 +24,26 @@ const {
 
 const SECRET_IDS = {
   gemini: "taxonomy-pdf-triage-gemini",
+  anthropic: "taxonomy-pdf-triage-anthropic",
   openai: "taxonomy-pdf-triage-openai",
   zotero: "taxonomy-pdf-triage-zotero",
 };
 
 const DEFAULT_SETTINGS = {
-  provider: "gemini",
-  geminiModel: "gemini-3.5-flash-lite",
+  provider: "gemini", // "gemini" | "anthropic" | "openai"
+  geminiModel: TriageCore.DEFAULT_GEMINI_MODEL || "gemini-3.8-flash",
+  anthropicModel: TriageCore.DEFAULT_ANTHROPIC_MODEL || "claude-sonnet-5-5",
   openaiBaseURL: "http://localhost:11434/v1",
-  openaiModel: "llama3.1",
+  openaiModel: "qwen2.5:7b",
   openaiJsonMode: true,
   paletteSource: "auto", // "auto" | "own"
   ownSlots: TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s)),
   enabledSlots: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
-  pagesPerChunk: 8,
+  pagesPerChunk: 4,
   overlapPages: 1,
-  maxCharsPerChunk: 60000,
-  maxPerPage: 2,
+  maxCharsPerChunk: 24000,
+  maxPerPage: 3,
+  skipReferences: true,
   destination: "ask", // "ask" | "active" | "companion" | "clipboard"
   summaryFolder: "",
   summaryNameTemplate: "{{basename}} AI Taxonomy Summary",
@@ -63,8 +66,10 @@ const DEFAULT_SETTINGS = {
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
+  migratedV130: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
+  anthropicApiKey: "",
   openaiApiKey: "",
   zoteroApiKey: "",
 };
@@ -132,6 +137,58 @@ class PdfPickerModal extends FuzzySuggestModal {
   }
   onChooseItem(file) {
     this.onChoose(file);
+  }
+}
+
+class VaultNotePickerModal extends FuzzySuggestModal {
+  constructor(app, files, onChoose) {
+    super(app);
+    this.files = files;
+    this.onChoose = onChoose;
+    this.setPlaceholder("Search vault notes to attach as framework context…");
+  }
+  getItems() {
+    return this.files;
+  }
+  getItemText(file) {
+    return file.path;
+  }
+  onChooseItem(file) {
+    this.onChoose(file);
+  }
+}
+
+class SimpleItemPickerModal extends FuzzySuggestModal {
+  constructor(app, items, placeholder, onChoose) {
+    super(app);
+    this.items = items;
+    this.onChoose = onChoose;
+    this.setPlaceholder(placeholder || "Search…");
+  }
+  getItems() {
+    return this.items;
+  }
+  getItemText(item) {
+    return item.label || item.title || item.id || "";
+  }
+  onChooseItem(item) {
+    this.onChoose(item);
+  }
+}
+
+class ObjectivesGuideModal extends Modal {
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    const guide = TriageCore.RESEARCH_OBJECTIVES_GUIDE;
+    contentEl.createEl("h3", { text: `🎯 ${guide.title}` });
+    for (const sec of guide.sections || []) {
+      const box = contentEl.createDiv({ cls: "tpt-guide-section" });
+      box.createEl("h4", { text: sec.heading });
+      box.createDiv({ cls: "tpt-guide-body", text: sec.body });
+    }
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    actions.createEl("button", { text: "Close", cls: "mod-cta" }).addEventListener("click", () => this.close());
   }
 }
 
@@ -435,8 +492,14 @@ class TriagePreviewModal extends Modal {
     this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
-    this.researchProfiles = Array.isArray(researchProfiles) ? researchProfiles : [];
+    this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles);
     this.activeResearchProfileId = String(activeResearchProfileId || "");
+    this.selectedProfileIds = new Set(
+      this.researchProfiles.filter((p) => p.enabled !== false).map((p) => p.id)
+    );
+    if (!this.selectedProfileIds.size && this.activeResearchProfileId && this.researchProfiles.some((p) => p.id === this.activeResearchProfileId)) {
+      this.selectedProfileIds.add(this.activeResearchProfileId);
+    }
     this.onConfirm = onConfirm;
     this.selectedSlots = new Set(
       (taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => s.num)
@@ -526,21 +589,33 @@ class TriagePreviewModal extends Modal {
         });
       });
 
-    let chosenProfileId = this.activeResearchProfileId;
     if (this.researchProfiles.length) {
       new Setting(contentEl)
-        .setName("Research objectives / project lens")
-        .setDesc("Maps grounded connections into both Markdown callouts and Excalidraw Visual Books.")
-        .addDropdown((dd) => {
-          dd.addOption("", "None — General Reading");
-          for (const p of this.researchProfiles) {
-            dd.addOption(p.id, p.name);
-          }
-          dd.setValue(this.researchProfiles.some((p) => p.id === chosenProfileId) ? chosenProfileId : "");
-          dd.onChange((v) => {
-            chosenProfileId = v;
-          });
+        .setName("Research objectives / project lenses")
+        .setDesc("Check one or more objectives to generate color-coded 🎯 Why It Matters blocks (conceptual synthesis anchored to verified highlights).")
+        .addButton((b) =>
+          b.setButtonText("? Guide").onClick(() => {
+            new ObjectivesGuideModal(this.app).open();
+          })
+        );
+      const objBox = contentEl.createDiv({ cls: "tpt-obj-check-list" });
+      for (const p of this.researchProfiles) {
+        const row = objBox.createDiv({ cls: "tpt-obj-check-row" });
+        const cb = row.createEl("input", { type: "checkbox" });
+        cb.checked = this.selectedProfileIds.has(p.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) this.selectedProfileIds.add(p.id);
+          else this.selectedProfileIds.delete(p.id);
         });
+        const sw = row.createSpan({ cls: "tpt-swatch" });
+        setCssVar(sw, "--tpt-swatch-color", p.color || TriageCore.DEFAULT_OBJECTIVE_COLOR);
+        const metaBits = [];
+        if (p.lensEntries?.length) metaBits.push(`${p.lensEntries.length} lens${p.lensEntries.length === 1 ? "" : "es"}`);
+        if (p.sources?.length) metaBits.push(`${p.sources.length} source${p.sources.length === 1 ? "" : "s"}`);
+        if (p.contextBrief) metaBits.push("primed");
+        const suffix = metaBits.length ? ` (${metaBits.join(", ")})` : "";
+        row.createSpan({ text: `${p.name}${suffix}` });
+      }
     }
 
     // Excalidraw & Shareable PDF Visual Book controls
@@ -603,6 +678,7 @@ class TriagePreviewModal extends Modal {
         if (this.hasExcalidraw) genEx = true;
         else genPdf = true;
       }
+      const chosenProfileIds = [...this.selectedProfileIds];
       return {
         action,
         destination: chosenDest,
@@ -611,7 +687,8 @@ class TriagePreviewModal extends Modal {
         generatePdf: genPdf,
         visualBookLayout: vbLayout,
         visualBookTheme: vbTheme,
-        profileId: chosenProfileId,
+        profileId: chosenProfileIds[0] || "",
+        profileIds: chosenProfileIds,
       };
     };
 
@@ -688,11 +765,12 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Provider")
-      .setDesc("Choose Google Gemini or an OpenAI-compatible / local Ollama endpoint.")
+      .setDesc("Choose Google Gemini, Anthropic Claude, or an OpenAI-compatible / local Ollama / LM Studio / OpenRouter / Groq endpoint.")
       .addDropdown((dd) =>
         dd
           .addOption("gemini", "Google Gemini API")
-          .addOption("openai", "OpenAI-compatible / Local Ollama / LM Studio")
+          .addOption("anthropic", "Anthropic Claude API")
+          .addOption("openai", "OpenAI-compatible / Local Ollama / LM Studio / OpenRouter / Groq")
           .setValue(this.plugin.settings.provider)
           .onChange(async (v) => {
             this.plugin.settings.provider = v;
@@ -714,21 +792,141 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             });
         });
 
+      const curGem = this.plugin.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL;
+      const isGemPreset = TriageCore.GEMINI_MODEL_PRESETS.some((m) => m.id === curGem);
       new Setting(containerEl)
-        .setName("Gemini model ID")
+        .setName("Gemini model preset")
+        .setDesc("Pick a recommended Gemini tier or fetch live models enabled on your API key.")
+        .addDropdown((dd) => {
+          for (const m of TriageCore.GEMINI_MODEL_PRESETS) dd.addOption(m.id, m.label);
+          if (!isGemPreset) dd.addOption(curGem, `Custom (${curGem})`);
+          dd.setValue(curGem).onChange(async (v) => {
+            this.plugin.settings.geminiModel = v;
+            await this.plugin.saveSettings();
+            this.display();
+          });
+        })
+        .addButton((b) =>
+          b.setButtonText("↻ Fetch models").onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const list = await this.plugin.fetchLiveModels();
+              if (!list.length) {
+                new Notice("No compatible models returned by endpoint.");
+              } else {
+                new SimpleItemPickerModal(
+                  this.app,
+                  list.map((m) => ({ id: m.id, label: m.label === m.id ? m.id : `${m.id} — ${m.label}` })),
+                  "Select a live Gemini model…",
+                  async (chosen) => {
+                    this.plugin.settings.geminiModel = chosen.id;
+                    await this.plugin.saveSettings();
+                    this.display();
+                    new Notice(`Selected model: ${chosen.id}`);
+                  }
+                ).open();
+              }
+            } catch (e) {
+              new Notice(`Fetch models failed: ${e.message}`);
+            } finally {
+              b.setDisabled(false);
+            }
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Custom Gemini model ID")
         .addText((t) =>
           t
-            .setPlaceholder("gemini-3.5-flash-lite")
+            .setPlaceholder(TriageCore.DEFAULT_GEMINI_MODEL)
             .setValue(this.plugin.settings.geminiModel)
             .onChange(async (v) => {
-              this.plugin.settings.geminiModel = v.trim() || "gemini-3.5-flash-lite";
+              this.plugin.settings.geminiModel = v.trim() || TriageCore.DEFAULT_GEMINI_MODEL;
+              await this.plugin.saveSettings();
+            })
+        );
+    } else if (this.plugin.settings.provider === "anthropic") {
+      new Setting(containerEl)
+        .setName("Anthropic API key")
+        .setDesc("Stored in Obsidian secretStorage when available.")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setPlaceholder("sk-ant-...")
+            .setValue(this.plugin.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"))
+            .onChange(async (v) => {
+              await this.plugin.setSecret(SECRET_IDS.anthropic, "anthropicApiKey", v.trim());
+            });
+        });
+
+      const curAnth = this.plugin.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL;
+      const isAnthPreset = TriageCore.ANTHROPIC_MODEL_PRESETS.some((m) => m.id === curAnth);
+      new Setting(containerEl)
+        .setName("Claude model preset")
+        .addDropdown((dd) => {
+          for (const m of TriageCore.ANTHROPIC_MODEL_PRESETS) dd.addOption(m.id, m.label);
+          if (!isAnthPreset) dd.addOption(curAnth, `Custom (${curAnth})`);
+          dd.setValue(curAnth).onChange(async (v) => {
+            this.plugin.settings.anthropicModel = v;
+            await this.plugin.saveSettings();
+            this.display();
+          });
+        })
+        .addButton((b) =>
+          b.setButtonText("↻ Fetch models").onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const list = await this.plugin.fetchLiveModels();
+              if (!list.length) {
+                new Notice("No models returned by Anthropic API.");
+              } else {
+                new SimpleItemPickerModal(
+                  this.app,
+                  list.map((m) => ({ id: m.id, label: m.label === m.id ? m.id : `${m.id} — ${m.label}` })),
+                  "Select a Claude model…",
+                  async (chosen) => {
+                    this.plugin.settings.anthropicModel = chosen.id;
+                    await this.plugin.saveSettings();
+                    this.display();
+                    new Notice(`Selected model: ${chosen.id}`);
+                  }
+                ).open();
+              }
+            } catch (e) {
+              new Notice(`Fetch models failed: ${e.message}`);
+            } finally {
+              b.setDisabled(false);
+            }
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Custom Claude model ID")
+        .addText((t) =>
+          t
+            .setPlaceholder(TriageCore.DEFAULT_ANTHROPIC_MODEL)
+            .setValue(this.plugin.settings.anthropicModel)
+            .onChange(async (v) => {
+              this.plugin.settings.anthropicModel = v.trim() || TriageCore.DEFAULT_ANTHROPIC_MODEL;
               await this.plugin.saveSettings();
             })
         );
     } else {
+      const presetRow = containerEl.createDiv({ cls: "tpt-preset-row" });
+      presetRow.createSpan({ cls: "tpt-profile-sublabel", text: "Quick presets:" });
+      for (const ep of TriageCore.OPENAI_ENDPOINT_PRESETS) {
+        const btn = presetRow.createEl("button", { text: ep.label });
+        btn.addEventListener("click", async () => {
+          this.plugin.settings.openaiBaseURL = ep.baseURL;
+          this.plugin.settings.openaiModel = ep.model;
+          await this.plugin.saveSettings();
+          this.display();
+          new Notice(`Applied ${ep.label} preset (${ep.baseURL}).`);
+        });
+      }
+
       new Setting(containerEl)
         .setName("Base URL")
-        .setDesc("Example: http://localhost:11434/v1 (Ollama) or https://api.openai.com/v1")
+        .setDesc("Example: http://localhost:11434/v1 (Ollama), http://localhost:1234/v1 (LM Studio), https://api.openai.com/v1, or https://openrouter.ai/api/v1")
         .addText((t) =>
           t
             .setPlaceholder("http://localhost:11434/v1")
@@ -740,7 +938,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         );
 
       new Setting(containerEl)
-        .setName("API key (optional for local Ollama)")
+        .setName("API key (optional for local Ollama / LM Studio)")
         .addText((t) => {
           t.inputEl.type = "password";
           t.setPlaceholder("Leave empty for local Ollama")
@@ -754,12 +952,39 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         .setName("Model ID")
         .addText((t) =>
           t
-            .setPlaceholder("llama3.1")
+            .setPlaceholder("qwen2.5:7b")
             .setValue(this.plugin.settings.openaiModel)
             .onChange(async (v) => {
-              this.plugin.settings.openaiModel = v.trim() || "llama3.1";
+              this.plugin.settings.openaiModel = v.trim() || "qwen2.5:7b";
               await this.plugin.saveSettings();
             })
+        )
+        .addButton((b) =>
+          b.setButtonText("↻ Fetch models").onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const list = await this.plugin.fetchLiveModels();
+              if (!list.length) {
+                new Notice("No models returned by endpoint.");
+              } else {
+                new SimpleItemPickerModal(
+                  this.app,
+                  list.map((m) => ({ id: m.id, label: m.label || m.id })),
+                  "Select a model from this endpoint…",
+                  async (chosen) => {
+                    this.plugin.settings.openaiModel = chosen.id;
+                    await this.plugin.saveSettings();
+                    this.display();
+                    new Notice(`Selected model: ${chosen.id}`);
+                  }
+                ).open();
+              }
+            } catch (e) {
+              new Notice(`Fetch models failed: ${e.message}`);
+            } finally {
+              b.setDisabled(false);
+            }
+          })
         );
 
       new Setting(containerEl)
@@ -949,6 +1174,16 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.maxPerPage = n;
             await this.plugin.saveSettings();
           }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Skip pure References / Bibliography tail pages")
+      .setDesc("Automatically skips pure reference-list pages at the end of articles while keeping Discussion/Future Directions pages before References.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.skipReferences !== false).onChange(async (v) => {
+          this.plugin.settings.skipReferences = v;
+          await this.plugin.saveSettings();
         })
       );
 
@@ -1184,96 +1419,38 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
       );
 
-    // ── Research Objectives / Project Lenses (Opt-In) ──────────────────────
+    // ── Research Objectives / Project Lenses (Opt-In, Multi-Color & Source-Primed) ──
     new Setting(containerEl).setName("Research objectives / project lenses").setHeading();
 
     containerEl.createDiv({
       cls: "tpt-modal-desc",
-      text: "Optional: define one or more research project profiles. When active, the synthesis step maps ONLY verbatim-verified highlights onto your stated objectives and lenses inside a dedicated 🎯 Why It Matters panel.",
+      text: "Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective inside its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF).",
     });
 
-    const profiles = Array.isArray(this.plugin.settings.researchProfiles)
-      ? this.plugin.settings.researchProfiles
-      : [];
+    const profiles = TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles);
+    this.plugin.settings.researchProfiles = profiles;
 
     new Setting(containerEl)
-      .setName("Active research profile")
-      .addDropdown((dd) => {
-        dd.addOption("", "None — General Reading");
-        for (const p of profiles) {
-          dd.addOption(p.id, p.name);
-        }
-        const cur = profiles.some((p) => p.id === this.plugin.settings.activeResearchProfileId)
-          ? this.plugin.settings.activeResearchProfileId
-          : "";
-        dd.setValue(cur);
-        dd.onChange(async (v) => {
-          this.plugin.settings.activeResearchProfileId = v;
-          await this.plugin.saveSettings();
-        });
-      });
-
-    for (let idx = 0; idx < profiles.length; idx++) {
-      const prof = profiles[idx];
-      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
-      const head = card.createDiv({ cls: "tpt-profile-head" });
-      const nameInp = head.createEl("input", {
-        type: "text",
-        cls: "tpt-profile-name-input",
-        placeholder: "Profile name (e.g., Literature Review, Grant Proposal)",
-      });
-      nameInp.value = prof.name || "";
-      nameInp.addEventListener("change", async () => {
-        prof.name = nameInp.value.trim() || `Project ${idx + 1}`;
-        await this.plugin.saveSettings();
-        this.display();
-      });
-
-      const delBtn = head.createEl("button", { text: "Delete" });
-      delBtn.addEventListener("click", async () => {
-        this.plugin.settings.researchProfiles.splice(idx, 1);
-        if (this.plugin.settings.activeResearchProfileId === prof.id) {
-          this.plugin.settings.activeResearchProfileId = "";
-        }
-        await this.plugin.saveSettings();
-        this.display();
-      });
-
-      const objArea = card.createEl("textarea", {
-        cls: "tpt-profile-textarea",
-        placeholder: "Overarching research goal, core question, or conceptual framework…",
-      });
-      objArea.value = prof.objective || "";
-      objArea.addEventListener("change", async () => {
-        prof.objective = objArea.value.trim();
-        await this.plugin.saveSettings();
-      });
-
-      const lensInp = card.createEl("input", {
-        type: "text",
-        cls: "tpt-profile-lenses-input",
-        placeholder: "Analytical lenses (comma-separated, e.g., Historical, Values, Methodology)",
-      });
-      lensInp.value = Array.isArray(prof.lenses) ? prof.lenses.join(", ") : "";
-      lensInp.addEventListener("change", async () => {
-        prof.lenses = lensInp.value
-          .split(/[\n,]+/)
-          .map((x) => x.trim())
-          .filter(Boolean);
-        await this.plugin.saveSettings();
-      });
-    }
-
-    new Setting(containerEl)
-      .setName("Manage research profiles")
-      .setDesc("Sync research objectives between Obsidian and Zotero via JSON.")
+      .setName("Manage research objectives")
+      .setDesc("Attach vault notes or Zotero items to prime frameworks, assign a distinct color per objective, and sync via JSON.")
       .addButton((b) =>
-        b.setButtonText("+ Add research profile").onClick(async () => {
+        b.setButtonText("? Guide & Example").onClick(() => {
+          new ObjectivesGuideModal(this.app).open();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("+ Add objective").onClick(async () => {
+          const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
           const nextId = `prof_${Date.now().toString(36)}`;
           const newProf = {
             id: nextId,
-            name: `Research Project ${profiles.length + 1}`,
+            name: `Research Objective ${profiles.length + 1}`,
+            enabled: true,
+            color: palette[profiles.length % palette.length],
             objective: "",
+            contextBrief: "",
+            sources: [],
+            lensEntries: [],
             lenses: [],
           };
           this.plugin.settings.researchProfiles.push(newProf);
@@ -1297,6 +1474,169 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           }).open();
         })
       );
+
+    for (let idx = 0; idx < profiles.length; idx++) {
+      const prof = profiles[idx];
+      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
+      const head = card.createDiv({ cls: "tpt-profile-head" });
+
+      const enCb = head.createEl("input", { type: "checkbox" });
+      enCb.checked = prof.enabled !== false;
+      enCb.title = "Include this objective during triage & synthesis";
+      enCb.addEventListener("change", async () => {
+        prof.enabled = enCb.checked;
+        await this.plugin.saveSettings();
+      });
+
+      const colInp = head.createEl("input", { type: "color", cls: "tpt-profile-color-input" });
+      colInp.value = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
+      colInp.title = "Block accent color in Summary Notes & Visual Books";
+      colInp.addEventListener("change", async () => {
+        prof.color = colInp.value.toUpperCase();
+        await this.plugin.saveSettings();
+      });
+
+      const nameInp = head.createEl("input", {
+        type: "text",
+        cls: "tpt-profile-name-input",
+        placeholder: "Objective name (e.g., Theoretical Framework, Grant Proposal)",
+      });
+      nameInp.value = prof.name || "";
+      nameInp.addEventListener("change", async () => {
+        prof.name = nameInp.value.trim() || `Project ${idx + 1}`;
+        await this.plugin.saveSettings();
+      });
+
+      const delBtn = head.createEl("button", { text: "Delete" });
+      delBtn.addEventListener("click", async () => {
+        this.plugin.settings.researchProfiles.splice(idx, 1);
+        if (this.plugin.settings.activeResearchProfileId === prof.id) {
+          this.plugin.settings.activeResearchProfileId = this.plugin.settings.researchProfiles[0]?.id || "";
+        }
+        await this.plugin.saveSettings();
+        this.display();
+      });
+
+      card.createDiv({ cls: "tpt-profile-sublabel", text: "Research goal / overarching framework" });
+      const objArea = card.createEl("textarea", {
+        cls: "tpt-profile-textarea",
+        placeholder: "Overarching research goal, core question, or conceptual framework…",
+      });
+      objArea.value = prof.objective || "";
+      objArea.addEventListener("change", async () => {
+        prof.objective = objArea.value.trim();
+        await this.plugin.saveSettings();
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Analytical lenses & working construct definitions (one per line: Lens Name: what to investigate)",
+      });
+      const lensArea = card.createEl("textarea", {
+        cls: "tpt-profile-lenses-input",
+        placeholder: "Historical: Origin, provenance, and creator link\nCategorical: Conformity to expected type or genre\nWorking Construct: Clear definition of your novel lens…",
+      });
+      lensArea.value = TriageCore.formatLensLines(prof.lensEntries && prof.lensEntries.length ? prof.lensEntries : prof.lenses);
+      lensArea.addEventListener("change", async () => {
+        prof.lensEntries = TriageCore.parseLensLines(lensArea.value);
+        prof.lenses = prof.lensEntries.map((l) => l.name);
+        await this.plugin.saveSettings();
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Context sources (attach framework notes or Zotero items to prime conceptual synthesis)",
+      });
+      const srcWrap = card.createDiv({ cls: "tpt-profile-sources" });
+      const sources = Array.isArray(prof.sources) ? prof.sources : [];
+      if (!sources.length) {
+        srcWrap.createSpan({ cls: "tpt-modal-desc", text: "No reference notes or items attached yet." });
+      } else {
+        sources.forEach((src, sIdx) => {
+          const chip = srcWrap.createSpan({ cls: "tpt-source-chip" });
+          const icon = src.kind === "obsidian-note" ? "📝" : "📚";
+          chip.createSpan({ text: `${icon} ${src.title || src.path || src.key}` });
+          const rm = chip.createEl("button", { cls: "tpt-source-chip-remove", text: "×" });
+          rm.title = "Remove context source";
+          rm.addEventListener("click", async () => {
+            prof.sources.splice(sIdx, 1);
+            await this.plugin.saveSettings();
+            this.display();
+          });
+        });
+      }
+
+      const actRow = card.createDiv({ cls: "tpt-profile-actions" });
+      const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note…" });
+      addNoteBtn.addEventListener("click", () => {
+        const mdFiles = this.app.vault.getMarkdownFiles();
+        new VaultNotePickerModal(this.app, mdFiles, async (file) => {
+          await this.plugin.attachVaultNoteToProfile(prof, file);
+          this.display();
+        }).open();
+      });
+
+      const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item…" });
+      addZotBtn.addEventListener("click", async () => {
+        addZotBtn.disabled = true;
+        try {
+          const items = await this.plugin.searchZoteroLocalItems(prof.name || prof.objective || "");
+          if (!items.length) {
+            new Notice("No Zotero items found via Zotero Local API (ensure Zotero Desktop is running with local API enabled).");
+          } else {
+            new SimpleItemPickerModal(this.app, items, "Select a Zotero item/note as framework context…", async (picked) => {
+              await this.plugin.attachZoteroLocalItemToProfile(prof, picked);
+              this.display();
+            }).open();
+          }
+        } catch (e) {
+          new Notice(`Zotero lookup failed: ${e.message}`);
+        } finally {
+          addZotBtn.disabled = false;
+        }
+      });
+
+      const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
+      autoFindBtn.addEventListener("click", async () => {
+        const added = await this.plugin.autoFindVaultSourcesForProfile(prof);
+        if (added > 0) {
+          new Notice(`Attached ${added} matching vault note(s) to "${prof.name}".`);
+          this.display();
+        } else {
+          new Notice("No additional matching vault notes found for this objective's keywords.");
+        }
+      });
+
+      const distillBtn = actRow.createEl("button", { text: "✨ Distill Sources into Framework Brief" });
+      distillBtn.addEventListener("click", async () => {
+        distillBtn.disabled = true;
+        distillBtn.setText("Distilling…");
+        try {
+          await this.plugin.distillProfileFrameworkBrief(prof);
+          new Notice(`Updated Framework Brief for "${prof.name}".`);
+          this.display();
+        } catch (e) {
+          new Notice(`Distillation failed: ${e.message}`);
+        } finally {
+          distillBtn.disabled = false;
+          distillBtn.setText("✨ Distill Sources into Framework Brief");
+        }
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Primed Framework Brief (editable — sent directly to synthesis on every triage)",
+      });
+      const briefArea = card.createEl("textarea", {
+        cls: "tpt-profile-textarea",
+        placeholder: "Attach source notes/articles and click '✨ Distill Sources into Framework Brief', or paste a concise 200-350 word definition of your framework and working constructs here…",
+      });
+      briefArea.value = prof.contextBrief || "";
+      briefArea.addEventListener("change", async () => {
+        prof.contextBrief = briefArea.value.trim();
+        await this.plugin.saveSettings();
+      });
+    }
   }
 }
 
@@ -1481,13 +1821,28 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     for (let i = 1; i <= 9; i++) {
       removeCssVar(document.body, `--tpt-slot-${i}-rgb`);
     }
+    for (let i = 1; i <= 6; i++) {
+      removeCssVar(document.body, `--tpt-obj-${i}-rgb`);
+    }
   }
 
   async loadSettings() {
     const saved = (await this.loadData()) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
-    if (this.settings.geminiModel === "gemini-2.5-flash") {
-      this.settings.geminiModel = "gemini-3.5-flash-lite";
+    let dirty = false;
+    if (!this.settings.migratedV130) {
+      if (this.settings.geminiModel === "gemini-2.5-flash" || this.settings.geminiModel === "gemini-3.5-flash-lite") {
+        this.settings.geminiModel = TriageCore.DEFAULT_GEMINI_MODEL;
+      }
+      if (saved.pagesPerChunk === 8 && saved.maxCharsPerChunk === 60000) {
+        this.settings.pagesPerChunk = 4;
+        this.settings.maxCharsPerChunk = 24000;
+      }
+      if (saved.maxPerPage === 2) {
+        this.settings.maxPerPage = 3;
+      }
+      this.settings.migratedV130 = true;
+      dirty = true;
     }
     if (!Array.isArray(this.settings.ownSlots) || !this.settings.ownSlots.length) {
       this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
@@ -1496,6 +1851,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
     }
     this.settings.researchProfiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+    if (dirty) {
+      try {
+        await this.saveData(this.settings);
+      } catch (_) {}
+    }
   }
 
   async saveSettings() {
@@ -1559,11 +1919,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     this.settings.enabledSlots = [...set];
   }
 
-  syncBodyCssVars() {
+  syncBodyCssVars(activeObjectives = null) {
     const tax = this.resolveActiveTaxonomy();
     for (const s of tax.slots) {
       const [r, g, b] = TriageCore.hexToRgb(s.hex);
       setCssVar(document.body, `--tpt-slot-${s.num}-rgb`, `${r}, ${g}, ${b}`);
+    }
+    const objList = Array.isArray(activeObjectives) && activeObjectives.length
+      ? activeObjectives
+      : TriageCore.normalizeResearchProfiles(this.settings.researchProfiles).filter((p) => p.enabled !== false);
+    for (let i = 0; i < 6; i++) {
+      const prof = objList[i];
+      if (prof && prof.color) {
+        const [r, g, b] = TriageCore.hexToRgb(prof.color);
+        setCssVar(document.body, `--tpt-obj-${i + 1}-rgb`, `${r}, ${g}, ${b}`);
+      } else {
+        removeCssVar(document.body, `--tpt-obj-${i + 1}-rgb`);
+      }
     }
   }
 
@@ -1630,13 +2002,150 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   getResearchProfileById(profileId) {
     const id = String(profileId || "").trim();
     if (!id) return null;
-    const list = Array.isArray(this.settings.researchProfiles) ? this.settings.researchProfiles : [];
+    const list = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
     const found = list.find((p) => p && p.id === id);
     if (!found) return null;
-    if (!String(found.objective || "").trim() && (!Array.isArray(found.lenses) || !found.lenses.length)) {
+    if (!found.objective && !found.contextBrief && !found.lensEntries.length && !found.sources.length) {
       return null;
     }
     return found;
+  }
+
+  getActiveResearchProfiles(selectedIds = null) {
+    const list = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+    const idSet = Array.isArray(selectedIds) ? new Set(selectedIds.map(String)) : null;
+    return list.filter((p) => {
+      const active = idSet ? idSet.has(p.id) : p.enabled !== false;
+      return active && (p.objective || p.contextBrief || p.lensEntries.length || p.sources.length);
+    });
+  }
+
+  async attachVaultNoteToProfile(prof, file) {
+    if (!prof || !(file instanceof TFile)) return;
+    const raw = await this.app.vault.cachedRead(file);
+    const cleaned = String(raw || "").replace(/^---[\s\S]*?---\s*/, "").replace(/\s+/g, " ").trim();
+    const sources = Array.isArray(prof.sources) ? prof.sources : (prof.sources = []);
+    const exists = sources.find((s) => s.kind === "obsidian-note" && s.path === file.path);
+    const entry = {
+      kind: "obsidian-note",
+      key: "",
+      path: file.path,
+      title: file.basename,
+      excerpt: cleaned.slice(0, 3500),
+    };
+    if (exists) Object.assign(exists, entry);
+    else sources.push(entry);
+    await this.saveSettings();
+  }
+
+  async searchZoteroLocalItems(query = "") {
+    const q = String(query || "").trim();
+    const url = q
+      ? `http://localhost:23119/api/users/0/items/top?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`
+      : "http://localhost:23119/api/users/0/items/top?limit=40&sort=dateModified&direction=desc";
+    const res = await httpObsidian({ url, method: "GET" });
+    if (res.status < 200 || res.status >= 300 || !Array.isArray(res.json)) return [];
+    return res.json
+      .filter((it) => it && it.data && it.data.itemType !== "attachment")
+      .map((it) => {
+        const d = it.data;
+        const c0 = Array.isArray(d.creators) && d.creators[0] ? (d.creators[0].lastName || d.creators[0].name || "") : "";
+        const yr = /\b(19|20)\d{2}\b/.exec(String(d.date || ""))?.[0] || "";
+        const title = d.itemType === "note"
+          ? String(d.note || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 72) || "Zotero Note"
+          : String(d.title || it.key).trim();
+        const label = c0 ? `${c0}${yr ? " (" + yr + ")" : ""} — ${title}` : title;
+        return { key: it.key, itemType: d.itemType, title, label, data: d };
+      });
+  }
+
+  async attachZoteroLocalItemToProfile(prof, picked) {
+    if (!prof || !picked || !picked.key) return;
+    const d = picked.data || {};
+    const parts = [];
+    if (d.title) parts.push(`Title: ${d.title}`);
+    if (d.abstractNote) parts.push(`Abstract: ${d.abstractNote}`);
+    if (d.note) parts.push(String(d.note).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    try {
+      const chRes = await httpObsidian({
+        url: `http://localhost:23119/api/users/0/items/${encodeURIComponent(picked.key)}/children?limit=25`,
+        method: "GET",
+      });
+      if (chRes.status >= 200 && chRes.status < 300 && Array.isArray(chRes.json)) {
+        for (const ch of chRes.json) {
+          if (ch?.data?.itemType === "note" && ch.data.note) {
+            const plain = String(ch.data.note).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+            if (plain) parts.push(`Note: ${plain.slice(0, 1200)}`);
+          }
+        }
+      }
+    } catch (_) {}
+    const sources = Array.isArray(prof.sources) ? prof.sources : (prof.sources = []);
+    const kind = picked.itemType === "note" ? "zotero-note" : "zotero-item";
+    const exists = sources.find((s) => s.key === picked.key);
+    const entry = {
+      kind,
+      key: picked.key,
+      path: "",
+      title: picked.label || picked.title || picked.key,
+      excerpt: parts.join("\n").slice(0, 3800),
+    };
+    if (exists) Object.assign(exists, entry);
+    else sources.push(entry);
+    await this.saveSettings();
+  }
+
+  async autoFindVaultSourcesForProfile(prof) {
+    const rawText = [prof.name, prof.objective, ...(prof.lenses || [])].join(" ").toLowerCase();
+    const stop = new Set(["about", "across", "their", "these", "those", "framework", "research", "project", "objective", "study", "paper", "article", "using", "through", "within", "between"]);
+    const tokens = [...new Set(rawText.match(/[a-z0-9]{4,}/g) || [])].filter((t) => !stop.has(t));
+    if (!tokens.length) return 0;
+
+    const existingPaths = new Set((prof.sources || []).map((s) => s.path).filter(Boolean));
+    const scored = [];
+    for (const f of this.app.vault.getMarkdownFiles()) {
+      if (existingPaths.has(f.path) || f.path.endsWith(".excalidraw.md")) continue;
+      const hay = f.basename.toLowerCase();
+      let hits = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) hits++;
+      }
+      if (hits > 0) scored.push({ file: f, hits });
+    }
+    scored.sort((a, b) => b.hits - a.hits);
+    let added = 0;
+    for (const item of scored.slice(0, 3)) {
+      await this.attachVaultNoteToProfile(prof, item.file);
+      added++;
+    }
+    return added;
+  }
+
+  async distillProfileFrameworkBrief(prof) {
+    const cfg = this.getLlmConfig();
+    this.ensureLlmReady(cfg);
+    const sourceBlocks = [];
+    for (const src of Array.isArray(prof.sources) ? prof.sources : []) {
+      let text = src.excerpt || "";
+      if (src.kind === "obsidian-note" && src.path) {
+        const f = this.app.vault.getAbstractFileByPath(src.path);
+        if (f instanceof TFile) {
+          const full = await this.app.vault.cachedRead(f);
+          text = String(full || "").replace(/^---[\s\S]*?---\s*/, "").trim();
+        }
+      }
+      sourceBlocks.push({ title: src.title || src.path || src.key, text });
+    }
+    const prompt = TriageCore.buildFrameworkPrimerPrompt(prof, sourceBlocks);
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const res = TriageCore.parseFrameworkPrimerResponse(raw);
+    if (res.contextBrief) prof.contextBrief = res.contextBrief;
+    if ((!prof.lensEntries || !prof.lensEntries.length) && res.suggestedLenses.length) {
+      prof.lensEntries = res.suggestedLenses;
+      prof.lenses = res.suggestedLenses.map((l) => l.name);
+    }
+    await this.saveSettings();
+    return res;
   }
 
   getLlmConfig() {
@@ -1645,14 +2154,21 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       return {
         provider: "gemini",
         apiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
-        model: this.settings.geminiModel || "gemini-3.5-flash-lite",
+        model: this.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL,
+      };
+    }
+    if (provider === "anthropic") {
+      return {
+        provider: "anthropic",
+        apiKey: this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"),
+        model: this.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL,
       };
     }
     return {
       provider: "openai",
       baseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
       apiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
-      model: this.settings.openaiModel || "llama3.1",
+      model: this.settings.openaiModel || "qwen2.5:7b",
       jsonMode: !!this.settings.openaiJsonMode,
     };
   }
@@ -1661,9 +2177,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (cfg.provider === "gemini" && !cfg.apiKey) {
       throw new Error("Set your Gemini API key in Taxonomy PDF Triage settings first.");
     }
+    if (cfg.provider === "anthropic" && !cfg.apiKey) {
+      throw new Error("Set your Anthropic API key in Taxonomy PDF Triage settings first.");
+    }
     if (cfg.provider === "openai" && !cfg.baseURL) {
       throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
     }
+  }
+
+  async fetchLiveModels() {
+    const cfg = this.getLlmConfig();
+    return TriageCore.listProviderModels(cfg, httpObsidian);
   }
 
   async testConnection() {
@@ -2034,15 +2558,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const buf = await this.app.vault.readBinary(pdfFile);
       const pages = await this.extractPagesFromBuffer(buf);
 
+      const pass1Profiles = this.getActiveResearchProfiles();
       const plan = await TriageCore.runTriage({
         pages,
         taxonomy,
-        opts: TriageCore.effectiveChunkOpts(cfg, {
-          pagesPerChunk: this.settings.pagesPerChunk,
-          overlapPages: this.settings.overlapPages,
-          maxCharsPerChunk: this.settings.maxCharsPerChunk,
-          maxPerPage: this.settings.maxPerPage,
-        }),
+        opts: Object.assign(
+          TriageCore.effectiveChunkOpts(cfg, {
+            pagesPerChunk: this.settings.pagesPerChunk,
+            overlapPages: this.settings.overlapPages,
+            maxCharsPerChunk: this.settings.maxCharsPerChunk,
+            maxPerPage: this.settings.maxPerPage,
+            skipReferences: this.settings.skipReferences !== false,
+          }),
+          { activeProfiles: pass1Profiles }
+        ),
         isCancelled: () => cancelled,
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
@@ -2078,7 +2607,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           generatePdf,
           visualBookLayout,
           visualBookTheme,
-          profileId,
+          profileIds,
         }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
@@ -2089,9 +2618,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           await this.saveSettings();
 
           const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
-          const activeProfile = this.getResearchProfileById(profileId);
+          const activeProfiles = this.getActiveResearchProfiles(profileIds);
           const needSynthesis =
-            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || activeProfiles.length > 0;
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -2099,9 +2628,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                 plan,
                 taxonomy,
                 includeSlots,
-                activeProfile,
+                activeProfiles,
               })
-            : { thesis: "", diagram: null, projectConnections: null };
+            : { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
+
+          this.syncBodyCssVars(synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles);
 
           let visualLinks = [];
           if (wantAnyVisual) {
@@ -2122,6 +2653,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               dateISO: new Date().toISOString().slice(0, 10),
               diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
               projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
               includeSlots,
               linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
             });
@@ -2148,6 +2680,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               destination,
               includeSlots,
               projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
               visualLinks,
             });
           }
@@ -2246,15 +2779,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       progress.setStatus("Extracting PDF text layer…");
       const pages = await this.extractPagesFromBuffer(buf);
 
+      const pass1Profiles = this.getActiveResearchProfiles();
       const plan = await TriageCore.runTriage({
         pages,
         taxonomy,
-        opts: TriageCore.effectiveChunkOpts(cfg, {
-          pagesPerChunk: this.settings.pagesPerChunk,
-          overlapPages: this.settings.overlapPages,
-          maxCharsPerChunk: this.settings.maxCharsPerChunk,
-          maxPerPage: this.settings.maxPerPage,
-        }),
+        opts: Object.assign(
+          TriageCore.effectiveChunkOpts(cfg, {
+            pagesPerChunk: this.settings.pagesPerChunk,
+            overlapPages: this.settings.overlapPages,
+            maxCharsPerChunk: this.settings.maxCharsPerChunk,
+            maxPerPage: this.settings.maxPerPage,
+            skipReferences: this.settings.skipReferences !== false,
+          }),
+          { activeProfiles: pass1Profiles }
+        ),
         isCancelled: () => cancelled,
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
@@ -2289,7 +2827,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           generatePdf,
           visualBookLayout,
           visualBookTheme,
-          profileId,
+          profileIds,
         }) => {
           if (action !== "visual-book-only") {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
@@ -2317,9 +2855,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
 
           const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
-          const activeProfile = this.getResearchProfileById(profileId);
+          const activeProfiles = this.getActiveResearchProfiles(profileIds);
           const needSynthesis =
-            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+            (wantAnyVisual && this.settings.visualBookGenerateDiagram !== false) || activeProfiles.length > 0;
           const synthesis = needSynthesis
             ? await this.runOptionalSynthesis({
                 cfg,
@@ -2327,9 +2865,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                 plan,
                 taxonomy,
                 includeSlots,
-                activeProfile,
+                activeProfiles,
               })
-            : { thesis: "", diagram: null, projectConnections: null };
+            : { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
+
+          this.syncBodyCssVars(synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles);
 
           let visualLinks = [];
           if (wantAnyVisual) {
@@ -2352,6 +2892,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               dateISO: new Date().toISOString().slice(0, 10),
               diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
               projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
               includeSlots,
               linkFor: (h) => {
                 const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
@@ -2389,6 +2930,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               annKeyMap,
               withAnnLinks: action === "apply" && canPushHighlights,
               projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
               visualLinks,
             });
             if (action === "apply" && canPushHighlights) {
@@ -2603,7 +3145,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, visualLinks = null }) {
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
@@ -2623,6 +3165,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          projectConnectionsList,
           visualLinks,
           linkFor: (h) =>
             this.app.fileManager.generateMarkdownLink(
@@ -2635,7 +3178,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
-  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, visualLinks = null }) {
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, projectConnectionsList = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder("");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
@@ -2656,6 +3199,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           model: cfg.model,
           includeSlots,
           projectConnections,
+          projectConnectionsList,
           visualLinks,
           linkFor: (h) => {
             const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
@@ -2751,13 +3295,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { fullPath, shortTitle: safeStem };
   }
 
-  async runOptionalSynthesis({ cfg, title, plan, taxonomy, includeSlots, activeProfile }) {
+  async runOptionalSynthesis({ cfg, title, plan, taxonomy, includeSlots, activeProfile = null, activeProfiles = null }) {
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHl = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
-    if (!filteredHl.length) return { thesis: "", diagram: null, projectConnections: null };
+    if (!filteredHl.length) {
+      return { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
+    }
 
     const filteredTw = (plan?.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot)));
-    new Notice("Synthesizing conceptual overview & diagram…", 3500);
+    new Notice("Synthesizing conceptual overview & research objective connections…", 3500);
     try {
       const prompt = TriageCore.buildSynthesisPrompt({
         title,
@@ -2765,17 +3311,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         takeaways: filteredTw,
         taxonomy,
         activeProfile,
+        activeProfiles,
       });
       const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
-      return TriageCore.parseAndValidateSynthesis(raw, {
+      const parsed = TriageCore.parseAndValidateSynthesis(raw, {
         highlights: filteredHl,
         taxonomy,
         activeProfile,
+        activeProfiles,
       });
+      const emptyObjs = (parsed.objectiveDiagnostics || []).filter((d) => d.kept === 0);
+      if (emptyObjs.length) {
+        new Notice(
+          `Research Objective(s) with 0 grounded connections: ${emptyObjs.map((d) => d.projectTitle).join(", ")}. Tip: attach a reference note or distill a Framework Brief in Settings.`,
+          6000
+        );
+      }
+      return parsed;
     } catch (e) {
       console.warn("[Taxonomy PDF Triage] Synthesis pass skipped:", e);
-      new Notice("Conceptual diagram synthesis skipped (rendering verified highlights directly).", 4000);
-      return { thesis: "", diagram: null, projectConnections: null };
+      new Notice(`Conceptual synthesis skipped: ${e.message || e}`, 5000);
+      return { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
     }
   }
 

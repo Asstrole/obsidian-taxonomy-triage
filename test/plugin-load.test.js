@@ -294,8 +294,24 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       const pdfHeader = Buffer.from(vbRes.pdfFile._bytes.slice(0, 8)).toString("latin1");
       assert.equal(pdfHeader, "%PDF-1.4");
 
+      // Verify multi-objective custom color CSS vars and Anthropic provider config
+      plugin.settings.provider = "anthropic";
+      plugin.settings.anthropicModel = "claude-sonnet-5-5";
+      const anthCfg = plugin.getLlmConfig();
+      assert.equal(anthCfg.provider, "anthropic");
+      assert.equal(anthCfg.model, "claude-sonnet-5-5");
+
+      plugin.syncBodyCssVars([
+        { id: "o1", color: "#FFD400" },
+        { id: "o2", color: "#38BDF8" },
+      ]);
+      assert.ok(setProps.some(([k, v]) => k === "--tpt-obj-1-rgb" && v === "255, 212, 0"));
+      assert.ok(setProps.some(([k, v]) => k === "--tpt-obj-2-rgb" && v === "56, 189, 248"));
+
+      removedProps.length = 0;
       plugin.onunload();
-      assert.equal(removedProps.length, 9);
+      assert.equal(removedProps.filter((k) => k.startsWith("--tpt-slot-")).length, 9);
+      assert.equal(removedProps.filter((k) => k.startsWith("--tpt-obj-")).length, 6);
       assert.ok(setProps.length > 0);
     } finally {
       Module._load = origLoad;

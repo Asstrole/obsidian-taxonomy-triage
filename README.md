@@ -18,12 +18,12 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 | **Native Excalidraw & Shareable PDF Visual Books (`.excalidraw.md` & `.pdf`)** | Generates clean, uncompressed, zero-overlap Excalidraw canvases **and/or** self-contained pure-JS vector **Shareable PDF Visual Books (`.pdf`)** with clickable links, infinite zoom, and zero page-split breaks — works natively in Obsidian's built-in PDF viewer even when Excalidraw is not installed. Uses 100% dynamic contrast-safe colors from your live taxonomy (Dark, Light, or Match Obsidian). |
 | **3 Selectable Visual Book Topologies** | Switch anytime between **Scholarly Bento Dashboard** (balanced 2-column masonry), **Concept-Flow Hub** (central thesis hub with curved arrows to left/right wings), and **Research Arc Storyboard** (horizontal reading-progression lanes) across both Excalidraw and PDF outputs. |
 | **100% Offline / Zero-AI Visual Books & Digest Handoff** | Run **🎨 Build Visual Book from Existing Highlights (Offline / No AI)** — or click **🎨 Export as Visual Book** inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) `1.4.0+`**'s Digest Modal — to turn existing coded passages or Zotero/ZotFlow PDF annotations into Excalidraw and/or PDF Visual Books with zero LLM calls. |
-| **Conceptual Synthesis & Research Objectives** | Optional single-pass synthesis over already-verified highlights generates a **Core Thesis** ribbon, a 3–5 pill **Conceptual Synthesis** flow diagram, and an opt-in **🎯 Why It Matters** panel mapped to your user-defined Research Project profiles — strictly dropping any claim without surviving verified `highlightIds`. |
+| **Conceptual Synthesis & Source-Primed, Multi-Color Research Objectives** | Optional single-pass synthesis over verified highlights generates a **Core Thesis** ribbon, a 3–5 pill **Conceptual Synthesis** flow diagram, and one or more color-coded **🎯 Why It Matters** panels mapped to your user-defined Research Objectives. Attach **Vault Notes** or **Zotero Library Items** as Context Sources, click **✨ Distill Sources into Framework Brief** to prime frameworks and novel working constructs, assign a distinct color per objective, and enable multiple objectives simultaneously — every connection is anchored to surviving verified `highlightIds` (your framework terms do not need to appear verbatim in the target PDF). |
 | **Automatic Idempotent Zotero Linking** | When Zotero integration is enabled, automatically attaches (or updates via `PATCH`) a clickable **`🎨 Visual Book (Excalidraw)`** `linked_url` (`obsidian://open?...`) child attachment on the parent Zotero item and triggers ZotFlow sync — zero duplicates across Zotero Desktop, Zotero Web, ZotLit, and ZotFlow. |
 | **Manual-Edit Safety Guard** | Stores a deterministic `tpt_generated_hash` in frontmatter: untouched generated Visual Books update cleanly in place, while hand-edited canvases prompt before writing (**Overwrite Existing**, **Save as Versioned Copy `(2)`**, or **Cancel**). |
 | **100% Pure Obsidian & Web APIs** | Uses Obsidian's built-in `loadPdfJs()` and `requestUrl()` (`isDesktopOnly: false`). Zero Python, zero native binaries, zero `fs` or `child_process`. Works on desktop and mobile. |
 | **Dynamic Taxonomy Discovery & Palette Sync** | Automatically inherits live custom colors, names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) when installed, or uses the editable built-in 9-slot palette with `{ version: 1, slots, objectives }` JSON export/import. |
-| **Hard Verbatim Grounding** | Normalizes ligatures, curly quotes, soft hyphens, and line-wrap hyphens, then verifies every proposed quote word-for-word against the PDF's text layer with multi-column fallback. Unverified or fabricated quotes are dropped automatically. |
+| **Hard Verbatim Grounding & High-Recall Chunking** | Strips top/bottom running headers & page numbers from two-column PDFs, normalizes ligatures, curly quotes, soft hyphens, and line-wrap hyphens, skips pure References/Bibliography tail pages automatically, and verifies every proposed quote word-for-word against the PDF's text layer. Unverified or fabricated quotes are dropped automatically. |
 | **Idempotent Visual Summary Cards & Visual Output Links** | Inserts `[!tnt-1]` … `[!tnt-9]` and `[!tnt-objective]` color-accented callout cards inside `<!-- TNT_AI_SUMMARY_START -->` … `<!-- TNT_AI_SUMMARY_END -->` markers with clickable `[[PDF#page=X]]` or `zotero://open-pdf/...` back-links, plus an automatic **`**Visual Outputs:**`** link bar inside the summary header callout and source-note banner pointing directly to your generated `.excalidraw.md` and/or `.pdf` Visual Books. |
 
 ![Obsidian AI Visual Summary Cards](docs/summary-cards.svg)
@@ -50,11 +50,12 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 - Or click **🎨 Export as Visual Book** right inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) `1.4.0+`**'s Taxonomy Digest Modal to hand filtered note or PDF passages straight into the Offline Visual Book builder (supporting Excalidraw, Shareable PDF, all 3 layouts, and automatic Zotero linking).
 - Reads existing highlights from the active note, ZotFlow's IndexedDB cache, or Zotero 7's Local HTTP API (`localhost:23119`) and renders a full Excalidraw and/or PDF Visual Book with zero LLM calls.
 
-### 3. Define Optional Research Objectives / Project Lenses
-1. Open **Settings → Taxonomy PDF Triage → Research objectives / project lenses**.
-2. Click **+ Add research profile**, enter a profile name (e.g., *Literature Review* or *Grant Proposal*), your overarching objective/framework, and comma-separated analytical lenses (e.g., `Historical, Values, Methodology`).
-3. Select the active profile in Settings or directly inside the Preview Modal. Only lenses supported by surviving verified `highlightIds` are rendered — both as a `> [!tnt-objective]+ 🎯 Why It Matters` callout in Markdown and as a gold **Why It Matters** banner in the Excalidraw Visual Book.
-4. Use **Copy objectives JSON** / **Import objectives JSON…** to sync profiles across vaults and Zotero 7.
+### 3. Define Source-Primed, Multi-Color Research Objectives / Project Lenses
+1. Open **Settings → Taxonomy PDF Triage → Research objectives / project lenses** (click **? Guide & Example** anytime for a walkthrough of Verbatim Pass 1 vs. Conceptual Pass 2).
+2. Click **+ Add objective**, pick a custom **block color** (default warm yellow `#FFD400`), enter your profile name, overarching goal/framework, and structured analytical lenses (`Lens Name: clear definition…`, one per line — including novel working constructs).
+3. Attach **Vault Notes** (`+ Attach Vault Note…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item…`) as Context Sources, then click **✨ Distill Sources into Framework Brief** to build a crisp, editable primer stored on the profile.
+4. Check one or more objectives in Settings or inside the Preview Modal. Pass 1 uses them as a soft reading-priority cue; Pass 2 maps grounded conceptual connections into a dedicated color-coded `🎯 Why It Matters` callout (`[!tnt-objective]`, `[!tnt-objective-2]`, …) and color-coded Excalidraw / PDF Visual Book card per objective.
+5. Use **Copy objectives JSON** / **Import objectives JSON…** to sync profiles across vaults and Zotero 7.
 
 ### 4. Deep-Link Trigger via `obsidian://taxonomy-triage`
 Trigger Visual Book creation (or open an existing Visual Book) directly from Zotero 7 or scripts:
@@ -69,9 +70,10 @@ obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&mode=offline&openExis
 ## Bring Your Own Key (BYOK) & Privacy
 
 - **Explicit User Trigger Only:** PDF text is sent to your configured endpoint **only** when you run an Analyze command or right-click menu action. Nothing runs automatically in the background. Offline Visual Book mode never makes any LLM request.
-- **Supported Providers:**
-  - **Google Gemini API** (default `gemini-3.5-flash-lite`) with structured JSON schema output and automatic Gemini thinking-part filtering.
-  - **OpenAI-Compatible / Local Ollama / LM Studio** (`http://localhost:11434/v1`) — 100% local & private with zero API key (strips `<think>...</think>` blocks for reasoning models like `qwen3` and `deepseek-r1`, and automatically caps local Ollama chunks to `<= 3` pages / `10,000` chars).
+- **Supported Providers (+ Live `↻ Fetch models`):**
+  - **Google Gemini API** (default `gemini-3.8-flash`, with Gemini 4 Hydrogen / Neon / Carbon & `gemini-3.5-flash-lite` presets) with structured JSON schema output and automatic Gemini thinking-part filtering.
+  - **Anthropic Claude API** (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`) via pure HTTPS Messages API (`x-api-key` stored in `app.secretStorage`).
+  - **OpenAI-Compatible / Local Ollama / LM Studio / OpenRouter / Groq** — 1-click endpoint presets; run 100% local & private via Ollama (`http://localhost:11434/v1`) or LM Studio with zero API key (strips `<think>...</think>` blocks and caps local Ollama chunks to `<= 3` pages / `10,000` chars).
 - **Credential Storage:** Uses Obsidian's `app.secretStorage` when available, falling back to `data.json` only on older Obsidian builds without `secretStorage`.
 - **Scanned PDFs:** PDFs without an embedded text layer yield zero verifiable highlights; run OCR before analyzing.
 
@@ -101,7 +103,9 @@ Open **Settings → Taxonomy PDF Triage**:
   2. Set **Provider** → `OpenAI-compatible / Local Ollama / LM Studio`, **Base URL** → `http://localhost:11434/v1`, **Model** → `qwen2.5:7b`.
   3. Click **Test connection**.
 - **Google Gemini API:**
-  1. Set **Provider** → `Google Gemini API`, paste your Gemini API key (`AIza...` or `AQ....`, stored in `app.secretStorage`), keep `gemini-3.5-flash-lite`, and click **Test connection**.
+  1. Set **Provider** → `Google Gemini API`, paste your Gemini API key (`AIza...` or `AQ....`, stored in `app.secretStorage`), pick `gemini-3.8-flash` (or click **↻ Fetch models**), and click **Test connection**.
+- **Anthropic Claude API:**
+  1. Set **Provider** → `Anthropic Claude API`, paste your Anthropic API key (`sk-ant-...`), pick `claude-sonnet-5-5` (or click **↻ Fetch models**), and click **Test connection**.
 
 ---
 
