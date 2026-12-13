@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 — 2026-12-13
+
+- **In-Dialog `⚙️ Manage / Create Objectives…` Modal (`ResearchObjectivesModal`):** Always shows the **🎯 Research Objectives / Project Lenses** section inside both **`BatchTriageModal`** and **`TriagePreviewModal`** (even when `0` objectives exist yet) with a 1-click **`⚙️ Manage / Create Objectives…`** button opening the full multi-color, source-primed editor and live-refreshing active checkboxes when closed.
+- **Batch Swatch Color Fix & Expanded GitHub How-Tos:** Fixed `--tpt-swatch-color` custom property on taxonomy/objective chips inside `BatchTriageModal` so live palette colors render accurately, and added complete step-by-step How-Tos in `README.md` for Batch Triage, Source-Primed Research Objectives (Pass 1 vs. Pass 2 worked example), ZotLit/ZotFlow menus, and troubleshooting.
+
 ## 1.4.0 — 2026-12-13
 
 - **Stay-Open Batch Triage Queue (Multi-Select, Folder & Vault-Wide):** Added `BatchTriageModal` with per-item checklist, `Triaged` badges, **Skip already-triaged PDFs** (ON by default), Mode selector (`Summary Note + Visual Book(s)`, `Summary Note Only`, `Visual Book(s) Only`), Excalidraw & PDF output toggles, Layout/Theme selectors, Active Taxonomy Category chips, Multi-Color Research Objectives checklist, configurable pacing (`0s` local Ollama / `2s` cloud), live overall & per-item progress bars, elapsed timer, and **Pause / Resume / Stop / Retry Failed** controls.

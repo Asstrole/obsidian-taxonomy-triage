@@ -51,20 +51,40 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 - Or click **🎨 Export as Visual Book** right inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) `1.4.0+`**'s Taxonomy Digest Modal to hand filtered note or PDF passages straight into the Offline Visual Book builder (supporting Excalidraw, Shareable PDF, all 3 layouts, and automatic Zotero linking).
 - Reads existing highlights from the active note, ZotFlow's IndexedDB cache, or Zotero 7's Local HTTP API (`localhost:23119`) and renders a full Excalidraw and/or PDF Visual Book with zero LLM calls.
 
-### 3. Define Source-Primed, Multi-Color Research Objectives / Project Lenses
-1. Open **Settings → Taxonomy PDF Triage → Research objectives / project lenses** (click **? Guide & Example** anytime for a walkthrough of Verbatim Pass 1 vs. Conceptual Pass 2).
-2. Click **+ Add objective**, pick a custom **block color** (default warm yellow `#FFD400`), enter your profile name, overarching goal/framework, and structured analytical lenses (`Lens Name: clear definition…`, one per line — including novel working constructs).
-3. Attach **Vault Notes** (`+ Attach Vault Note…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item…`) as Context Sources, then click **✨ Distill Sources into Framework Brief** to build a crisp, editable primer stored on the profile.
-4. Check one or more objectives in Settings or inside the Preview Modal. Pass 1 uses them as a soft reading-priority cue; Pass 2 maps grounded conceptual connections into a dedicated color-coded `🎯 Why It Matters` callout (`[!tnt-objective]`, `[!tnt-objective-2]`, …) and color-coded Excalidraw / PDF Visual Book card per objective.
-5. Use **Copy objectives JSON** / **Import objectives JSON…** to sync profiles across vaults and Zotero 7.
+### 3. Batch Triage Multiple PDFs, Folders, or Your Whole Vault
+Process multiple PDFs sequentially in a stay-open **Batch Triage Queue** modal without tab pileup:
+1. **Trigger from anywhere:**
+   - **Folder:** Right-click any folder containing PDFs in File Explorer → **🧠 Batch Analyze PDFs in Folder (N)…**
+   - **Multi-Select:** Select `2+` PDFs in File Explorer, right-click → **🧠 Batch Analyze N Selected PDFs…**
+   - **Vault-Wide:** Command Palette → **Taxonomy PDF Triage: 🧠 Batch Analyze Vault PDFs…** (automatically excludes generated Visual Book `.pdf` files inside `visualBookFolder`).
+2. **Configure Your Batch:**
+   - Review the queue checklist (**`Triaged`** badges mark PDFs with an existing summary note or Visual Book; **⏭ Skip already-triaged PDFs** is checked **ON by default**).
+   - Pick **Mode** (`Summary Note + Visual Book(s)`, `Summary Note Only`, or `Visual Book(s) Only`), **Pacing** (`0s` for local Ollama / `2s` for cloud), **Excalidraw & PDF outputs**, **Layout**, **Theme**, **Active Taxonomy Categories**, and **🎯 Research Objectives** (or click **`⚙️ Manage / Create Objectives…`** right inside the Batch modal!).
+3. **Monitor & Control Live:**
+   - Track overall & per-PDF progress bars, elapsed timer, and live totals (`Done`, `Highlights`, `Notes`, `Visuals`, `Skipped`, `Errors`) with **⏸ Pause / ▶ Resume**, **⏹ Stop**, and **↻ Retry Failed**.
+   - **Built-In Safeguards:** Scanned 0-text PDFs skip cleanly (`⏭ No Text`), transient HTTP `429` / `503` / `529` errors retry automatically with backoff, and if a hand-edited Excalidraw file already exists mid-batch, a safe versioned copy (`Name (2).excalidraw.md`) is saved automatically so manual edits are never overwritten.
 
-### 4. Deep-Link Trigger via `obsidian://taxonomy-triage`
-Trigger Visual Book creation (or open an existing Visual Book) directly from Zotero 7 or scripts:
+### 4. Define Source-Primed, Multi-Color Research Objectives / Project Lenses
+> **Pass 1 (Verbatim) vs. Pass 2 (Conceptual Synthesis):** Pass 1 keeps *only* verbatim PDF quotes so page citations are never fabricated. Pass 2 bridges those verified quotes to your frameworks and novel working constructs inside color-coded **`🎯 Why It Matters`** callouts (`[!tnt-objective]`, `[!tnt-objective-2]`, …) and Visual Book cards. **Your framework terms do NOT need to appear verbatim in the target PDF.**
 
-```text
-obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&libraryID=1&mode=ai
-obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&mode=offline&openExisting=1
-```
+1. Open **Settings → Taxonomy PDF Triage → Research objectives / project lenses** *or* click **`⚙️ Manage / Create Objectives…`** right inside the **Batch Queue** or **Preview** modal (click **`? Guide & Example`** anytime for a built-in walkthrough).
+2. Click **`+ Add objective`**, pick a **custom block color** (default `#FFD400`), enter your overarching goal/framework, and define structured lenses (`Lens Name: clear definition…`, one per line — including novel working constructs):
+   ```text
+   Institutional Boundaries: Clear membership rules, leases, and governance rights
+   Relational Trust: Day-to-day interpersonal reciprocity built through routine contact
+   Civic-Digital Stewardship: Hybrid construct describing how online coordination supports physical shared care
+   ```
+3. Attach **Vault Notes** (`+ Attach Vault Note…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item…` via Zotero Local API) as Context Sources, then click **`✨ Distill Sources into Framework Brief`** to build an editable ~250–350 word primer stored on the profile.
+4. Check one or more objectives in Settings, Preview, or Batch Queue. Use **Copy objectives JSON** / **Import objectives JSON…** to sync primed objectives cleanly with Zotero 7.
+
+### 5. ZotLit, ZotFlow & `obsidian://taxonomy-triage` Cross-App Workflow
+- **ZotLit Right-Click Menus (Zero Hard Dependency):** When ZotLit is installed, right-clicking any item in ZotLit's library view (`zotlit:item-menu`) or attachments menu (`zotlit:attachments-menu`) automatically shows **🧠 Analyze PDF with Taxonomy PDF Triage**, **🎨 Generate Excalidraw Visual Book**, and **🎨 Build Offline Visual Book (From Zotero Highlights)**.
+- **ZotFlow Local Cache First:** Reads PDFs directly from ZotFlow's local IndexedDB cache (`zotflow-dev`) before falling back to Zotero Cloud — enabling fast analysis even without cloud PDF sync.
+- **1-Click Trigger From Zotero 7 (`obsidian://taxonomy-triage`):**
+  ```text
+  obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&libraryID=1&mode=ai
+  obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&mode=offline&openExisting=1
+  ```
 
 ---
 

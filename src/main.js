@@ -479,6 +479,7 @@ class TriagePreviewModal extends Modal {
     visualBookTheme,
     researchProfiles,
     activeResearchProfileId,
+    onManageObjectives,
     onConfirm,
   }) {
     super(app);
@@ -495,6 +496,7 @@ class TriagePreviewModal extends Modal {
     this.visualBookTheme = visualBookTheme || "auto";
     this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles);
     this.activeResearchProfileId = String(activeResearchProfileId || "");
+    this.onManageObjectives = typeof onManageObjectives === "function" ? onManageObjectives : null;
     this.selectedProfileIds = new Set(
       this.researchProfiles.filter((p) => p.enabled !== false).map((p) => p.id)
     );
@@ -590,16 +592,43 @@ class TriagePreviewModal extends Modal {
         });
       });
 
-    if (this.researchProfiles.length) {
-      new Setting(contentEl)
-        .setName("Research objectives / project lenses")
-        .setDesc("Check one or more objectives to generate color-coded 🎯 Why It Matters blocks (conceptual synthesis anchored to verified highlights).")
-        .addButton((b) =>
-          b.setButtonText("? Guide").onClick(() => {
-            new ObjectivesGuideModal(this.app).open();
-          })
-        );
-      const objBox = contentEl.createDiv({ cls: "tpt-obj-check-list" });
+    const objSetting = new Setting(contentEl)
+      .setName("Research objectives / project lenses")
+      .setDesc("Check one or more objectives to generate color-coded 🎯 Why It Matters blocks (conceptual synthesis anchored to verified highlights).");
+    if (this.onManageObjectives) {
+      objSetting.addButton((b) =>
+        b.setButtonText("⚙️ Manage / Create…").onClick(() => {
+          const prevIds = new Set(this.researchProfiles.map((p) => p.id));
+          this.onManageObjectives((updated) => {
+            this.researchProfiles = TriageCore.normalizeResearchProfiles(updated);
+            const validIds = new Set(this.researchProfiles.map((p) => p.id));
+            for (const id of [...this.selectedProfileIds]) {
+              if (!validIds.has(id)) this.selectedProfileIds.delete(id);
+            }
+            for (const p of this.researchProfiles) {
+              if (p.enabled !== false && !prevIds.has(p.id)) this.selectedProfileIds.add(p.id);
+            }
+            renderPreviewObjectives();
+          });
+        })
+      );
+    }
+    objSetting.addButton((b) =>
+      b.setButtonText("? Guide").onClick(() => {
+        new ObjectivesGuideModal(this.app).open();
+      })
+    );
+
+    const objBox = contentEl.createDiv({ cls: "tpt-obj-check-list" });
+    const renderPreviewObjectives = () => {
+      objBox.empty();
+      if (!this.researchProfiles.length) {
+        objBox.createDiv({
+          cls: "tpt-modal-desc",
+          text: "None configured yet — click “⚙️ Manage / Create…” to define frameworks or working constructs.",
+        });
+        return;
+      }
       for (const p of this.researchProfiles) {
         const row = objBox.createDiv({ cls: "tpt-obj-check-row" });
         const cb = row.createEl("input", { type: "checkbox" });
@@ -617,7 +646,8 @@ class TriagePreviewModal extends Modal {
         const suffix = metaBits.length ? ` (${metaBits.join(", ")})` : "";
         row.createSpan({ text: `${p.name}${suffix}` });
       }
-    }
+    };
+    renderPreviewObjectives();
 
     // Excalidraw & Shareable PDF Visual Book controls
     const vbPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
@@ -737,6 +767,44 @@ class TriagePreviewModal extends Modal {
 }
 
 // ── Settings Tab ──────────────────────────────────────────────────────────────
+
+class ResearchObjectivesModal extends Modal {
+  constructor(app, plugin, onDone = null) {
+    super(app);
+    this.plugin = plugin;
+    this.onDone = typeof onDone === "function" ? onDone : null;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass?.("tpt-obj-modal");
+    contentEl.createEl("h2", { text: "🎯 Research Objectives / Project Lenses" });
+    this.editorWrap = contentEl.createDiv();
+    const rerender = () => {
+      this.editorWrap.empty();
+      this.plugin.renderResearchObjectivesEditor(this.editorWrap, rerender);
+    };
+    rerender();
+
+    const footer = contentEl.createDiv({ cls: "tpt-batch-footer" });
+    footer.createSpan({
+      cls: "tpt-modal-desc",
+      text: "Changes save automatically and sync immediately to Batch & Preview.",
+    });
+    const doneBtn = footer.createEl("button", { cls: "mod-cta", text: "Done" });
+    doneBtn.addEventListener("click", () => this.close());
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    if (this.onDone) {
+      try {
+        this.onDone(this.plugin.settings.researchProfiles);
+      } catch (_) {}
+    }
+  }
+}
 
 class BatchTriageModal extends Modal {
   constructor(app, plugin, opts) {
@@ -901,36 +969,67 @@ class BatchTriageModal extends Modal {
         else this.selectedSlots.delete(String(s.num));
       });
       const sw = chip.createSpan({ cls: "tpt-swatch" });
-      setCssVar(sw, "--tpt-swatch", s.hex || "#FFD400");
+      setCssVar(sw, "--tpt-swatch-color", s.hex || "#FFD400");
       chip.createSpan({ text: s.name || `Slot ${s.num}` });
     }
 
-    // Multi-Color Research Objectives
+    // Multi-Color Research Objectives (always visible + Manage/Create dialog button)
     this.selectedProfileIds = new Set(profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || "")));
-    if (profiles.length) {
-      const objSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
-      const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
-      objHead.createSpan({ cls: "tpt-profile-sublabel", text: "🎯 Research Objectives / Project Lenses" });
-      const guideBtn = objHead.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
-      guideBtn.addEventListener("click", () => new ObjectivesGuideModal(this.app).open());
-      const objWrap = objSub.createDiv({ cls: "tpt-batch-chips" });
-      for (const p of profiles) {
-        const chip = objWrap.createEl("label", { cls: "tpt-batch-chip" });
+    const objSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
+    const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
+    objHead.createSpan({ cls: "tpt-profile-sublabel", text: "🎯 Research Objectives / Project Lenses" });
+    const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create Objectives…" });
+    const guideBtn = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
+    guideBtn.addEventListener("click", () => new ObjectivesGuideModal(this.app).open());
+    this.objWrapEl = objSub.createDiv({ cls: "tpt-batch-chips" });
+
+    this.renderObjectivesChips = (list, { autoSelectNew = false, prevIds = null } = {}) => {
+      const norm = TriageCore.normalizeResearchProfiles(list);
+      const validIds = new Set(norm.map((p) => p.id));
+      for (const id of [...this.selectedProfileIds]) {
+        if (!validIds.has(id)) this.selectedProfileIds.delete(id);
+      }
+      if (autoSelectNew) {
+        for (const p of norm) {
+          if (p.enabled !== false && (!prevIds || !prevIds.has(p.id))) {
+            this.selectedProfileIds.add(p.id);
+          }
+        }
+      }
+      this.objWrapEl.empty();
+      if (!norm.length) {
+        this.objWrapEl.createSpan({
+          cls: "tpt-modal-desc",
+          text: "None configured yet — click “⚙️ Manage / Create Objectives…” to add frameworks or working constructs.",
+        });
+        return;
+      }
+      for (const p of norm) {
+        const chip = this.objWrapEl.createEl("label", { cls: "tpt-batch-chip" });
         const cb = chip.createEl("input", { type: "checkbox" });
         cb.checked = this.selectedProfileIds.has(String(p.id || ""));
+        cb.disabled = this.running;
         cb.addEventListener("change", () => {
           if (cb.checked) this.selectedProfileIds.add(String(p.id || ""));
           else this.selectedProfileIds.delete(String(p.id || ""));
         });
         const sw = chip.createSpan({ cls: "tpt-swatch" });
-        setCssVar(sw, "--tpt-swatch", p.color || "#FFD400");
+        setCssVar(sw, "--tpt-swatch-color", p.color || "#FFD400");
         const meta = [];
         const lCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
         if (lCount) meta.push(`${lCount}L`);
         if (p.contextBrief) meta.push("primed");
         chip.createSpan({ text: `${p.name || p.id}${meta.length ? ` (${meta.join(", ")})` : ""}` });
       }
-    }
+    };
+    this.renderObjectivesChips(profiles);
+    this.btnManageObj.addEventListener("click", () => {
+      const prevIds = new Set(TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles).map((p) => p.id));
+      this.plugin.openResearchObjectivesModal((updated) => {
+        this.renderObjectivesChips(updated, { autoSelectNew: true, prevIds });
+      });
+    });
 
     // Queue Header & Rows
     const qBar = contentEl.createDiv({ cls: "tpt-batch-qbar" });
@@ -1093,6 +1192,7 @@ class BatchTriageModal extends Modal {
       this.pdfCb,
       this.layoutSel,
       this.themeSel,
+      this.btnManageObj,
       this.btnSelAll,
       this.btnSelUntriaged,
       this.btnSelNone,
@@ -2127,222 +2227,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     // ── Research Objectives / Project Lenses (Opt-In, Multi-Color & Source-Primed) ──
     new Setting(containerEl).setName("Research objectives / project lenses").setHeading();
-
-    containerEl.createDiv({
-      cls: "tpt-modal-desc",
-      text: "Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective inside its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF).",
-    });
-
-    const profiles = TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles);
-    this.plugin.settings.researchProfiles = profiles;
-
-    new Setting(containerEl)
-      .setName("Manage research objectives")
-      .setDesc("Attach vault notes or Zotero items to prime frameworks, assign a distinct color per objective, and sync via JSON.")
-      .addButton((b) =>
-        b.setButtonText("? Guide & Example").onClick(() => {
-          new ObjectivesGuideModal(this.app).open();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("+ Add objective").onClick(async () => {
-          const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
-          const nextId = `prof_${Date.now().toString(36)}`;
-          const newProf = {
-            id: nextId,
-            name: `Research Objective ${profiles.length + 1}`,
-            enabled: true,
-            color: palette[profiles.length % palette.length],
-            objective: "",
-            contextBrief: "",
-            sources: [],
-            lensEntries: [],
-            lenses: [],
-          };
-          this.plugin.settings.researchProfiles.push(newProf);
-          if (!this.plugin.settings.activeResearchProfileId) {
-            this.plugin.settings.activeResearchProfileId = nextId;
-          }
-          await this.plugin.saveSettings();
-          this.display();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Copy objectives JSON").onClick(async () => {
-          await this.plugin.copyObjectivesJson();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Import objectives JSON…").onClick(() => {
-          new ObjectivesImportModal(this.app, async (obj) => {
-            await this.plugin.importObjectivesJson(obj);
-            this.display();
-          }).open();
-        })
-      );
-
-    for (let idx = 0; idx < profiles.length; idx++) {
-      const prof = profiles[idx];
-      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
-      const head = card.createDiv({ cls: "tpt-profile-head" });
-
-      const enCb = head.createEl("input", { type: "checkbox" });
-      enCb.checked = prof.enabled !== false;
-      enCb.title = "Include this objective during triage & synthesis";
-      enCb.addEventListener("change", async () => {
-        prof.enabled = enCb.checked;
-        await this.plugin.saveSettings();
-      });
-
-      const colInp = head.createEl("input", { type: "color", cls: "tpt-profile-color-input" });
-      colInp.value = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
-      colInp.title = "Block accent color in Summary Notes & Visual Books";
-      colInp.addEventListener("change", async () => {
-        prof.color = colInp.value.toUpperCase();
-        await this.plugin.saveSettings();
-      });
-
-      const nameInp = head.createEl("input", {
-        type: "text",
-        cls: "tpt-profile-name-input",
-        placeholder: "Objective name (e.g., Theoretical Framework, Grant Proposal)",
-      });
-      nameInp.value = prof.name || "";
-      nameInp.addEventListener("change", async () => {
-        prof.name = nameInp.value.trim() || `Project ${idx + 1}`;
-        await this.plugin.saveSettings();
-      });
-
-      const delBtn = head.createEl("button", { text: "Delete" });
-      delBtn.addEventListener("click", async () => {
-        this.plugin.settings.researchProfiles.splice(idx, 1);
-        if (this.plugin.settings.activeResearchProfileId === prof.id) {
-          this.plugin.settings.activeResearchProfileId = this.plugin.settings.researchProfiles[0]?.id || "";
-        }
-        await this.plugin.saveSettings();
-        this.display();
-      });
-
-      card.createDiv({ cls: "tpt-profile-sublabel", text: "Research goal / overarching framework" });
-      const objArea = card.createEl("textarea", {
-        cls: "tpt-profile-textarea",
-        placeholder: "Overarching research goal, core question, or conceptual framework…",
-      });
-      objArea.value = prof.objective || "";
-      objArea.addEventListener("change", async () => {
-        prof.objective = objArea.value.trim();
-        await this.plugin.saveSettings();
-      });
-
-      card.createDiv({
-        cls: "tpt-profile-sublabel",
-        text: "Analytical lenses & working construct definitions (one per line: Lens Name: what to investigate)",
-      });
-      const lensArea = card.createEl("textarea", {
-        cls: "tpt-profile-lenses-input",
-        placeholder: "Historical: Origin, provenance, and creator link\nCategorical: Conformity to expected type or genre\nWorking Construct: Clear definition of your novel lens…",
-      });
-      lensArea.value = TriageCore.formatLensLines(prof.lensEntries && prof.lensEntries.length ? prof.lensEntries : prof.lenses);
-      lensArea.addEventListener("change", async () => {
-        prof.lensEntries = TriageCore.parseLensLines(lensArea.value);
-        prof.lenses = prof.lensEntries.map((l) => l.name);
-        await this.plugin.saveSettings();
-      });
-
-      card.createDiv({
-        cls: "tpt-profile-sublabel",
-        text: "Context sources (attach framework notes or Zotero items to prime conceptual synthesis)",
-      });
-      const srcWrap = card.createDiv({ cls: "tpt-profile-sources" });
-      const sources = Array.isArray(prof.sources) ? prof.sources : [];
-      if (!sources.length) {
-        srcWrap.createSpan({ cls: "tpt-modal-desc", text: "No reference notes or items attached yet." });
-      } else {
-        sources.forEach((src, sIdx) => {
-          const chip = srcWrap.createSpan({ cls: "tpt-source-chip" });
-          const icon = src.kind === "obsidian-note" ? "📝" : "📚";
-          chip.createSpan({ text: `${icon} ${src.title || src.path || src.key}` });
-          const rm = chip.createEl("button", { cls: "tpt-source-chip-remove", text: "×" });
-          rm.title = "Remove context source";
-          rm.addEventListener("click", async () => {
-            prof.sources.splice(sIdx, 1);
-            await this.plugin.saveSettings();
-            this.display();
-          });
-        });
-      }
-
-      const actRow = card.createDiv({ cls: "tpt-profile-actions" });
-      const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note…" });
-      addNoteBtn.addEventListener("click", () => {
-        const mdFiles = this.app.vault.getMarkdownFiles();
-        new VaultNotePickerModal(this.app, mdFiles, async (file) => {
-          await this.plugin.attachVaultNoteToProfile(prof, file);
-          this.display();
-        }).open();
-      });
-
-      const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item…" });
-      addZotBtn.addEventListener("click", async () => {
-        addZotBtn.disabled = true;
-        try {
-          const items = await this.plugin.searchZoteroLocalItems(prof.name || prof.objective || "");
-          if (!items.length) {
-            new Notice("No Zotero items found via Zotero Local API (ensure Zotero Desktop is running with local API enabled).");
-          } else {
-            new SimpleItemPickerModal(this.app, items, "Select a Zotero item/note as framework context…", async (picked) => {
-              await this.plugin.attachZoteroLocalItemToProfile(prof, picked);
-              this.display();
-            }).open();
-          }
-        } catch (e) {
-          new Notice(`Zotero lookup failed: ${e.message}`);
-        } finally {
-          addZotBtn.disabled = false;
-        }
-      });
-
-      const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
-      autoFindBtn.addEventListener("click", async () => {
-        const added = await this.plugin.autoFindVaultSourcesForProfile(prof);
-        if (added > 0) {
-          new Notice(`Attached ${added} matching vault note(s) to "${prof.name}".`);
-          this.display();
-        } else {
-          new Notice("No additional matching vault notes found for this objective's keywords.");
-        }
-      });
-
-      const distillBtn = actRow.createEl("button", { text: "✨ Distill Sources into Framework Brief" });
-      distillBtn.addEventListener("click", async () => {
-        distillBtn.disabled = true;
-        distillBtn.setText("Distilling…");
-        try {
-          await this.plugin.distillProfileFrameworkBrief(prof);
-          new Notice(`Updated Framework Brief for "${prof.name}".`);
-          this.display();
-        } catch (e) {
-          new Notice(`Distillation failed: ${e.message}`);
-        } finally {
-          distillBtn.disabled = false;
-          distillBtn.setText("✨ Distill Sources into Framework Brief");
-        }
-      });
-
-      card.createDiv({
-        cls: "tpt-profile-sublabel",
-        text: "Primed Framework Brief (editable — sent directly to synthesis on every triage)",
-      });
-      const briefArea = card.createEl("textarea", {
-        cls: "tpt-profile-textarea",
-        placeholder: "Attach source notes/articles and click '✨ Distill Sources into Framework Brief', or paste a concise 200-350 word definition of your framework and working constructs here…",
-      });
-      briefArea.value = prof.contextBrief || "";
-      briefArea.addEventListener("change", async () => {
-        prof.contextBrief = briefArea.value.trim();
-        await this.plugin.saveSettings();
-      });
-    }
+    this.plugin.renderResearchObjectivesEditor(containerEl, () => this.display());
   }
 }
 
@@ -2749,6 +2634,231 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
     await this.saveSettings();
     new Notice(`Imported ${parsed.length} research profile(s).`);
+  }
+
+  openResearchObjectivesModal(onDone = null) {
+    const modal = new ResearchObjectivesModal(this.app, this, onDone);
+    modal.open();
+    return modal;
+  }
+
+  renderResearchObjectivesEditor(containerEl, onRefresh) {
+    const refresh = typeof onRefresh === "function" ? onRefresh : () => {};
+    containerEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective inside its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF).",
+    });
+
+    const profiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+    this.settings.researchProfiles = profiles;
+
+    new Setting(containerEl)
+      .setName("Manage research objectives")
+      .setDesc("Attach vault notes or Zotero items to prime frameworks, assign a distinct color per objective, and sync via JSON.")
+      .addButton((b) =>
+        b.setButtonText("? Guide & Example").onClick(() => {
+          new ObjectivesGuideModal(this.app).open();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("+ Add objective").onClick(async () => {
+          const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
+          const nextId = `prof_${Date.now().toString(36)}`;
+          const newProf = {
+            id: nextId,
+            name: `Research Objective ${profiles.length + 1}`,
+            enabled: true,
+            color: palette[profiles.length % palette.length],
+            objective: "",
+            contextBrief: "",
+            sources: [],
+            lensEntries: [],
+            lenses: [],
+          };
+          this.settings.researchProfiles.push(newProf);
+          if (!this.settings.activeResearchProfileId) {
+            this.settings.activeResearchProfileId = nextId;
+          }
+          await this.saveSettings();
+          refresh();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Copy objectives JSON").onClick(async () => {
+          await this.copyObjectivesJson();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Import objectives JSON…").onClick(() => {
+          new ObjectivesImportModal(this.app, async (obj) => {
+            await this.importObjectivesJson(obj);
+            refresh();
+          }).open();
+        })
+      );
+
+    for (let idx = 0; idx < profiles.length; idx++) {
+      const prof = profiles[idx];
+      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
+      const head = card.createDiv({ cls: "tpt-profile-head" });
+
+      const enCb = head.createEl("input", { type: "checkbox" });
+      enCb.checked = prof.enabled !== false;
+      enCb.title = "Include this objective during triage & synthesis";
+      enCb.addEventListener("change", async () => {
+        prof.enabled = enCb.checked;
+        await this.saveSettings();
+      });
+
+      const colInp = head.createEl("input", { type: "color", cls: "tpt-profile-color-input" });
+      colInp.value = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
+      colInp.title = "Block accent color in Summary Notes & Visual Books";
+      colInp.addEventListener("change", async () => {
+        prof.color = colInp.value.toUpperCase();
+        await this.saveSettings();
+      });
+
+      const nameInp = head.createEl("input", {
+        type: "text",
+        cls: "tpt-profile-name-input",
+        placeholder: "Objective name (e.g., Theoretical Framework, Grant Proposal)",
+      });
+      nameInp.value = prof.name || "";
+      nameInp.addEventListener("change", async () => {
+        prof.name = nameInp.value.trim() || `Project ${idx + 1}`;
+        await this.saveSettings();
+      });
+
+      const delBtn = head.createEl("button", { text: "Delete" });
+      delBtn.addEventListener("click", async () => {
+        this.settings.researchProfiles.splice(idx, 1);
+        if (this.settings.activeResearchProfileId === prof.id) {
+          this.settings.activeResearchProfileId = this.settings.researchProfiles[0]?.id || "";
+        }
+        await this.saveSettings();
+        refresh();
+      });
+
+      card.createDiv({ cls: "tpt-profile-sublabel", text: "Research goal / overarching framework" });
+      const objArea = card.createEl("textarea", {
+        cls: "tpt-profile-textarea",
+        placeholder: "Overarching research goal, core question, or conceptual framework…",
+      });
+      objArea.value = prof.objective || "";
+      objArea.addEventListener("change", async () => {
+        prof.objective = objArea.value.trim();
+        await this.saveSettings();
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Analytical lenses & working construct definitions (one per line: Lens Name: what to investigate)",
+      });
+      const lensArea = card.createEl("textarea", {
+        cls: "tpt-profile-lenses-input",
+        placeholder: "Historical: Origin, provenance, and creator link\nCategorical: Conformity to expected type or genre\nWorking Construct: Clear definition of your novel lens…",
+      });
+      lensArea.value = TriageCore.formatLensLines(prof.lensEntries && prof.lensEntries.length ? prof.lensEntries : prof.lenses);
+      lensArea.addEventListener("change", async () => {
+        prof.lensEntries = TriageCore.parseLensLines(lensArea.value);
+        prof.lenses = prof.lensEntries.map((l) => l.name);
+        await this.saveSettings();
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Context sources (attach framework notes or Zotero items to prime conceptual synthesis)",
+      });
+      const srcWrap = card.createDiv({ cls: "tpt-profile-sources" });
+      const sources = Array.isArray(prof.sources) ? prof.sources : [];
+      if (!sources.length) {
+        srcWrap.createSpan({ cls: "tpt-modal-desc", text: "No reference notes or items attached yet." });
+      } else {
+        sources.forEach((src, sIdx) => {
+          const chip = srcWrap.createSpan({ cls: "tpt-source-chip" });
+          const icon = src.kind === "obsidian-note" ? "📝" : "📚";
+          chip.createSpan({ text: `${icon} ${src.title || src.path || src.key}` });
+          const rm = chip.createEl("button", { cls: "tpt-source-chip-remove", text: "×" });
+          rm.title = "Remove context source";
+          rm.addEventListener("click", async () => {
+            prof.sources.splice(sIdx, 1);
+            await this.saveSettings();
+            refresh();
+          });
+        });
+      }
+
+      const actRow = card.createDiv({ cls: "tpt-profile-actions" });
+      const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note…" });
+      addNoteBtn.addEventListener("click", () => {
+        const mdFiles = this.app.vault.getMarkdownFiles();
+        new VaultNotePickerModal(this.app, mdFiles, async (file) => {
+          await this.attachVaultNoteToProfile(prof, file);
+          refresh();
+        }).open();
+      });
+
+      const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item…" });
+      addZotBtn.addEventListener("click", async () => {
+        addZotBtn.disabled = true;
+        try {
+          const items = await this.searchZoteroLocalItems(prof.name || prof.objective || "");
+          if (!items.length) {
+            new Notice("No Zotero items found via Zotero Local API (ensure Zotero Desktop is running with local API enabled).");
+          } else {
+            new SimpleItemPickerModal(this.app, items, "Select a Zotero item/note as framework context…", async (picked) => {
+              await this.attachZoteroLocalItemToProfile(prof, picked);
+              refresh();
+            }).open();
+          }
+        } catch (e) {
+          new Notice(`Zotero lookup failed: ${e.message}`);
+        } finally {
+          addZotBtn.disabled = false;
+        }
+      });
+
+      const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
+      autoFindBtn.addEventListener("click", async () => {
+        const added = await this.autoFindVaultSourcesForProfile(prof);
+        if (added > 0) {
+          new Notice(`Attached ${added} matching vault note(s) to "${prof.name}".`);
+          refresh();
+        } else {
+          new Notice("No additional matching vault notes found for this objective's keywords.");
+        }
+      });
+
+      const distillBtn = actRow.createEl("button", { text: "✨ Distill Sources into Framework Brief" });
+      distillBtn.addEventListener("click", async () => {
+        distillBtn.disabled = true;
+        distillBtn.setText("Distilling…");
+        try {
+          await this.distillProfileFrameworkBrief(prof);
+          new Notice(`Updated Framework Brief for "${prof.name}".`);
+          refresh();
+        } catch (e) {
+          new Notice(`Distillation failed: ${e.message}`);
+        } finally {
+          distillBtn.disabled = false;
+          distillBtn.setText("✨ Distill Sources into Framework Brief");
+        }
+      });
+
+      card.createDiv({
+        cls: "tpt-profile-sublabel",
+        text: "Primed Framework Brief (editable — sent directly to synthesis on every triage)",
+      });
+      const briefArea = card.createEl("textarea", {
+        cls: "tpt-profile-textarea",
+        placeholder: "Attach source notes/articles and click '✨ Distill Sources into Framework Brief', or paste a concise 200-350 word definition of your framework and working constructs here…",
+      });
+      briefArea.value = prof.contextBrief || "";
+      briefArea.addEventListener("change", async () => {
+        prof.contextBrief = briefArea.value.trim();
+        await this.saveSettings();
+      });
+    }
   }
 
   getResearchProfileById(profileId) {
@@ -3423,6 +3533,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
+        onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
@@ -3650,6 +3761,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         visualBookTheme: this.settings.visualBookTheme,
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
+        onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
