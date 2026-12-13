@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 — 2026-12-13
+
+- **Resilient Dense-Paper JSON Parsing (`triage-core.js`):** Raised Gemini `maxOutputTokens` from `8192` → `32768` (preventing thinking models like `gemini-3.8-flash` from truncating JSON mid-array on dense papers) and Anthropic `max_tokens` to `16384`, added graceful truncated-JSON highlight salvage (`extractBalancedObjectsFromArray`), and added 1 automatic chunk retry when malformed JSON is returned.
+- **Clickable Batch Error Diagnostics:** Batch error rows now wrap cleanly and provide a clickable **`Details…`** button (or click on `⚠️ Error` / red error text) opening a full diagnostic view with a 1-click **Copy Error Details** button.
+
 ## 1.4.1 — 2026-12-13
 
 - **In-Dialog `⚙️ Manage / Create Objectives…` Modal (`ResearchObjectivesModal`):** Always shows the **🎯 Research Objectives / Project Lenses** section inside both **`BatchTriageModal`** and **`TriagePreviewModal`** (even when `0` objectives exist yet) with a 1-click **`⚙️ Manage / Create Objectives…`** button opening the full multi-color, source-primed editor and live-refreshing active checkboxes when closed.

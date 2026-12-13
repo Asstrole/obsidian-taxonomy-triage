@@ -1059,6 +1059,8 @@ class BatchTriageModal extends Modal {
         b.title = `Existing: ${parts.join(", ")}`;
       }
       const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
+      const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
+      errBtnEl.hidden = true;
 
       const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
       const progEl = bottom.createEl("progress", { cls: "tpt-brow-prog" });
@@ -1070,12 +1072,49 @@ class BatchTriageModal extends Modal {
         target: t,
         checked: true,
         state: "queued",
+        errorInfo: null,
         rowEl,
         cbEl: cb,
         statusEl,
+        errBtnEl,
         progEl,
         detailEl,
       };
+      const showErr = () => {
+        if (!rec.errorInfo) return;
+        const info = rec.errorInfo;
+        const report = [
+          `File: ${info.path}`,
+          `Model: ${info.model}`,
+          `Error: ${info.message}`,
+          info.stack ? `\nStack:\n${info.stack}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const m = new Modal(this.app);
+        m.onOpen = () => {
+          m.contentEl.empty();
+          m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
+          const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
+          pre.setAttribute("tabindex", "0");
+          const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
+          acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(report);
+              new Notice("Copied batch error details to clipboard.");
+            } catch (_) {}
+          });
+          acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
+        };
+        m.open();
+      };
+      errBtnEl.addEventListener("click", showErr);
+      statusEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
+      detailEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
       cb.addEventListener("change", () => {
         rec.checked = cb.checked;
         this.updateQueueHeader();
@@ -1215,6 +1254,7 @@ class BatchTriageModal extends Modal {
       r.detailEl.setText(detailText);
       r.detailEl.title = detailText;
     }
+    if (r.errBtnEl) r.errBtnEl.hidden = state !== "error";
     if (pct != null) r.progEl.value = Math.max(0, Math.min(100, Math.round(pct)));
   }
 
@@ -1496,7 +1536,15 @@ class BatchTriageModal extends Modal {
           }
           this.totals.errors++;
           this.totals.done++;
-          this.setRowState(r, "error", "⚠️ Error", err?.message || String(err), 100);
+          const msg = err?.message || String(err);
+          r.errorInfo = {
+            title: pdfFile.basename,
+            path: pdfFile.path,
+            model: `${cfg.provider} · ${cfg.model}`,
+            message: msg,
+            stack: err?.stack ? String(err.stack).slice(0, 900) : "",
+          };
+          this.setRowState(r, "error", "⚠️ Error", msg, 100);
         }
 
         this.updateTotalsUI();

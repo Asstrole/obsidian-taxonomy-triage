@@ -577,6 +577,29 @@
 
 .tpt-brow.is-error .tpt-brow-detail {
   color: var(--text-error);
+  white-space: normal;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.tpt-brow.is-error .tpt-brow-status {
+  cursor: pointer;
+}
+
+.tpt-err-btn {
+  color: var(--text-error);
+}
+
+.tpt-err-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-smaller);
 }
 
 .tpt-batch-footer {

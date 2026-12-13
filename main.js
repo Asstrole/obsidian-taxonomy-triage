@@ -1005,7 +1005,7 @@ const TriageCore = (() => {
       ],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 8192,
+        maxOutputTokens: 32768,
         responseMimeType: "application/json",
         responseSchema: prompt.schema,
       },
@@ -1035,7 +1035,7 @@ const TriageCore = (() => {
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || DEFAULT_ANTHROPIC_MODEL).trim() || DEFAULT_ANTHROPIC_MODEL,
-      max_tokens: 8192,
+      max_tokens: 16384,
       temperature: 0.2,
       system: prompt.system + "\n\n" + jsonExample,
       messages: [
@@ -1298,20 +1298,93 @@ const TriageCore = (() => {
     }
   }
 
+  function extractBalancedObjectsFromArray(src, keyName) {
+    const keyRe = new RegExp(`"${keyName}"\\s*:\\s*\\[`);
+    const m = keyRe.exec(src);
+    if (!m) return [];
+    let i = m.index + m[0].length;
+    const items = [];
+    let inStr = false;
+    let esc = false;
+    let objStart = -1;
+    let depth = 0;
+
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        continue;
+      }
+      if (ch === "{") {
+        if (depth === 0) objStart = i;
+        depth++;
+      } else if (ch === "}") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && objStart !== -1) {
+            try {
+              const parsed = JSON.parse(src.slice(objStart, i + 1));
+              if (parsed && typeof parsed === "object") items.push(parsed);
+            } catch (_) {}
+            objStart = -1;
+          }
+        }
+      } else if (ch === "]" && depth === 0) {
+        break;
+      }
+    }
+    return items;
+  }
+
   function parseLLMJson(text) {
     let s = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
     if (fence) s = fence[1].trim();
+    else if (/^```(?:json)?\s*/i.test(s)) {
+      s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    }
     const first = s.indexOf("{");
-    const last = s.lastIndexOf("}");
-    if (first === -1 || last === -1 || last < first) {
+    if (first === -1) {
       throw new Error("No JSON object found in LLM response");
     }
-    const obj = JSON.parse(s.slice(first, last + 1));
-    return {
-      highlights: Array.isArray(obj.highlights) ? obj.highlights : [],
-      takeaways: Array.isArray(obj.takeaways) ? obj.takeaways : [],
-    };
+    const last = s.lastIndexOf("}");
+    let parseErr = null;
+    if (last >= first) {
+      try {
+        const obj = JSON.parse(s.slice(first, last + 1));
+        return {
+          highlights: Array.isArray(obj.highlights) ? obj.highlights : [],
+          takeaways: Array.isArray(obj.takeaways) ? obj.takeaways : [],
+        };
+      } catch (e) {
+        parseErr = e;
+      }
+    } else {
+      parseErr = new Error("Truncated JSON response (missing closing brace)");
+    }
+
+    // Graceful salvage for truncated JSON (e.g., MAX_TOKENS cut off mid-array)
+    const slice = s.slice(first);
+    const salvagedHl = extractBalancedObjectsFromArray(slice, "highlights").filter(
+      (h) => h && typeof h.quote === "string" && h.quote.trim() && h.slot != null
+    );
+    const salvagedTw = extractBalancedObjectsFromArray(slice, "takeaways").filter(
+      (t) => t && typeof t.text === "string" && t.text.trim() && t.slot != null
+    );
+    if (salvagedHl.length > 0) {
+      return {
+        highlights: salvagedHl,
+        takeaways: salvagedTw,
+        salvaged: true,
+      };
+    }
+    throw parseErr || new Error("Malformed JSON in LLM response");
   }
 
   // ── Verbatim Triage Pipeline ──────────────────────────────────────────────
@@ -1359,8 +1432,21 @@ const TriageCore = (() => {
         maxPerPage: opts.maxPerPage,
         activeProfiles: opts.activeProfiles || null,
       });
-      const raw = await llm(prompt, chunk);
-      const parsed = parseLLMJson(raw);
+      let parsed = null;
+      for (let parseTry = 0; parseTry < 2; parseTry++) {
+        if (typeof isCancelled === "function" && isCancelled()) {
+          throw new Error("Triage cancelled");
+        }
+        const raw = await llm(prompt, chunk);
+        try {
+          parsed = parseLLMJson(raw);
+          break;
+        } catch (parseErr) {
+          if (parseTry === 1) {
+            throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+          }
+        }
+      }
 
       const idMap = new Map();
       const chunkPageSet = new Set(chunk.pages);
@@ -6881,6 +6967,8 @@ class BatchTriageModal extends Modal {
         b.title = `Existing: ${parts.join(", ")}`;
       }
       const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
+      const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
+      errBtnEl.hidden = true;
 
       const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
       const progEl = bottom.createEl("progress", { cls: "tpt-brow-prog" });
@@ -6892,12 +6980,49 @@ class BatchTriageModal extends Modal {
         target: t,
         checked: true,
         state: "queued",
+        errorInfo: null,
         rowEl,
         cbEl: cb,
         statusEl,
+        errBtnEl,
         progEl,
         detailEl,
       };
+      const showErr = () => {
+        if (!rec.errorInfo) return;
+        const info = rec.errorInfo;
+        const report = [
+          `File: ${info.path}`,
+          `Model: ${info.model}`,
+          `Error: ${info.message}`,
+          info.stack ? `\nStack:\n${info.stack}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const m = new Modal(this.app);
+        m.onOpen = () => {
+          m.contentEl.empty();
+          m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
+          const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
+          pre.setAttribute("tabindex", "0");
+          const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
+          acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(report);
+              new Notice("Copied batch error details to clipboard.");
+            } catch (_) {}
+          });
+          acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
+        };
+        m.open();
+      };
+      errBtnEl.addEventListener("click", showErr);
+      statusEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
+      detailEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
       cb.addEventListener("change", () => {
         rec.checked = cb.checked;
         this.updateQueueHeader();
@@ -7037,6 +7162,7 @@ class BatchTriageModal extends Modal {
       r.detailEl.setText(detailText);
       r.detailEl.title = detailText;
     }
+    if (r.errBtnEl) r.errBtnEl.hidden = state !== "error";
     if (pct != null) r.progEl.value = Math.max(0, Math.min(100, Math.round(pct)));
   }
 
@@ -7318,7 +7444,15 @@ class BatchTriageModal extends Modal {
           }
           this.totals.errors++;
           this.totals.done++;
-          this.setRowState(r, "error", "⚠️ Error", err?.message || String(err), 100);
+          const msg = err?.message || String(err);
+          r.errorInfo = {
+            title: pdfFile.basename,
+            path: pdfFile.path,
+            model: `${cfg.provider} · ${cfg.model}`,
+            message: msg,
+            stack: err?.stack ? String(err.stack).slice(0, 900) : "",
+          };
+          this.setRowState(r, "error", "⚠️ Error", msg, 100);
         }
 
         this.updateTotalsUI();
