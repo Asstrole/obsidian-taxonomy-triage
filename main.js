@@ -471,6 +471,24 @@ const TriageCore = (() => {
     return textForItems(items, items.map((_, i) => i));
   }
 
+  function effectiveChunkOpts(cfg, opts = {}) {
+    const ppc = Math.max(1, Number(opts.pagesPerChunk) || 8);
+    const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
+    const maxC = Math.max(500, Number(opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars) || 60000);
+    const maxPerPage = Math.max(1, Number(opts.maxPerPage) || 2);
+    const isLocalOllama =
+      cfg &&
+      cfg.provider === "openai" &&
+      /(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(String(cfg.baseURL || ""));
+    if (!isLocalOllama) {
+      return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage };
+    }
+    const safePpc = Math.min(ppc, 3);
+    const safeMaxC = Math.min(maxC, 10000);
+    const safeOv = Math.min(ov, Math.max(0, safePpc - 1));
+    return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage };
+  }
+
   function chunkPages(pages, { pagesPerChunk = 8, overlap = 1, maxChars = 60000 } = {}) {
     const list = Array.isArray(pages) ? pages : [];
     if (!list.length) return [];
@@ -613,6 +631,7 @@ const TriageCore = (() => {
       ],
       generationConfig: {
         temperature: 0.2,
+        maxOutputTokens: 8192,
         responseMimeType: "application/json",
         responseSchema: prompt.schema,
       },
@@ -623,7 +642,9 @@ const TriageCore = (() => {
   function extractGeminiText(json) {
     const cand = json && Array.isArray(json.candidates) ? json.candidates[0] : null;
     const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-    return parts.map((p) => (p && typeof p.text === "string" ? p.text : "")).join("").trim();
+    const nonThought = parts.filter((p) => p && !p.thought && typeof p.text === "string");
+    const chosen = nonThought.length ? nonThought : parts.filter((p) => p && typeof p.text === "string");
+    return chosen.map((p) => p.text).join("").trim();
   }
 
   function buildOpenAIRequest(cfg, prompt) {
@@ -636,11 +657,13 @@ const TriageCore = (() => {
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
+    const jsonExample =
+      'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || "llama3.1").trim() || "llama3.1",
       temperature: 0.2,
       messages: [
-        { role: "system", content: prompt.system + "\n\nRespond with a single JSON object with keys \"highlights\" and \"takeaways\"." },
+        { role: "system", content: prompt.system + "\n\n" + jsonExample },
         { role: "user", content: prompt.user },
       ],
     };
@@ -699,7 +722,7 @@ const TriageCore = (() => {
   }
 
   function parseLLMJson(text) {
-    let s = String(text || "").trim();
+    let s = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
     if (fence) s = fence[1].trim();
     const first = s.indexOf("{");
@@ -1045,9 +1068,11 @@ const TriageCore = (() => {
       });
 
       const headingLabel = s.label ? `${s.name} — ${s.label}` : s.name;
-      const bgHex = `${validHex(s.hex, "#FFD400").toLowerCase()}80`;
+      const normHex = validHex(s.hex, "#FFD400");
+      const hexLower = normHex.toLowerCase();
+      const bannerBg = `${hexLower === "#ffffff" ? "#999999" : hexLower}30`;
       parts.push(
-        `<h2><span style="background-color: ${escapeHtml(bgHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></h2>`
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}"><span style="color: ${escapeHtml(normHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
       );
 
       if (slotTw.length) {
@@ -1062,7 +1087,7 @@ const TriageCore = (() => {
               return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
             });
           const suffix = refLinks.length ? ` ${refLinks.join(" ")}` : "";
-          parts.push(`<li><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</li>`);
+          parts.push(`<li><p><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</p></li>`);
         }
         parts.push("</ul>");
       }
@@ -1073,10 +1098,10 @@ const TriageCore = (() => {
         const pageTag = href
           ? `<a href="${escapeHtml(href)}">(p. ${escapeHtml(h.pageLabel)})</a>`
           : `(p. ${escapeHtml(h.pageLabel)})`;
-        const reasonLine = h.reason ? `<br>[AI] ${escapeHtml(h.reason)}` : "";
-        parts.push(`<li>“${escapeHtml(h.text)}” ${pageTag}${reasonLine}</li>`);
+        const reasonBlock = h.reason ? `<ul><li><p><em>[AI]</em> ${escapeHtml(h.reason)}</p></li></ul>` : "";
+        parts.push(`<li><p>“${escapeHtml(h.text)}” ${pageTag}</p>${reasonBlock}</li>`);
       }
-      parts.push("</ul>");
+      parts.push("</ul></blockquote>");
     }
 
     parts.push("</div>");
@@ -1126,10 +1151,17 @@ const TriageCore = (() => {
     return "";
   }
 
+  function parseZotLitIndexedKey(raw) {
+    const s = String(raw || "").trim();
+    const m = /^([A-Z0-9]{8})(?:g(\d+))?$/i.exec(s);
+    if (!m) return null;
+    return { key: m[1].toUpperCase(), groupID: m[2] ? m[2] : null };
+  }
+
   function libPrefixFor(libraryId, userID) {
     const lib = String(libraryId || "").trim();
     const uid = String(userID || "").trim();
-    if (!lib || (uid && lib === uid)) return `users/${uid || lib}`;
+    if (!lib || lib === "0" || lib === "1" || (uid && lib === uid)) return `users/${uid || lib}`;
     return `groups/${lib}`;
   }
 
@@ -1285,6 +1317,7 @@ const TriageCore = (() => {
     textForItems,
     sortIndexFor,
     pageDisplayText,
+    effectiveChunkOpts,
     chunkPages,
     buildPrompt,
     buildGeminiRequest,
@@ -1303,6 +1336,7 @@ const TriageCore = (() => {
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
     buildWebAnnotation,
+    parseZotLitIndexedKey,
     zoteroGetKeyInfo,
     libPrefixFor,
     zoteroFindPdfAttachment,
@@ -2120,6 +2154,61 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       })
     );
 
+    // Optional ZotLit entrypoints (passive workspace listeners — zero hard dependency on ZotLit)
+    this.registerEvent(
+      this.app.workspace.on("zotlit:item-menu", (menu, info) => {
+        const parsed = TriageCore.parseZotLitIndexedKey(info?.indexedKey);
+        if (!parsed) return;
+        const zCtx = this.buildZoteroContextFromKey(parsed.key, parsed.groupID, null);
+        menu.addItem((item) => {
+          item
+            .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
+            .setIcon("highlighter")
+            .onClick(() => this.analyzeZoteroPdf(zCtx));
+        });
+        if (this.settings.zoteroEnabled) {
+          menu.addItem((item) => {
+            item
+              .setTitle("🧹 Clear [AI] First-Pass Highlights on This PDF")
+              .setIcon("eraser")
+              .onClick(() =>
+                this.clearZoteroHighlights(zCtx).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`Clear failed: ${e.message}`);
+                })
+              );
+          });
+        }
+      })
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("zotlit:attachments-menu", (menu, info) => {
+        const atts = Array.isArray(info?.attachments) ? info.attachments : [];
+        const first = atts.find((a) => a && (a.indexedKey || a.openPath));
+        if (!first) return;
+        menu.addItem((item) => {
+          item
+            .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
+            .setIcon("highlighter")
+            .onClick(() => {
+              if (first.openPath) {
+                const vf = this.app.vault.getAbstractFileByPath(first.openPath);
+                if (vf instanceof TFile && vf.extension?.toLowerCase() === "pdf") {
+                  this.analyzeVaultPdf(vf);
+                  return;
+                }
+              }
+              const parsed = TriageCore.parseZotLitIndexedKey(first.indexedKey);
+              if (parsed) {
+                const zCtx = this.buildZoteroContextFromKey(parsed.key, parsed.groupID, null, true, first.label || parsed.key);
+                this.analyzeZoteroPdf(zCtx);
+              }
+            });
+        });
+      })
+    );
+
     this.app.workspace.onLayoutReady(() => {
       this.syncBodyCssVars();
     });
@@ -2280,39 +2369,231 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     await TriageCore.callLLM(cfg, tinyPrompt, httpObsidian);
   }
 
-  // ── Target Resolution ─────────────────────────────────────────────────────
+  // ── Target Resolution (Vault PDFs + ZotFlow + ZotLit) ─────────────────────
+
+  getDefaultZoteroLibraryId() {
+    const zf = this.app.plugins?.plugins?.zotflow;
+    const cfg = zf?.settings?.librariesConfig;
+    if (cfg && typeof cfg === "object") {
+      const ids = Object.keys(cfg).filter((k) => /^\d+$/.test(k));
+      if (ids.length) return ids[0];
+    }
+    return "";
+  }
+
+  buildZoteroContextFromKey(key, groupOrLibId = null, sourceNoteFile = null, attachmentOnly = false, title = "") {
+    const lib = groupOrLibId != null && String(groupOrLibId).trim() !== ""
+      ? String(groupOrLibId).trim()
+      : this.getDefaultZoteroLibraryId();
+    return {
+      mode: "zotero",
+      libraryID: lib,
+      key: String(key || "").trim().toUpperCase(),
+      attachmentOnly: !!attachmentOnly,
+      title: String(title || sourceNoteFile?.basename || key || "Zotero PDF"),
+      sourceNoteFile: sourceNoteFile || null,
+    };
+  }
 
   resolveZoteroContext() {
     const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
-    if (leafView && leafView.getViewType?.() === "zotflow-zotero-reader-view") {
+    const vType = leafView?.getViewType?.();
+
+    // 1. ZotFlow PDF Reader tab
+    if (vType === "zotflow-zotero-reader-view") {
       const st = leafView.getState?.() || {};
       if (st.itemKey) {
-        return {
-          mode: "zotero",
-          libraryID: String(st.libraryID || ""),
-          key: String(st.itemKey),
-          attachmentOnly: true,
-          title: leafView.getDisplayText?.() || String(st.itemKey),
-          sourceNoteFile: null,
-        };
+        return this.buildZoteroContextFromKey(
+          st.itemKey,
+          st.libraryID || "",
+          null,
+          true,
+          leafView.getDisplayText?.() || String(st.itemKey)
+        );
       }
     }
+
+    // 2. ZotFlow standalone child-note tab (resolve its parent item automatically)
+    if (vType === "zotflow-note-editor-view") {
+      const ni = leafView.noteItem;
+      if (ni && ni.parentItem) {
+        return this.buildZoteroContextFromKey(
+          ni.parentItem,
+          ni.libraryID || "",
+          null,
+          false,
+          ni.title || String(ni.parentItem)
+        );
+      }
+    }
+
+    // 3. Active Markdown literature note (ZotFlow OR ZotLit frontmatter & body links)
     const mdFile = this.app.workspace.getActiveFile();
     if (mdFile && mdFile.extension === "md") {
       const cache = this.app.metadataCache.getFileCache(mdFile);
       const fm = cache?.frontmatter;
-      if (fm && fm["zotero-key"] && fm["library-id"] !== undefined) {
-        return {
-          mode: "zotero",
-          libraryID: String(fm["library-id"]),
-          key: String(fm["zotero-key"]),
-          attachmentOnly: false,
-          title: String(fm.title || mdFile.basename),
-          sourceNoteFile: mdFile,
-        };
+      const zKey = fm && (fm["zotero-key"] || fm["item-key"] || fm["zotero_key"]);
+      if (zKey && /^[A-Z0-9]{8}$/i.test(String(zKey).trim())) {
+        const libId = fm["library-id"] !== undefined ? String(fm["library-id"]) : this.getDefaultZoteroLibraryId();
+        return this.buildZoteroContextFromKey(
+          zKey,
+          libId,
+          mdFile,
+          false,
+          String(fm.title || mdFile.basename)
+        );
+      }
+      // Fallback: inspect ZotLit/ZotFlow PDF links in note body (cache links)
+      const allLinks = [...(cache?.links || []), ...(cache?.embeds || [])];
+      for (const ref of allLinks) {
+        const raw = String(ref.original || ref.link || "");
+        const mZf = /obsidian:\/\/zotflow\?[^)\s]*type=open-attachment[^)\s]*key=([A-Z0-9]{8})/i.exec(raw);
+        if (mZf) {
+          const mLib = /libraryID=(\d+)/i.exec(raw);
+          return this.buildZoteroContextFromKey(mZf[1], mLib ? mLib[1] : "", mdFile, true, mdFile.basename);
+        }
+        const mZot = /zotero:\/\/open-pdf\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8})/i.exec(raw);
+        if (mZot) {
+          return this.buildZoteroContextFromKey(mZot[2], mZot[1] || "", mdFile, true, mdFile.basename);
+        }
       }
     }
     return null;
+  }
+
+  async readZotFlowPdfFromIndexedDB(zCtx) {
+    if (typeof indexedDB === "undefined" || !zCtx || !zCtx.key) return null;
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases();
+        if (!Array.isArray(dbs) || !dbs.some((d) => d && d.name === "zotflow-dev")) return null;
+      }
+    } catch (_) {
+      return null;
+    }
+
+    return await new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open("zotflow-dev");
+      } catch (_) {
+        resolve(null);
+        return;
+      }
+      req.onupgradeneeded = (ev) => {
+        try { ev.target.transaction.abort(); } catch (_) {}
+      };
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = (val) => {
+          try { db.close(); } catch (_) {}
+          resolve(val);
+        };
+        try {
+          if (!db.objectStoreNames.contains("items") || !db.objectStoreNames.contains("files")) {
+            done(null);
+            return;
+          }
+          const storeNames = ["items", "files"];
+          if (db.objectStoreNames.contains("libraries")) storeNames.push("libraries");
+          const tx = db.transaction(storeNames, "readonly");
+          const itemsStore = tx.objectStore("items");
+          const filesStore = tx.objectStore("files");
+          const libsStore = storeNames.includes("libraries") ? tx.objectStore("libraries") : null;
+
+          const getRec = (store, key) =>
+            new Promise((res) => {
+              const r = store.get(key);
+              r.onsuccess = () => res(r.result || null);
+              r.onerror = () => res(null);
+            });
+
+          (async () => {
+            const candidateLibs = [];
+            const addCand = (val) => {
+              const n = Number(val);
+              if (Number.isFinite(n) && n > 1 && !candidateLibs.includes(n)) candidateLibs.push(n);
+            };
+            addCand(zCtx.libraryID);
+            addCand(this.getDefaultZoteroLibraryId());
+            if (libsStore) {
+              const allLibs = await new Promise((res) => {
+                const r = libsStore.getAll();
+                r.onsuccess = () => res(Array.isArray(r.result) ? r.result : []);
+                r.onerror = () => res([]);
+              });
+              for (const l of allLibs) addCand(l && (l.id ?? l.libraryID));
+            }
+            if (!candidateLibs.length) {
+              done(null);
+              return;
+            }
+
+            let attRec = null;
+            let matchedLib = candidateLibs[0];
+            for (const libNum of candidateLibs) {
+              const direct = await getRec(itemsStore, [libNum, zCtx.key]);
+              if (direct && direct.itemType === "attachment" && !direct.trashed) {
+                attRec = direct;
+                matchedLib = libNum;
+                break;
+              }
+              let children = [];
+              if (itemsStore.indexNames.contains("[libraryID+parentItem+itemType+trashed]")) {
+                children = await new Promise((res) => {
+                  const r = itemsStore.index("[libraryID+parentItem+itemType+trashed]").getAll([libNum, zCtx.key, "attachment", 0]);
+                  r.onsuccess = () => res(Array.isArray(r.result) ? r.result : []);
+                  r.onerror = () => res([]);
+                });
+              } else {
+                const all = await new Promise((res) => {
+                  const r = itemsStore.getAll();
+                  r.onsuccess = () => res(Array.isArray(r.result) ? r.result : []);
+                  r.onerror = () => res([]);
+                });
+                children = all.filter(
+                  (x) => x && Number(x.libraryID) === libNum && x.parentItem === zCtx.key && x.itemType === "attachment" && !x.trashed
+                );
+              }
+              const pdfChild = children.find((a) => {
+                const ct = String(a.raw?.data?.contentType || "").toLowerCase();
+                const fn = String(a.raw?.data?.filename || a.raw?.data?.title || "");
+                return ct === "application/pdf" || /\.pdf$/i.test(fn);
+              });
+              if (pdfChild) {
+                attRec = pdfChild;
+                matchedLib = libNum;
+                break;
+              }
+            }
+
+            if (!attRec) {
+              done(null);
+              return;
+            }
+            const fileRec = await getRec(filesStore, [matchedLib, attRec.key]);
+            const rawBuf = fileRec?.buffer;
+            let arrayBuffer = null;
+            if (rawBuf instanceof ArrayBuffer) {
+              arrayBuffer = rawBuf;
+            } else if (rawBuf && rawBuf.buffer instanceof ArrayBuffer) {
+              arrayBuffer = rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength);
+            } else if (typeof Blob !== "undefined" && rawBuf instanceof Blob) {
+              arrayBuffer = await rawBuf.arrayBuffer();
+            }
+            done({
+              attKey: attRec.key,
+              title: attRec.raw?.data?.title || attRec.title || zCtx.title || attRec.key,
+              libraryID: String(matchedLib),
+              arrayBuffer,
+            });
+          })().catch(() => done(null));
+        } catch (_) {
+          done(null);
+        }
+      };
+    });
   }
 
   findLinkedPdfInMarkdown(mdFile) {
@@ -2338,7 +2619,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       return this.analyzeVaultPdf(activeFile);
     }
 
-    if (this.settings.zoteroEnabled && activeView?.getViewType?.() === "zotflow-zotero-reader-view") {
+    const vType = activeView?.getViewType?.();
+    if (vType === "zotflow-zotero-reader-view" || vType === "zotflow-note-editor-view") {
       const zCtx = this.resolveZoteroContext();
       if (zCtx) return this.analyzeZoteroPdf(zCtx);
     }
@@ -2348,10 +2630,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (linkedPdf) {
         return this.analyzeVaultPdf(linkedPdf, activeFile);
       }
-      if (this.settings.zoteroEnabled) {
-        const zCtx = this.resolveZoteroContext();
-        if (zCtx) return this.analyzeZoteroPdf(zCtx);
-      }
+      const zCtx = this.resolveZoteroContext();
+      if (zCtx) return this.analyzeZoteroPdf(zCtx);
     }
 
     return this.openVaultPdfPicker();
@@ -2444,12 +2724,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const plan = await TriageCore.runTriage({
         pages,
         taxonomy,
-        opts: {
+        opts: TriageCore.effectiveChunkOpts(cfg, {
           pagesPerChunk: this.settings.pagesPerChunk,
           overlapPages: this.settings.overlapPages,
           maxCharsPerChunk: this.settings.maxCharsPerChunk,
           maxPerPage: this.settings.maxPerPage,
-        },
+        }),
         isCancelled: () => cancelled,
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
@@ -2491,9 +2771,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   async analyzeZoteroPdf(zCtx) {
     let cfg;
-    const zApiKey = this.getZoteroApiKey();
+    const zApiKey = this.settings.zoteroEnabled ? this.getZoteroApiKey() : "";
     try {
-      if (!zApiKey) throw new Error("Set your Zotero API key (or enable ZotFlow key reuse) in settings.");
       cfg = this.getLlmConfig();
       this.ensureLlmReady(cfg);
     } catch (e) {
@@ -2509,25 +2788,66 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     progress.open();
 
     try {
-      progress.setStatus("Resolving Zotero attachment…");
-      const keyInfo = await TriageCore.zoteroGetKeyInfo(httpObsidian, zApiKey);
-      const userID = String(keyInfo?.userID || "");
-      const libPrefix = TriageCore.libPrefixFor(zCtx.libraryID, userID);
-      const att = await TriageCore.zoteroFindPdfAttachment(httpObsidian, {
-        apiKey: zApiKey,
-        libPrefix,
-        key: zCtx.key,
-      });
-      if (!att) throw new Error("No PDF attachment found for this Zotero item.");
-      const attKey = att.key || att.data?.key;
-      const docTitle = att.data?.title || zCtx.title || attKey;
+      progress.setStatus("Checking ZotFlow local PDF cache…");
+      const cached = await this.readZotFlowPdfFromIndexedDB(zCtx);
+      let attKey = cached?.attKey || (zCtx.attachmentOnly ? zCtx.key : "");
+      let docTitle = cached?.title || zCtx.title || attKey;
+      let buf = cached?.arrayBuffer || null;
+      let libPrefix = "";
+      let canPushHighlights = !!(this.settings.zoteroEnabled && zApiKey);
 
-      progress.setStatus("Downloading PDF from Zotero Cloud…");
-      const buf = await TriageCore.zoteroDownloadFile(httpObsidian, {
-        apiKey: zApiKey,
-        libPrefix,
-        attKey,
-      });
+      if (canPushHighlights) {
+        try {
+          const keyInfo = await TriageCore.zoteroGetKeyInfo(httpObsidian, zApiKey);
+          const userID = String(keyInfo?.userID || "");
+          libPrefix = TriageCore.libPrefixFor(zCtx.libraryID || cached?.libraryID || userID, userID);
+          if (!attKey) {
+            progress.setStatus("Resolving Zotero attachment via Web API…");
+            const att = await TriageCore.zoteroFindPdfAttachment(httpObsidian, {
+              apiKey: zApiKey,
+              libPrefix,
+              key: zCtx.key,
+            });
+            if (att) {
+              attKey = att.key || att.data?.key;
+              docTitle = att.data?.title || docTitle;
+            }
+          }
+        } catch (apiErr) {
+          if (!buf) throw apiErr;
+          canPushHighlights = false;
+        }
+      }
+
+      if (!libPrefix) {
+        const defaultLib = this.getDefaultZoteroLibraryId();
+        const curLib = String(zCtx.libraryID || cached?.libraryID || defaultLib || "");
+        libPrefix = curLib && defaultLib && curLib !== defaultLib ? `groups/${curLib}` : `users/${curLib || "0"}`;
+      }
+
+      if (!buf) {
+        if (!zApiKey) {
+          throw new Error(
+            "PDF is not cached in ZotFlow yet. Open the PDF once in ZotFlow (to cache it locally) or enable Zotero integration + API key in Taxonomy PDF Triage settings."
+          );
+        }
+        if (!attKey) throw new Error("No PDF attachment found for this Zotero item.");
+        progress.setStatus("Downloading PDF from Zotero Cloud…");
+        try {
+          buf = await TriageCore.zoteroDownloadFile(httpObsidian, {
+            apiKey: zApiKey,
+            libPrefix,
+            attKey,
+          });
+        } catch (dlErr) {
+          if (/404/.test(String(dlErr?.message || ""))) {
+            throw new Error(
+              "PDF file is not synced to Zotero Cloud (404) and not in ZotFlow's IndexedDB cache. Run Taxonomy PDF Triage directly inside Zotero 7 (works on all local PDFs), or copy the PDF into your vault."
+            );
+          }
+          throw dlErr;
+        }
+      }
       if (cancelled) return;
 
       progress.setStatus("Extracting PDF text layer…");
@@ -2536,12 +2856,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const plan = await TriageCore.runTriage({
         pages,
         taxonomy,
-        opts: {
+        opts: TriageCore.effectiveChunkOpts(cfg, {
           pagesPerChunk: this.settings.pagesPerChunk,
           overlapPages: this.settings.overlapPages,
           maxCharsPerChunk: this.settings.maxCharsPerChunk,
           maxPerPage: this.settings.maxPerPage,
-        },
+        }),
         isCancelled: () => cancelled,
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
@@ -2557,14 +2877,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         title: docTitle,
         plan,
         taxonomy,
-        isZoteroMode: true,
+        isZoteroMode: canPushHighlights,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
         onConfirm: async ({ action, destination, includeSlots }) => {
           let annKeyMap = new Map();
           let createdCount = 0;
           let dupSkipped = 0;
-          if (action === "apply") {
+          if (action === "apply" && canPushHighlights) {
             const res = await this.pushZoteroHighlights({
               apiKey: zApiKey,
               libPrefix,
@@ -2589,9 +2909,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             destination,
             includeSlots,
             annKeyMap,
-            withAnnLinks: action === "apply",
+            withAnnLinks: action === "apply" && canPushHighlights,
           });
-          if (action === "apply") {
+          if (action === "apply" && canPushHighlights) {
             new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
           }
         },

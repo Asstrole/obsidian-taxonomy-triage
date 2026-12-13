@@ -102,12 +102,17 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
 
     try {
       const PluginClass = require("../main.js");
+      const listeners = {};
       const mockApp = {
         workspace: {
-          on: () => ({}),
+          on: (ev, cb) => {
+            listeners[ev] = cb;
+            return { ev };
+          },
           onLayoutReady: (cb) => cb(),
           getActiveFile: () => null,
           getActiveViewOfType: () => null,
+          getMostRecentLeaf: () => null,
         },
         vault: {
           getFiles: () => [],
@@ -125,14 +130,58 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
                 ],
               },
             },
+            zotflow: {
+              settings: {
+                librariesConfig: { "123456": { mode: "bidirectional" } },
+              },
+            },
           },
         },
       };
 
-      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.0.0" });
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.1.0" });
       await plugin.onload();
 
       assert.ok(plugin._commands.length >= 5, `expected >= 5 commands, got ${plugin._commands.length}`);
+      assert.ok(typeof listeners["zotlit:item-menu"] === "function", "zotlit:item-menu hook registered");
+      assert.ok(typeof listeners["zotlit:attachments-menu"] === "function", "zotlit:attachments-menu hook registered");
+
+      // Test zotlit:item-menu populates Analyze action
+      const menuTitles = [];
+      listeners["zotlit:item-menu"](
+        {
+          addItem(fn) {
+            const it = {
+              setTitle(t) { menuTitles.push(t); return this; },
+              setIcon() { return this; },
+              onClick() { return this; },
+            };
+            fn(it);
+          },
+        },
+        { source: "library-view", indexedKey: "ART2FULLg4488267" }
+      );
+      assert.ok(menuTitles.some((t) => t.includes("Analyze PDF")));
+
+      // Test resolveZoteroContext on ZotFlow standalone child note & ZotLit frontmatter
+      mockApp.workspace.getMostRecentLeaf = () => ({
+        view: {
+          getViewType: () => "zotflow-note-editor-view",
+          noteItem: { parentItem: "PAR12345", libraryID: 123456, title: "Child Note" },
+        },
+      });
+      const childCtx = plugin.resolveZoteroContext();
+      assert.equal(childCtx.key, "PAR12345");
+      assert.equal(childCtx.libraryID, "123456");
+
+      mockApp.workspace.getMostRecentLeaf = () => null;
+      mockApp.workspace.getActiveFile = () => ({ extension: "md", basename: "litNote" });
+      mockApp.metadataCache.getFileCache = () => ({
+        frontmatter: { "item-key": "LIT98765" },
+      });
+      const zotlitCtx = plugin.resolveZoteroContext();
+      assert.equal(zotlitCtx.key, "LIT98765");
+      assert.equal(zotlitCtx.libraryID, "123456");
       const ids = plugin._commands.map((c) => c.id);
       for (const expected of [
         "analyze-active-pdf",
