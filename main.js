@@ -160,9 +160,13 @@ const TriageCore = (() => {
 
       if (out.length > 0) {
         const last = out[out.length - 1];
-        if (prevHasEOL || (prevF !== null && Math.abs(f - prevF) > 0.5 * Math.max(h, prevH || h))) {
+        const maxH = Math.max(h, prevH || h);
+        const gap = prevRight !== null ? (e - prevRight) : 0;
+        if (prevHasEOL || (prevF !== null && Math.abs(f - prevF) > 0.5 * maxH)) {
           last.sep = "\n";
-        } else if (prevRight !== null && (e - prevRight) > 0.15 * Math.max(h, prevH || h)) {
+        } else if (prevRight !== null && gap > 1.5 * maxH) {
+          last.sep = "\n";
+        } else if (prevRight !== null && gap > 0.15 * maxH) {
           if (!/\s$/.test(prevStr) && !/^\s/.test(str)) {
             last.sep = " ";
           }
@@ -185,10 +189,12 @@ const TriageCore = (() => {
         out[out.length - 1].sep = "\n";
       }
 
-      prevRight = e + width;
-      prevF = f;
-      prevH = h;
-      prevStr = str;
+      if (str.trim().length > 0) {
+        prevRight = e + width;
+        prevF = f;
+        prevH = h;
+        prevStr = str;
+      }
       prevHasEOL = hasEOL;
     }
     return out;
@@ -1658,7 +1664,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    new Setting(containerEl).setName("Privacy & AI Data Disclosure").setHeading();
+    new Setting(containerEl).setName("Privacy").setHeading();
     const priv = containerEl.createDiv({ cls: "tpt-privacy-box" });
     priv.createDiv({
       text: "PDF text is sent to your chosen endpoint ONLY when you explicitly run an Analyze command. Nothing runs automatically in the background.",
@@ -1672,7 +1678,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       });
     }
 
-    new Setting(containerEl).setName("AI Provider (Bring Your Own Key)").setHeading();
+    new Setting(containerEl).setName("AI provider").setHeading();
 
     new Setting(containerEl)
       .setName("Provider")
@@ -1781,7 +1787,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     // ── Semantic Taxonomy ──────────────────────────────────────────────────
-    new Setting(containerEl).setName("Semantic Taxonomy").setHeading();
+    new Setting(containerEl).setName("Semantic taxonomy").setHeading();
 
     const tax = this.plugin.resolveActiveTaxonomy();
     const isInherited = tax.source === "taxonomy-notetaker";
@@ -1867,12 +1873,12 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .setName("Palette JSON sync")
       .setDesc("Compatible with Taxonomy Note-Taker { version: 1, slots: { ... } } JSON.")
       .addButton((b) =>
-        b.setButtonText("Copy Palette JSON").onClick(async () => {
+        b.setButtonText("Copy palette JSON").onClick(async () => {
           await this.plugin.copyPaletteJson();
         })
       )
       .addButton((b) =>
-        b.setButtonText("Import Palette JSON…").onClick(() => {
+        b.setButtonText("Import palette JSON…").onClick(() => {
           new PaletteImportModal(this.app, async (obj) => {
             await this.plugin.importPaletteJson(obj);
             this.display();
@@ -1880,7 +1886,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         })
       )
       .addButton((b) =>
-        b.setButtonText("Reset Defaults").onClick(async () => {
+        b.setButtonText("Reset defaults").onClick(async () => {
           this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
           this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
           await this.plugin.saveSettings();
@@ -1890,7 +1896,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     // ── Long Document Chunking ─────────────────────────────────────────────
-    new Setting(containerEl).setName("Long Documents & Triage Limits").setHeading();
+    new Setting(containerEl).setName("Long documents").setHeading();
 
     new Setting(containerEl)
       .setName("Pages per chunk")
@@ -1941,7 +1947,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     // ── Summary Output ─────────────────────────────────────────────────────
-    new Setting(containerEl).setName("Colored Summary Output").setHeading();
+    new Setting(containerEl).setName("Summary output").setHeading();
 
     new Setting(containerEl)
       .setName("Default destination")
@@ -1984,7 +1990,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     // ── Optional Zotero Cloud / ZotFlow Integration ────────────────────────
-    new Setting(containerEl).setName("Optional Zotero Cloud / ZotFlow Integration").setHeading();
+    new Setting(containerEl).setName("Zotero integration (optional)").setHeading();
 
     new Setting(containerEl)
       .setName("Enable Zotero PDF highlight mode")
@@ -2270,7 +2276,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   // ── Target Resolution ─────────────────────────────────────────────────────
 
   resolveZoteroContext() {
-    const leafView = this.app.workspace.activeLeaf?.view;
+    const leafView = this.app.workspace.getMostRecentLeaf?.()?.view;
     if (leafView && leafView.getViewType?.() === "zotflow-zotero-reader-view") {
       const st = leafView.getState?.() || {};
       if (st.itemKey) {
@@ -2318,7 +2324,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   async runActiveAnalysis() {
-    const activeView = this.app.workspace.activeLeaf?.view;
+    const activeView = this.app.workspace.getMostRecentLeaf?.()?.view;
     const activeFile = activeView?.file || this.app.workspace.getActiveFile();
 
     if (activeFile instanceof TFile && activeFile.extension.toLowerCase() === "pdf") {
