@@ -31,7 +31,7 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter** and **colored visu
 
 - **Explicit User Trigger Only:** PDF text is sent to your configured endpoint **only** when you run an Analyze command or right-click menu action. Nothing runs automatically in the background.
 - **Supported Providers:**
-  - **Google Gemini API** (e.g., `gemini-2.5-flash`) with structured JSON schema output and automatic Gemini thinking-part filtering.
+  - **Google Gemini API** (e.g., `gemini-3.5-flash-lite`) with structured JSON schema output and automatic Gemini thinking-part filtering.
   - **OpenAI-Compatible / Local Ollama / LM Studio** (`http://localhost:11434/v1`) — 100% local & private with zero API key (also strips `<think>...</think>` blocks for reasoning models like `qwen3` and `deepseek-r1`).
 - **Credential Storage:** Uses Obsidian's `app.secretStorage` when available, falling back to `data.json` only on older Obsidian builds without `secretStorage`.
 - **Scanned PDFs:** PDFs without an embedded text layer yield zero verifiable highlights; run OCR before analyzing.
@@ -63,7 +63,7 @@ Open **Settings → Taxonomy PDF Triage**:
   2. Set **Provider** → `OpenAI-compatible / Local Ollama / LM Studio`, **Base URL** → `http://localhost:11434/v1`, **Model** → `qwen2.5:7b`.
   3. Click **Test connection**.
 - **Google Gemini API:**
-  1. Set **Provider** → `Google Gemini API`, paste your `AIza...` key (stored in `app.secretStorage`), keep `gemini-2.5-flash`, and click **Test connection**.
+  1. Set **Provider** → `Google Gemini API`, paste your Gemini API key (`AIza...` or `AQ....`, stored in `app.secretStorage`), keep `gemini-3.5-flash-lite`, and click **Test connection**.
 
 ### 2. Run Triage From Any Entrypoint
 - **Vault PDF:** Right-click any `.pdf` in the File Explorer → **🧠 Analyze PDF with Taxonomy PDF Triage**, or open the PDF and run **Analyze active PDF** from the Command Palette.

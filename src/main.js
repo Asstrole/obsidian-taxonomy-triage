@@ -29,7 +29,7 @@ const SECRET_IDS = {
 
 const DEFAULT_SETTINGS = {
   provider: "gemini",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
   openaiBaseURL: "http://localhost:11434/v1",
   openaiModel: "llama3.1",
   openaiJsonMode: true,
@@ -390,7 +390,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         .setDesc("Stored in Obsidian secretStorage when available.")
         .addText((t) => {
           t.inputEl.type = "password";
-          t.setPlaceholder("AIza...")
+          t.setPlaceholder("AIza... or AQ....")
             .setValue(this.plugin.getSecret(SECRET_IDS.gemini, "geminiApiKey"))
             .onChange(async (v) => {
               await this.plugin.setSecret(SECRET_IDS.gemini, "geminiApiKey", v.trim());
@@ -401,10 +401,10 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         .setName("Gemini model ID")
         .addText((t) =>
           t
-            .setPlaceholder("gemini-2.5-flash")
+            .setPlaceholder("gemini-3.5-flash-lite")
             .setValue(this.plugin.settings.geminiModel)
             .onChange(async (v) => {
-              this.plugin.settings.geminiModel = v.trim() || "gemini-2.5-flash";
+              this.plugin.settings.geminiModel = v.trim() || "gemini-3.5-flash-lite";
               await this.plugin.saveSettings();
             })
         );
@@ -871,6 +871,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   async loadSettings() {
     const saved = (await this.loadData()) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    if (this.settings.geminiModel === "gemini-2.5-flash") {
+      this.settings.geminiModel = "gemini-3.5-flash-lite";
+    }
     if (!Array.isArray(this.settings.ownSlots) || !this.settings.ownSlots.length) {
       this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
     }
@@ -981,7 +984,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       return {
         provider: "gemini",
         apiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
-        model: this.settings.geminiModel || "gemini-2.5-flash",
+        model: this.settings.geminiModel || "gemini-3.5-flash-lite",
       };
     }
     return {

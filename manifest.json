@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-pdf-triage",
   "name": "Taxonomy PDF Triage",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "minAppVersion": "1.5.0",
   "description": "Optional AI first pass that proposes taxonomy-colored highlights for PDFs, keeps only quotes verified verbatim against the PDF text layer, and builds colored summary callouts. Bring your own key or a local model.",
   "author": "Asstrole",

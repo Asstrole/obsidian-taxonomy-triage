@@ -8,7 +8,7 @@
 
   <!-- Summary title + meta -->
   <text x="26" y="68" font-size="16" font-weight="700" fill="#e6e9f0">AI Taxonomy Summary — Urban Commons &amp; Trust</text>
-  <text x="26" y="86" font-size="11" fill="#8b909c">Verified: 8 · Dropped: 1 · Model: qwen2.5:7b (Local Ollama) / gemini-2.5-flash · Idempotent upsert markers</text>
+  <text x="26" y="86" font-size="11" fill="#8b909c">Verified: 8 · Dropped: 1 · Model: qwen2.5:7b (Local Ollama) / gemini-3.5-flash-lite · Idempotent upsert markers</text>
 
   <!-- Card 1: Green Results -->
   <g transform="translate(26, 100)">

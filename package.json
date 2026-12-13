@@ -1,6 +1,6 @@
 {
   "name": "obsidian-taxonomy-triage",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Verbatim-grounded AI first-pass PDF auto-highlighter and colored visual summary cards for Obsidian.",
   "main": "main.js",
   "scripts": {

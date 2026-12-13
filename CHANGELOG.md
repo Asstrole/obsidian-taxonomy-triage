@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 2026-12-13
+
+- **Updated Default Gemini Model (`gemini-3.5-flash-lite`):** Switched the default Gemini model ID from deprecated `gemini-2.5-flash` (which returns HTTP 404 for new Google AI Studio keys) to `gemini-3.5-flash-lite`, auto-migrated existing default `gemini-2.5-flash` settings on load, and updated API key placeholders to reflect both `AIza...` and `AQ....` Google AI Studio keys.
+
 ## 1.1.0 — 2026-12-13
 
 - **First-Class ZotLit & ZotFlow Entrypoints:** Added passive `zotlit:item-menu` and `zotlit:attachments-menu` right-click menu hooks (zero hard dependency on ZotLit), ZotLit frontmatter & body-link PDF detection, and `zotflow-note-editor-view` parent-item detection so you can trigger AI PDF triage from any ZotLit or ZotFlow surface.
