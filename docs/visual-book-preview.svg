@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="580" viewBox="0 0 880 580" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="vb-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect width="880" height="580" rx="12" fill="#12151e" stroke="#323b52" stroke-width="1.2"/>
+  <path d="M 12 0 H 868 A 12 12 0 0 1 880 12 V 42 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="#1b2030"/>
+  <line x1="0" y1="42" x2="880" y2="42" stroke="#323b52" stroke-width="1"/>
+
+  <!-- Top bar -->
+  <text x="20" y="26" font-size="13" font-weight="700" fill="#f1f5f9">Excalidraw Visual Book (.excalidraw.md) — Native Zero-Overlap Canvas</text>
+  <rect x="492" y="10" width="98" height="22" rx="11" fill="#25344f" stroke="#60a5fa" stroke-width="1"/>
+  <text x="541" y="25" text-anchor="middle" font-size="10.5" font-weight="600" fill="#93c5fd">Scholarly Bento</text>
+  <rect x="598" y="10" width="84" height="22" rx="11" fill="#222839" stroke="#475569" stroke-width="1"/>
+  <text x="640" y="25" text-anchor="middle" font-size="10.5" fill="#94a3b8">Concept Hub</text>
+  <rect x="690" y="10" width="90" height="22" rx="11" fill="#222839" stroke="#475569" stroke-width="1"/>
+  <text x="735" y="25" text-anchor="middle" font-size="10.5" fill="#94a3b8">Research Flow</text>
+  <rect x="788" y="10" width="76" height="22" rx="11" fill="#1f2e22" stroke="#5FB236" stroke-width="1"/>
+  <text x="826" y="25" text-anchor="middle" font-size="10.5" font-weight="600" fill="#8be263">Dark / Light</text>
+
+  <!-- Hero Title Banner -->
+  <g transform="translate(20, 56)">
+    <rect width="840" height="100" rx="8" fill="#1b2030" stroke="#44506d" stroke-width="1.5"/>
+    <rect x="1" y="1" width="838" height="4" rx="2" fill="#60a5fa"/>
+    <rect x="16" y="13" width="136" height="20" rx="10" fill="#252c40" stroke="#4a5778" stroke-width="1"/>
+    <text x="84" y="26.5" text-anchor="middle" font-size="10" fill="#cbd5e1">Taxonomy Visual Book</text>
+
+    <!-- Quick-jump Element Links -->
+    <rect x="572" y="13" width="78" height="20" rx="10" fill="#1e2e4a" stroke="#60a5fa" stroke-width="1"/>
+    <text x="611" y="26.5" text-anchor="middle" font-size="10" fill="#93c5fd">Source Note</text>
+    <rect x="656" y="13" width="68" height="20" rx="10" fill="#1e2e4a" stroke="#60a5fa" stroke-width="1"/>
+    <text x="690" y="26.5" text-anchor="middle" font-size="10" fill="#93c5fd">Open PDF</text>
+    <rect x="730" y="13" width="94" height="20" rx="10" fill="#1e2e4a" stroke="#60a5fa" stroke-width="1"/>
+    <text x="777" y="26.5" text-anchor="middle" font-size="10" fill="#93c5fd">Open in Zotero</text>
+
+    <text x="16" y="54" font-size="16" font-weight="700" fill="#f8fafc">Urban Commons, Civic Memory, and Collaborative Land Stewardship</text>
+    <rect x="16" y="64" width="808" height="26" rx="6" fill="#232a3e" stroke="#56688f" stroke-width="1"/>
+    <text x="26" y="81" font-size="11" fill="#e8eef9"><tspan font-weight="700" fill="#93c5fd">Core Thesis:</tspan> Everyday shared maintenance practices reinforce durable governance norms independent of short-term grants.</text>
+  </g>
+
+  <!-- Conceptual Synthesis Mini-Diagram -->
+  <g transform="translate(20, 168)">
+    <rect width="840" height="86" rx="8" fill="#171c29" stroke="#38435e" stroke-width="1.2"/>
+    <rect x="1" y="1" width="838" height="24" rx="6" fill="#20273a"/>
+    <text x="16" y="17" font-size="11.5" font-weight="700" fill="#f1f5f9">Conceptual Synthesis — Stewardship Persistence Mechanism</text>
+    <text x="824" y="17" text-anchor="end" font-size="10" fill="#94a3b8">Optional 1-pass synthesis over verified highlights</text>
+
+    <!-- Node 1: Violet -->
+    <rect x="28" y="34" width="166" height="42" rx="8" fill="#322343" stroke="#9956BE" stroke-width="1.5"/>
+    <text x="111" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#dfc2f4">Shared Plots</text>
+    <text x="111" y="66" text-anchor="middle" font-size="10" fill="#cbb6de">Weekly maintenance</text>
+
+    <!-- Arrow 1->2 -->
+    <line x1="196" y1="55" x2="244" y2="55" stroke="#9956BE" stroke-width="1.8" marker-end="url(#vb-arr)"/>
+    <text x="220" y="49" text-anchor="middle" font-size="9.5" fill="#cbd5e1">builds</text>
+
+    <!-- Node 2: Blue -->
+    <rect x="248" y="34" width="166" height="42" rx="8" fill="#1b3146" stroke="#2EA8E5" stroke-width="1.5"/>
+    <text x="331" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#a2dffb">Relational Trust</text>
+    <text x="331" y="66" text-anchor="middle" font-size="10" fill="#9ec4dc">Third-place reciprocity</text>
+
+    <!-- Arrow 2->3 -->
+    <line x1="416" y1="55" x2="464" y2="55" stroke="#2EA8E5" stroke-width="1.8" marker-end="url(#vb-arr)"/>
+    <text x="440" y="49" text-anchor="middle" font-size="9.5" fill="#cbd5e1">stabilizes</text>
+
+    <!-- Node 3: Green -->
+    <rect x="468" y="34" width="166" height="42" rx="8" fill="#213422" stroke="#5FB236" stroke-width="1.5"/>
+    <text x="551" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#b4ec99">Local Resilience</text>
+    <text x="551" y="66" text-anchor="middle" font-size="10" fill="#a6cfa0">Weathers grant freezes</text>
+
+    <!-- Arrow 4->3 -->
+    <line x1="686" y1="55" x2="638" y2="55" stroke="#F19837" stroke-width="1.8" marker-end="url(#vb-arr)"/>
+    <text x="662" y="49" text-anchor="middle" font-size="9.5" fill="#cbd5e1">risk</text>
+
+    <!-- Node 4: Orange -->
+    <rect x="688" y="34" width="126" height="42" rx="8" fill="#3a2b1c" stroke="#F19837" stroke-width="1.5"/>
+    <text x="751" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fbd2a3">Lease Limits</text>
+    <text x="751" y="66" text-anchor="middle" font-size="10" fill="#d9bca0">Permit precarity</text>
+  </g>
+
+  <!-- 2-Column Balanced Masonry Cards -->
+  <!-- Left Card: Blue Framework -->
+  <g transform="translate(20, 266)">
+    <rect width="412" height="148" rx="8" fill="#1a2736" stroke="#2EA8E5" stroke-width="1.5"/>
+    <rect x="1" y="1" width="5" height="146" rx="2" fill="#2EA8E5"/>
+    <rect x="6" y="1" width="405" height="32" fill="#1d354b"/>
+    <text x="18" y="18" font-size="12.5" font-weight="700" fill="#a2dffb">Blue — Framework &amp; Concepts</text>
+    <text x="18" y="29" font-size="9.5" fill="#8fb3cc">Dynamic color &amp; label from your live taxonomy</text>
+    <rect x="372" y="7" width="28" height="18" rx="9" fill="#1b3c58" stroke="#2EA8E5" stroke-width="1"/>
+    <text x="386" y="19.5" text-anchor="middle" font-size="10" font-weight="700" fill="#f8fafc">2</text>
+
+    <text x="18" y="48" font-size="9.5" font-weight="700" fill="#7dd3fc">KEY TAKEAWAYS</text>
+    <text x="18" y="63" font-size="10.8" fill="#e2e8f0">▸ Infrastructural third places link material care to trust. (p. 107)</text>
+
+    <rect x="18" y="74" width="380" height="62" rx="6" fill="#15202d" stroke="#285878" stroke-width="1"/>
+    <text x="28" y="92" font-size="10.5" fill="#e6ebf4">"Civic stewardship operates as an infrastructural third place</text>
+    <text x="28" y="106" font-size="10.5" fill="#e6ebf4">where material care anchors collective accountability." — p. 107</text>
+    <text x="28" y="124" font-size="9.5" fill="#94a3b8">↳ Clickable Element Link → opens exact PDF page / Zotero highlight</text>
+  </g>
+
+  <!-- Right Card: Green Empirical Findings -->
+  <g transform="translate(448, 266)">
+    <rect width="412" height="148" rx="8" fill="#1c2920" stroke="#5FB236" stroke-width="1.5"/>
+    <rect x="1" y="1" width="5" height="146" rx="2" fill="#5FB236"/>
+    <rect x="6" y="1" width="405" height="32" fill="#223b24"/>
+    <text x="18" y="18" font-size="12.5" font-weight="700" fill="#b4ec99">Green — Empirical Findings</text>
+    <text x="18" y="29" font-size="9.5" fill="#9bc294">Verified word-for-word against PDF text layer</text>
+    <rect x="372" y="7" width="28" height="18" rx="9" fill="#234224" stroke="#5FB236" stroke-width="1"/>
+    <text x="386" y="19.5" text-anchor="middle" font-size="10" font-weight="700" fill="#f8fafc">3</text>
+
+    <text x="18" y="48" font-size="9.5" font-weight="700" fill="#86efac">KEY TAKEAWAYS</text>
+    <text x="18" y="63" font-size="10.8" fill="#e2e8f0">▸ Weekly participation sustained trust across 212 households.</text>
+
+    <rect x="18" y="74" width="380" height="62" rx="6" fill="#162119" stroke="#3d6b30" stroke-width="1"/>
+    <text x="28" y="92" font-size="10.5" fill="#e6ebf4">"Sites retaining self-managed tool libraries weathered two</text>
+    <text x="28" y="106" font-size="10.5" fill="#e6ebf4">municipal funding freezes without losing volunteers." — p. 116</text>
+    <text x="28" y="124" font-size="9.5" fill="#94a3b8">↳ Also works 100% Offline (Zero AI) from existing highlights!</text>
+  </g>
+
+  <!-- Full-Width Gold Why It Matters — Research Objectives Panel -->
+  <g transform="translate(20, 426)">
+    <rect width="840" height="86" rx="8" fill="#231e12" stroke="#eab308" stroke-width="1.6"/>
+    <rect x="1" y="1" width="5" height="84" rx="2" fill="#eab308"/>
+    <rect x="6" y="1" width="833" height="26" fill="#362c16"/>
+    <text x="18" y="18" font-size="12" font-weight="700" fill="#fde68a">Why It Matters — Your Research Profile (Opt-In, Verbatim-Grounded)</text>
+    <rect x="752" y="5" width="76" height="18" rx="9" fill="#4a3b18" stroke="#eab308" stroke-width="1"/>
+    <text x="790" y="17.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fef08a">2 lenses</text>
+
+    <rect x="18" y="34" width="806" height="20" rx="4" fill="#1c180f" stroke="#a16207" stroke-width="0.9"/>
+    <text x="28" y="48" font-size="10.5" fill="#f5f0df"><tspan font-weight="700" fill="#fcd34d">★ GOVERNANCE —</tspan> Self-managed tool libraries anchor volunteer continuity across budget freezes (p. 116)</text>
+    <rect x="18" y="58" width="806" height="20" rx="4" fill="#1c180f" stroke="#a16207" stroke-width="0.9"/>
+    <text x="28" y="72" font-size="10.5" fill="#f5f0df"><tspan font-weight="700" fill="#fcd34d">★ POLICY RISK —</tspan> Annual permit precarity underscores need for multi-year land-trust covenants (p. 119)</text>
+  </g>
+
+  <!-- Footer & Zotero Auto-Link Strip -->
+  <g transform="translate(20, 524)">
+    <rect width="840" height="42" rx="8" fill="#171b26" stroke="#323b52" stroke-width="1"/>
+    <text x="16" y="17" font-size="10.5" fill="#cbd5e1">Auto-attached in Zotero as clickable linked_url ("Visual Book (Excalidraw)") · Hash-guarded against overwriting hand edits</text>
+    <text x="16" y="33" font-size="10" fill="#8d9bb5">Verified verbatim: 7 · Dropped unverified: 1 · Offline &amp; Mobile safe (isDesktopOnly: false) · Triggerable via obsidian://taxonomy-triage</text>
+  </g>
+</svg>

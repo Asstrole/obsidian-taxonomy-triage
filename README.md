@@ -1,13 +1,13 @@
 <h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian</h1>
 
-Optional, **verbatim-grounded AI first-pass PDF highlighter** and **colored visual summary card builder** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF in your vault — and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** (zero hard dependencies).
+Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual summary card builder**, and **native zero-overlap Excalidraw Visual Book generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault — including a **100% Offline / Zero-AI Visual Book mode** — and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Companion Research Suite:**
 > - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** — 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal.
 > - **[Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — identical verbatim-grounded AI triage engine (`triage-core.js`) inside Zotero 7 Desktop.
-> - **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, and inline citation popovers.
+> - **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 
-![Obsidian AI Visual Summary Cards](docs/summary-cards.svg)
+![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
 ---
 
@@ -15,24 +15,62 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter** and **colored visu
 
 | Feature | What it does |
 |---|---|
+| **Native Excalidraw Visual Books (`.excalidraw.md`)** | Generates clean, uncompressed, zero-overlap Excalidraw canvases directly from triaged PDFs or existing manual highlights. Uses 100% dynamic contrast-safe colors from your live taxonomy (Dark, Light, or Match Obsidian), clickable `## Element Links` to exact PDF pages / Zotero annotations / Literature Notes, and readable Markdown fallback if Excalidraw is not installed. |
+| **3 Selectable Visual Book Topologies** | Switch anytime between **Scholarly Bento Dashboard** (balanced 2-column masonry), **Concept-Flow Hub** (central thesis hub with curved arrows to left/right wings), and **Research Arc Storyboard** (horizontal reading-progression lanes). |
+| **100% Offline / Zero-AI Visual Books** | Run **🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)** to turn existing coded spans/marks/callouts in a Markdown note, ZotFlow IndexedDB PDF annotations, or Zotero 7 Local API annotations into a full Excalidraw Visual Book with zero LLM calls. |
+| **Conceptual Synthesis & Research Objectives** | Optional single-pass synthesis over already-verified highlights generates a **Core Thesis** ribbon, a 3–5 pill **Conceptual Synthesis** flow diagram, and an opt-in **🎯 Why It Matters** panel mapped to your user-defined Research Project profiles — strictly dropping any claim without surviving verified `highlightIds`. |
+| **Automatic Idempotent Zotero Linking** | When Zotero integration is enabled, automatically attaches (or updates via `PATCH`) a clickable **`🎨 Visual Book (Excalidraw)`** `linked_url` (`obsidian://open?...`) child attachment on the parent Zotero item and triggers ZotFlow sync — zero duplicates across Zotero Desktop, Zotero Web, ZotLit, and ZotFlow. |
+| **Manual-Edit Safety Guard** | Stores a deterministic `tpt_generated_hash` in frontmatter: untouched generated Visual Books update cleanly in place, while hand-edited canvases prompt before writing (**Overwrite Existing**, **Save as Versioned Copy `(2)`**, or **Cancel**). |
 | **100% Pure Obsidian & Web APIs** | Uses Obsidian's built-in `loadPdfJs()` and `requestUrl()` (`isDesktopOnly: false`). Zero Python, zero native binaries, zero `fs` or `child_process`. Works on desktop and mobile. |
-| **Dynamic Taxonomy Discovery** | Automatically inherits live custom colors, names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) when installed, or falls back to the built-in 9-slot scholarly taxonomy with `{ version: 1, slots: { ... } }` Palette JSON import/export. |
+| **Dynamic Taxonomy Discovery & Palette Sync** | Automatically inherits live custom colors, names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) when installed, or uses the editable built-in 9-slot palette with `{ version: 1, slots, objectives }` JSON export/import. |
 | **Hard Verbatim Grounding** | Normalizes ligatures, curly quotes, soft hyphens, and line-wrap hyphens, then verifies every proposed quote word-for-word against the PDF's text layer with multi-column fallback. Unverified or fabricated quotes are dropped automatically. |
-| **Vault PDFs + ZotLit + ZotFlow Entrypoints** | Analyze active vault PDFs, linked PDFs from Markdown notes, ZotFlow Reader tabs, ZotFlow standalone child-note tabs, ZotLit Library items (`zotlit:item-menu`), ZotLit attachments (`zotlit:attachments-menu`), or ZotLit/ZotFlow literature notes (`zotero-key` / `item-key`). |
-| **Local ZotFlow Cache + Optional Cloud Sync** | Reads PDFs from ZotFlow's IndexedDB cache automatically when available (allowing Summary-Only triage even with Zotero Cloud disabled), or downloads & pushes `#ai-first-pass` annotations via Zotero Web API v3 with 1-click **Clear `[AI]` First-Pass Highlights**. |
-| **Preview-First Modal** | Inspect verified quotes grouped by color, inspect dropped quotes, toggle individual taxonomy slots, and pick destination (**Append/Upsert in Active Note**, **Create Companion Summary Note**, or **Copy Markdown**) before anything is written. |
-| **Idempotent Visual Summary Cards** | Inserts `[!tnt-1]` … `[!tnt-9]` color-accented callout cards inside `<!-- TNT_AI_SUMMARY_START -->` … `<!-- TNT_AI_SUMMARY_END -->` markers with clickable `[[PDF#page=X]]` or `zotero://open-pdf/...` back-links. Re-running updates only that block and never touches your personal notes. |
+| **Idempotent Visual Summary Cards** | Inserts `[!tnt-1]` … `[!tnt-9]` and `[!tnt-objective]` color-accented callout cards inside `<!-- TNT_AI_SUMMARY_START -->` … `<!-- TNT_AI_SUMMARY_END -->` markers with clickable `[[PDF#page=X]]` or `zotero://open-pdf/...` back-links. |
+
+![Obsidian AI Visual Summary Cards](docs/summary-cards.svg)
 
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
 
 ---
 
+## Excalidraw Visual Books — How-To
+
+### 1. Generate From Any PDF (AI First Pass + Visual Book)
+1. Trigger from any entrypoint:
+   - Command Palette: **Taxonomy PDF Triage: 🎨 Analyze PDF & Generate Excalidraw Visual Book**
+   - File Explorer: right-click any `.pdf` → **🎨 Generate Excalidraw Visual Book**
+   - ZotLit Library or Attachments menu: right-click any item → **🎨 Generate Excalidraw Visual Book**
+   - ZotFlow PDF Reader, standalone child note, or Literature Note (`zotero-key` / `item-key`)
+2. Inspect verified highlights in the Preview Modal, choose a **Research Objectives / Project Lens** (optional), select your **Layout** (`Scholarly Bento`, `Concept Hub`, or `Research Flow`) and **Theme** (`Match Obsidian`, `Dark`, or `Light`).
+3. Click **🎨 Visual Book only**, **Build colored summary only**, or **Apply highlights + build colored summary**.
+4. The `.excalidraw.md` canvas opens in a new split tab, an optional `🎨 [[Visual Book]]` banner is upserted in your source note, and (when Zotero integration is enabled) a clickable `🎨 Visual Book (Excalidraw)` link is automatically attached to the parent Zotero item.
+
+### 2. Build a Visual Book Offline (Zero AI / Existing Manual Highlights)
+- Open any highlighted Literature Note (with `<mark class="hl-...">`, colored `<span>`/`<u>`, ZotFlow callouts, or `[!tnt-1..9]` callouts), ZotFlow PDF Reader tab, or right-click a ZotLit item → **🎨 Build Offline Visual Book (From Zotero Highlights)**.
+- Or run **Taxonomy PDF Triage: 🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)** from the Command Palette.
+- Reads existing highlights from the active note, ZotFlow's IndexedDB cache, or Zotero 7's Local HTTP API (`localhost:23119`) and renders a full Excalidraw Visual Book with zero LLM calls.
+
+### 3. Define Optional Research Objectives / Project Lenses
+1. Open **Settings → Taxonomy PDF Triage → Research objectives / project lenses**.
+2. Click **+ Add research profile**, enter a profile name (e.g., *Literature Review* or *Grant Proposal*), your overarching objective/framework, and comma-separated analytical lenses (e.g., `Historical, Values, Methodology`).
+3. Select the active profile in Settings or directly inside the Preview Modal. Only lenses supported by surviving verified `highlightIds` are rendered — both as a `> [!tnt-objective]+ 🎯 Why It Matters` callout in Markdown and as a gold **Why It Matters** banner in the Excalidraw Visual Book.
+4. Use **Copy objectives JSON** / **Import objectives JSON…** to sync profiles across vaults and Zotero 7.
+
+### 4. Deep-Link Trigger via `obsidian://taxonomy-triage`
+Trigger Visual Book creation (or open an existing Visual Book) directly from Zotero 7 or scripts:
+
+```text
+obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&libraryID=1&mode=ai
+obsidian://taxonomy-triage?action=visual-book&key=ABCD1234&mode=offline&openExisting=1
+```
+
+---
+
 ## Bring Your Own Key (BYOK) & Privacy
 
-- **Explicit User Trigger Only:** PDF text is sent to your configured endpoint **only** when you run an Analyze command or right-click menu action. Nothing runs automatically in the background.
+- **Explicit User Trigger Only:** PDF text is sent to your configured endpoint **only** when you run an Analyze command or right-click menu action. Nothing runs automatically in the background. Offline Visual Book mode never makes any LLM request.
 - **Supported Providers:**
-  - **Google Gemini API** (e.g., `gemini-3.5-flash-lite`) with structured JSON schema output and automatic Gemini thinking-part filtering.
-  - **OpenAI-Compatible / Local Ollama / LM Studio** (`http://localhost:11434/v1`) — 100% local & private with zero API key (also strips `<think>...</think>` blocks for reasoning models like `qwen3` and `deepseek-r1`).
+  - **Google Gemini API** (default `gemini-3.5-flash-lite`) with structured JSON schema output and automatic Gemini thinking-part filtering.
+  - **OpenAI-Compatible / Local Ollama / LM Studio** (`http://localhost:11434/v1`) — 100% local & private with zero API key (strips `<think>...</think>` blocks for reasoning models like `qwen3` and `deepseek-r1`, and automatically caps local Ollama chunks to `<= 3` pages / `10,000` chars).
 - **Credential Storage:** Uses Obsidian's `app.secretStorage` when available, falling back to `data.json` only on older Obsidian builds without `secretStorage`.
 - **Scanned PDFs:** PDFs without an embedded text layer yield zero verifiable highlights; run OCR before analyzing.
 
@@ -54,9 +92,8 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter** and **colored visu
 
 ---
 
-## Quick-Start How-To
+## Quick-Start Provider Setup
 
-### 1. Configure Your AI Provider (Local Ollama or Gemini)
 Open **Settings → Taxonomy PDF Triage**:
 - **Local Private Ollama (No API Key):**
   1. Run `ollama pull qwen2.5:7b` (and ensure Ollama runs with `OLLAMA_ORIGINS=*`).
@@ -64,28 +101,6 @@ Open **Settings → Taxonomy PDF Triage**:
   3. Click **Test connection**.
 - **Google Gemini API:**
   1. Set **Provider** → `Google Gemini API`, paste your Gemini API key (`AIza...` or `AQ....`, stored in `app.secretStorage`), keep `gemini-3.5-flash-lite`, and click **Test connection**.
-
-### 2. Run Triage From Any Entrypoint
-- **Vault PDF:** Right-click any `.pdf` in the File Explorer → **🧠 Analyze PDF with Taxonomy PDF Triage**, or open the PDF and run **Analyze active PDF** from the Command Palette.
-- **ZotLit Library / Attachments:** Right-click any ZotLit item or attachment → **🧠 Analyze PDF with Taxonomy PDF Triage**.
-- **ZotFlow PDF Reader / Child Note / Literature Note:** Run **Taxonomy PDF Triage: Analyze active PDF** — automatically detects the Zotero attachment, checks ZotFlow's local cache first, and optionally pushes `#ai-first-pass` highlights to Zotero Cloud (if enabled in Settings).
-- **Local-Only Zotero Storage Note:** If your Zotero PDFs are stored locally on disk and not synced to Zotero Cloud, run **[Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** directly inside Zotero Desktop (or drop the PDF into your vault).
-
----
-
-## Sample Output (Rendered Obsidian Callouts)
-
-```markdown
-<!-- TNT_AI_SUMMARY_START -->
-## 🧠 AI Taxonomy Summary — Urban Commons & Trust
-*Verified: 8 · Skipped: 1 · Pages: 14 · Provider: openai (`qwen2.5:7b`) · 2026-12-13*
-
-> [!tnt-4]+ 🟢 Green — Results, Findings, Assertions, Outcomes, Effects (3)
-> - **Takeaway:** Routine weekly participation correlates strongly with perceived neighbor trust [[study.pdf#page=1|p. 101]]
-> - “Survey responses from 212 gardeners indicate weekly participation raised neighbor trust.” [[study.pdf#page=1|p. 101]]
->   - *[AI]* Primary empirical survey result linking participation cadence to social trust.
-<!-- TNT_AI_SUMMARY_END -->
-```
 
 ---
 
