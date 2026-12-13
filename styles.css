@@ -374,3 +374,212 @@
   color: var(--text-muted);
   line-height: 1.45;
 }
+
+/* ── Batch Triage Modal ─────────────────────────────────────────────────── */
+
+.tpt-batch-modal {
+  width: min(860px, 92vw);
+}
+
+.tpt-batch-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.tpt-batch-title-wrap h2 {
+  margin: 0 0 4px 0;
+}
+
+.tpt-batch-model-pill {
+  flex-shrink: 0;
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-batch-prog-panel,
+.tpt-batch-config {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+
+.tpt-batch-prog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.tpt-batch-progress {
+  width: 100%;
+  height: 10px;
+}
+
+.tpt-batch-totals,
+.tpt-batch-cfg-row,
+.tpt-batch-chips,
+.tpt-batch-qbtns,
+.tpt-batch-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tpt-batch-field,
+.tpt-batch-check,
+.tpt-batch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-batch-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.tpt-batch-sub {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 6px;
+}
+
+.tpt-batch-qbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.tpt-mini-btn {
+  padding: 2px 8px;
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-batch-rows {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tpt-brow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tpt-brow.is-running {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-brow.is-done {
+  border-color: var(--color-green);
+}
+
+.tpt-brow.is-error {
+  border-color: var(--color-red);
+}
+
+.tpt-brow.is-skipped {
+  opacity: 0.72;
+}
+
+.tpt-brow-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tpt-brow-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tpt-brow-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tpt-brow-sub {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tpt-batch-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.tpt-batch-badge.is-triaged {
+  color: var(--color-green);
+  border-color: var(--color-green);
+}
+
+.tpt-brow-status {
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tpt-brow-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 24px;
+}
+
+.tpt-brow-prog {
+  width: 140px;
+  height: 7px;
+  flex-shrink: 0;
+}
+
+.tpt-brow-detail {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tpt-brow.is-error .tpt-brow-detail {
+  color: var(--text-error);
+}
+
+.tpt-batch-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}

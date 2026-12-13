@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-13
+
+- **Stay-Open Batch Triage Queue (Multi-Select, Folder & Vault-Wide):** Added `BatchTriageModal` with per-item checklist, `Triaged` badges, **Skip already-triaged PDFs** (ON by default), Mode selector (`Summary Note + Visual Book(s)`, `Summary Note Only`, `Visual Book(s) Only`), Excalidraw & PDF output toggles, Layout/Theme selectors, Active Taxonomy Category chips, Multi-Color Research Objectives checklist, configurable pacing (`0s` local Ollama / `2s` cloud), live overall & per-item progress bars, elapsed timer, and **Pause / Resume / Stop / Retry Failed** controls.
+- **New Batch Entrypoints:** Right-click any folder containing PDFs (**🧠 Batch Analyze PDFs in Folder…**), multi-select `2+` PDFs in File Explorer (**🧠 Batch Analyze N Selected PDFs…**), or run Command Palette **Taxonomy PDF Triage: 🧠 Batch Analyze Vault PDFs…** (automatically excludes generated Visual Book `.pdf` files).
+- **Resilient Batch & Single-Item Safeguards (`triage-core.js`):** Added automatic exponential backoff retry with `Retry-After` handling for transient HTTP `429` / `503` / `529` LLM errors (`callLLM`), zero-text scanned PDF pre-flight skipping (`hasExtractableText`), non-destructive auto-versioned copy saving when a hand-edited Excalidraw file exists mid-batch, and quiet background saving without tab pileup.
+
 ## 1.3.0 — 2026-12-13
 
 - **High-Recall Triage, Two-Column Header Filtering & Auto-Skip References:** Upgraded default chunking to `4` pages / `24,000` chars with `maxPerPage: 3`, automatic detection/skipping of pure References/Bibliography tail pages (`skipReferences`, preserving prose before a `References` heading), full-coverage multi-category Pass 1 prompting (including explicit coverage of Knowledge Gaps / Future Directions and active Research Objectives reading cues), top/bottom running header & page-number filtering in two-column PDFs, and punctuation spacing cleanup.

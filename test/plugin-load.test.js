@@ -66,6 +66,7 @@ function createStubObsidian() {
   }
   class FuzzySuggestModal extends Modal {}
   class TFile {}
+  class TFolder {}
   class MarkdownView {}
 
   return {
@@ -76,6 +77,7 @@ function createStubObsidian() {
     Setting,
     FuzzySuggestModal,
     TFile,
+    TFolder,
     MarkdownView,
     requestUrl: async () => ({ status: 200, headers: {}, text: "{}", json: {} }),
     loadPdfJs: async () => ({}),
@@ -225,12 +227,51 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         "analyze-and-build-visual-book",
         "build-visual-book-offline",
         "analyze-vault-pdf",
+        "batch-analyze-vault-pdfs",
         "clear-ai-highlights-zotero",
         "copy-palette-json",
         "import-palette-json",
       ]) {
         assert.ok(ids.includes(expected), `missing command ${expected}`);
       }
+      assert.ok(typeof listeners["files-menu"] === "function", "files-menu batch hook registered");
+
+      // Verify folder & multi-select PDF batch resolution + Visual Book PDF exclusion + alreadyTriaged detection
+      const pdfA = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperA.pdf", basename: "PaperA", extension: "pdf", parent: { path: "Readings" } });
+      const pdfB = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperB.pdf", basename: "PaperB", extension: "pdf", parent: { path: "Readings" } });
+      const genPdf = Object.assign(new stubObsidian.TFile(), { path: "Visual Summaries/VS — PaperA.pdf", basename: "VS — PaperA", extension: "pdf", parent: { path: "Visual Summaries" } });
+      const sumA = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperA AI Taxonomy Summary.md", basename: "PaperA AI Taxonomy Summary", extension: "md" });
+      mockApp.vault.getFiles = () => [pdfA, pdfB, genPdf];
+      mockApp.vault.getAbstractFileByPath = (p) => (p === sumA.path ? sumA : null);
+
+      const allPdfs = plugin.collectAllVaultPdfs();
+      assert.equal(allPdfs.length, 2, "should exclude generated Visual Book PDFs from vault batch list");
+      const readingsFolder = Object.assign(new stubObsidian.TFolder(), { path: "Readings", name: "Readings" });
+      assert.equal(plugin.collectPdfsInFolder(readingsFolder).length, 2);
+      assert.equal(plugin.detectPdfTriageState(pdfA).alreadyTriaged, true);
+      assert.equal(plugin.detectPdfTriageState(pdfB).alreadyTriaged, false);
+
+      const folderMenuTitles = [];
+      listeners["file-menu"](
+        {
+          addItem(fn) {
+            fn({ setTitle(t) { folderMenuTitles.push(t); return this; }, setIcon() { return this; }, onClick() { return this; } });
+          },
+        },
+        readingsFolder
+      );
+      assert.ok(folderMenuTitles.some((t) => t.includes("Batch Analyze PDFs in Folder (2)")));
+
+      const multiMenuTitles = [];
+      listeners["files-menu"](
+        {
+          addItem(fn) {
+            fn({ setTitle(t) { multiMenuTitles.push(t); return this; }, setIcon() { return this; }, onClick() { return this; } });
+          },
+        },
+        [pdfA, pdfB]
+      );
+      assert.ok(multiMenuTitles.some((t) => t.includes("Batch Analyze 2 Selected PDFs")));
       assert.equal(plugin._settingTabs.length, 1);
 
       const liveTax = plugin.resolveActiveTaxonomy();

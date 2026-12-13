@@ -23,6 +23,7 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 | **Manual-Edit Safety Guard** | Stores a deterministic `tpt_generated_hash` in frontmatter: untouched generated Visual Books update cleanly in place, while hand-edited canvases prompt before writing (**Overwrite Existing**, **Save as Versioned Copy `(2)`**, or **Cancel**). |
 | **100% Pure Obsidian & Web APIs** | Uses Obsidian's built-in `loadPdfJs()` and `requestUrl()` (`isDesktopOnly: false`). Zero Python, zero native binaries, zero `fs` or `child_process`. Works on desktop and mobile. |
 | **Dynamic Taxonomy Discovery & Palette Sync** | Automatically inherits live custom colors, names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) when installed, or uses the editable built-in 9-slot palette with `{ version: 1, slots, objectives }` JSON export/import. |
+| **Stay-Open Batch Queue (Folder, Multi-Select & Vault)** | Right-click any folder containing PDFs, multi-select `2+` PDFs in File Explorer, or run **🧠 Batch Analyze Vault PDFs…** to open a stay-open sequential queue with **Skip already-triaged PDFs** (ON by default), live overall & per-PDF progress bars, scanned-PDF skipping, automatic HTTP `429`/`503` backoff retry, non-destructive Visual Book saving, and **Pause / Resume / Stop / Retry Failed** controls. |
 | **Hard Verbatim Grounding & High-Recall Chunking** | Strips top/bottom running headers & page numbers from two-column PDFs, normalizes ligatures, curly quotes, soft hyphens, and line-wrap hyphens, skips pure References/Bibliography tail pages automatically, and verifies every proposed quote word-for-word against the PDF's text layer. Unverified or fabricated quotes are dropped automatically. |
 | **Idempotent Visual Summary Cards & Visual Output Links** | Inserts `[!tnt-1]` … `[!tnt-9]` and `[!tnt-objective]` color-accented callout cards inside `<!-- TNT_AI_SUMMARY_START -->` … `<!-- TNT_AI_SUMMARY_END -->` markers with clickable `[[PDF#page=X]]` or `zotero://open-pdf/...` back-links, plus an automatic **`**Visual Outputs:**`** link bar inside the summary header callout and source-note banner pointing directly to your generated `.excalidraw.md` and/or `.pdf` Visual Books. |
 
@@ -36,8 +37,8 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 
 ### 1. Generate From Any PDF (AI First Pass + Visual Book)
 1. Trigger from any entrypoint:
-   - Command Palette: **Taxonomy PDF Triage: 🎨 Analyze PDF & Generate Excalidraw Visual Book**
-   - File Explorer: right-click any `.pdf` → **🎨 Generate Excalidraw Visual Book**
+   - Command Palette: **Taxonomy PDF Triage: 🎨 Analyze PDF & Generate Excalidraw Visual Book** (or **🧠 Batch Analyze Vault PDFs…** for batch processing)
+   - File Explorer: right-click any `.pdf` → **🎨 Generate Excalidraw Visual Book**, right-click a folder → **🧠 Batch Analyze PDFs in Folder…**, or multi-select `2+` PDFs → **🧠 Batch Analyze N Selected PDFs…**
    - ZotLit Library or Attachments menu: right-click any item → **🎨 Generate Excalidraw Visual Book**
    - ZotFlow PDF Reader, standalone child note, or Literature Note (`zotero-key` / `item-key`)
 2. Inspect verified highlights in the Preview Modal, choose a **Research Objectives / Project Lens** (optional), select your **Layout** (`Scholarly Bento`, `Concept Hub`, or `Research Flow`) and **Theme** (`Match Obsidian`, `Dark`, or `Light`), and optionally check **📄 Also export shareable PDF (.pdf)** (generate Excalidraw only, PDF only, or both together).

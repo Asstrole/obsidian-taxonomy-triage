@@ -780,6 +780,30 @@ const TriageCore = (() => {
       /(?:^|\n)\s*(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s*(?:\n|$)/i.test(s);
   }
 
+  function isLocalLLM(cfg) {
+    if (!cfg || String(cfg.provider || "").toLowerCase() !== "openai") return false;
+    return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(String(cfg.baseURL || "").trim());
+  }
+
+  function hasExtractableText(pages, { minChars = 40 } = {}) {
+    const list = Array.isArray(pages) ? pages : [];
+    let totalChars = 0;
+    let nonEmptyPages = 0;
+    for (const p of list) {
+      const txt = pageDisplayText(p).replace(/\s+/g, " ").trim();
+      const nonSpace = txt.replace(/\s+/g, "").length;
+      totalChars += txt.length;
+      if (nonSpace >= 10) nonEmptyPages++;
+    }
+    const threshold = Math.max(1, Number(minChars) || 40);
+    return {
+      hasText: totalChars >= threshold,
+      totalChars,
+      nonEmptyPages,
+      pageCount: list.length,
+    };
+  }
+
   function effectiveChunkOpts(cfg, opts = {}) {
     const ppc = Math.max(1, Number(opts.pagesPerChunk) || 4);
     const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
@@ -1137,7 +1161,49 @@ const TriageCore = (() => {
       .filter(Boolean);
   }
 
-  async function callLLM(cfg, prompt, http) {
+  const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504, 529]);
+  const RETRYABLE_ERR_RE = /timeout|timed out|network|econnreset|socket|temporar|failed to fetch|ns_error_net|rate.?limit|overloaded/i;
+
+  function parseRetryAfterMs(headers, maxDelayMs) {
+    const raw = headerValue(headers, "Retry-After").trim();
+    if (!raw) return null;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      return Math.min(maxDelayMs, Math.max(0, Math.round(Number(raw) * 1000)));
+    }
+    const ts = Date.parse(raw);
+    if (Number.isFinite(ts)) {
+      return Math.min(maxDelayMs, Math.max(0, ts - Date.now()));
+    }
+    return null;
+  }
+
+  async function sleepCancelable(ms, isCancelled, customSleep) {
+    const wait = Math.max(0, Number(ms) || 0);
+    if (typeof isCancelled === "function" && isCancelled()) {
+      throw new Error("Triage cancelled");
+    }
+    if (wait <= 0) return;
+    if (typeof customSleep === "function") {
+      await customSleep(wait);
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      return;
+    }
+    const deadline = Date.now() + wait;
+    while (Date.now() < deadline) {
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      const slice = Math.min(150, Math.max(1, deadline - Date.now()));
+      await new Promise((r) => setTimeout(r, slice));
+    }
+    if (typeof isCancelled === "function" && isCancelled()) {
+      throw new Error("Triage cancelled");
+    }
+  }
+
+  async function callLLM(cfg, prompt, http, opts = {}) {
     if (typeof http !== "function") throw new Error("http adapter is required");
     const provider = String(cfg && cfg.provider ? cfg.provider : "gemini").toLowerCase();
     const req =
@@ -1147,42 +1213,89 @@ const TriageCore = (() => {
         ? buildAnthropicRequest(cfg, prompt)
         : buildGeminiRequest(cfg, prompt);
 
-    let res;
-    try {
-      res = await http({
-        url: req.url,
-        method: req.method,
-        headers: req.headers,
-        body: req.body,
-        responseType: "text",
-      });
-    } catch (e) {
-      throw new Error(redactKey(e && e.message ? e.message : String(e), cfg && cfg.apiKey));
-    }
+    const maxRetriesRaw =
+      opts && opts.maxRetries != null
+        ? opts.maxRetries
+        : cfg && cfg.maxRetries != null
+        ? cfg.maxRetries
+        : 2;
+    const maxRetries = Math.max(0, Math.min(6, Math.floor(Number(maxRetriesRaw) || 0)));
+    const baseDelayMs = opts && opts.baseDelayMs != null ? Math.max(0, Number(opts.baseDelayMs)) : 1500;
+    const maxDelayMs = opts && opts.maxDelayMs != null ? Math.max(baseDelayMs, Number(opts.maxDelayMs)) : 30000;
+    const isCancelled = opts && typeof opts.isCancelled === "function" ? opts.isCancelled : null;
+    const onRetry = opts && typeof opts.onRetry === "function" ? opts.onRetry : null;
+    const customSleep = opts && typeof opts.sleep === "function" ? opts.sleep : null;
 
-    const status = res && typeof res.status === "number" ? res.status : 0;
-    let parsedJson = res && res.json ? res.json : null;
-    if (!parsedJson && res && typeof res.text === "string") {
-      try { parsedJson = JSON.parse(res.text); } catch (_) { parsedJson = null; }
-    }
+    for (let attempt = 0; ; attempt++) {
+      if (isCancelled && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      let res = null;
+      let transportErr = null;
+      try {
+        res = await http({
+          url: req.url,
+          method: req.method,
+          headers: req.headers,
+          body: req.body,
+          responseType: "text",
+        });
+      } catch (e) {
+        transportErr = new Error(redactKey(e && e.message ? e.message : String(e), cfg && cfg.apiKey));
+      }
 
-    if (status < 200 || status >= 300) {
-      const errMsg = (parsedJson && parsedJson.error && (parsedJson.error.message || JSON.stringify(parsedJson.error)))
-        || (res && res.text ? res.text.slice(0, 300) : "")
-        || `HTTP ${status}`;
-      throw new Error(`LLM request failed (${status}): ${redactKey(errMsg, cfg && cfg.apiKey)}`);
-    }
+      if (transportErr) {
+        const retryable = attempt < maxRetries && RETRYABLE_ERR_RE.test(transportErr.message);
+        if (!retryable) throw transportErr;
+        const delayMs =
+          baseDelayMs === 0
+            ? 0
+            : Math.min(maxDelayMs, Math.round(baseDelayMs * Math.pow(2, attempt) + Math.random() * Math.min(350, baseDelayMs * 0.2)));
+        if (onRetry) {
+          onRetry({ attempt: attempt + 1, maxRetries, delayMs, status: 0, reason: transportErr.message });
+        }
+        await sleepCancelable(delayMs, isCancelled, customSleep);
+        continue;
+      }
 
-    const outText =
-      provider === "openai"
-        ? extractOpenAIText(parsedJson)
-        : provider === "anthropic"
-        ? extractAnthropicText(parsedJson)
-        : extractGeminiText(parsedJson);
-    if (!outText) {
-      throw new Error("LLM returned an empty response");
+      const status = res && typeof res.status === "number" ? res.status : 0;
+      let parsedJson = res && res.json ? res.json : null;
+      if (!parsedJson && res && typeof res.text === "string") {
+        try { parsedJson = JSON.parse(res.text); } catch (_) { parsedJson = null; }
+      }
+
+      if (status < 200 || status >= 300) {
+        const errMsg = (parsedJson && parsedJson.error && (parsedJson.error.message || JSON.stringify(parsedJson.error)))
+          || (res && res.text ? res.text.slice(0, 300) : "")
+          || `HTTP ${status}`;
+        const safeMsg = redactKey(errMsg, cfg && cfg.apiKey);
+        if (attempt < maxRetries && (RETRYABLE_HTTP_STATUS.has(status) || status === 0)) {
+          const retryAfter = parseRetryAfterMs(res && res.headers, maxDelayMs);
+          const backoff =
+            baseDelayMs === 0
+              ? 0
+              : Math.min(maxDelayMs, Math.round(baseDelayMs * Math.pow(2, attempt) + Math.random() * Math.min(350, baseDelayMs * 0.2)));
+          const delayMs = retryAfter != null ? retryAfter : backoff;
+          if (onRetry) {
+            onRetry({ attempt: attempt + 1, maxRetries, delayMs, status, reason: safeMsg });
+          }
+          await sleepCancelable(delayMs, isCancelled, customSleep);
+          continue;
+        }
+        throw new Error(`LLM request failed (${status}): ${safeMsg}`);
+      }
+
+      const outText =
+        provider === "openai"
+          ? extractOpenAIText(parsedJson)
+          : provider === "anthropic"
+          ? extractAnthropicText(parsedJson)
+          : extractGeminiText(parsedJson);
+      if (!outText) {
+        throw new Error("LLM returned an empty response");
+      }
+      return outText;
     }
-    return outText;
   }
 
   function parseLLMJson(text) {
@@ -2032,6 +2145,12 @@ const TriageCore = (() => {
 
   function headerValue(headers, name) {
     if (!headers || typeof headers !== "object") return "";
+    if (typeof headers.get === "function") {
+      try {
+        const v = headers.get(name) || headers.get(String(name).toLowerCase());
+        if (v != null && String(v) !== "") return String(v);
+      } catch (_) {}
+    }
     const target = String(name).toLowerCase();
     for (const k of Object.keys(headers)) {
       if (String(k).toLowerCase() === target) return String(headers[k]);
@@ -2297,6 +2416,8 @@ const TriageCore = (() => {
     pageDisplayText,
     isBibliographyPageText,
     hasReferencesHeadingInText,
+    isLocalLLM,
+    hasExtractableText,
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,
@@ -5717,6 +5838,7 @@ const {
   Setting,
   FuzzySuggestModal,
   TFile,
+  TFolder,
   MarkdownView,
   requestUrl,
   loadPdfJs,
@@ -6437,6 +6559,711 @@ class TriagePreviewModal extends Modal {
 }
 
 // ── Settings Tab ──────────────────────────────────────────────────────────────
+
+class BatchTriageModal extends Modal {
+  constructor(app, plugin, opts) {
+    super(app);
+    this.plugin = plugin;
+    this.opts = opts || {};
+    this.running = false;
+    this.paused = false;
+    this.cancelled = false;
+    this.timerId = null;
+    this.startTimeMs = 0;
+    this.rows = [];
+    this.selectedSlots = new Set();
+    this.selectedProfileIds = new Set();
+    this.totals = {
+      done: 0,
+      total: 0,
+      highlights: 0,
+      notes: 0,
+      visuals: 0,
+      skipped: 0,
+      errors: 0,
+    };
+  }
+
+  formatElapsed(ms) {
+    const secs = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass?.("tpt-batch-modal");
+
+    const targets = Array.isArray(this.opts.targets) ? this.opts.targets : [];
+    const taxonomy = this.plugin.resolveActiveTaxonomy();
+    const cfg = this.plugin.getLlmConfig();
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    const profiles = TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles);
+
+    const head = contentEl.createDiv({ cls: "tpt-batch-head" });
+    const titleWrap = head.createDiv({ cls: "tpt-batch-title-wrap" });
+    titleWrap.createEl("h2", {
+      text: this.opts.title || `🧠 Batch Taxonomy PDF Triage (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+    });
+    titleWrap.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Sequential 1-by-1 processing with verbatim verification, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving.",
+    });
+    head.createSpan({ cls: "tpt-pill tpt-batch-model-pill", text: `${cfg.provider} · ${cfg.model}` });
+
+    // Overall Progress Panel
+    const progPanel = contentEl.createDiv({ cls: "tpt-batch-prog-panel" });
+    const progTop = progPanel.createDiv({ cls: "tpt-batch-prog-top" });
+    this.statusLineEl = progTop.createSpan({
+      text: targets.length
+        ? `Ready — ${targets.length} PDF(s) queued${targets.filter((t) => t.alreadyTriaged).length ? ` (${targets.filter((t) => t.alreadyTriaged).length} already triaged)` : ""}.`
+        : "No PDFs found.",
+    });
+    this.elapsedEl = progTop.createSpan({ cls: "tpt-modal-desc", text: "00:00" });
+    this.progBarEl = progPanel.createEl("progress", { cls: "tpt-batch-progress" });
+    this.progBarEl.max = 100;
+    this.progBarEl.value = 0;
+
+    const totRow = progPanel.createDiv({ cls: "tpt-batch-totals" });
+    this.totEls = {
+      done: this.makePill(totRow, "Done", `0/${targets.length}`),
+      highlights: this.makePill(totRow, "Highlights", "0"),
+      notes: this.makePill(totRow, "Notes", "0"),
+      visuals: this.makePill(totRow, "Visuals", "0"),
+      skipped: this.makePill(totRow, "Skipped", "0"),
+      errors: this.makePill(totRow, "Errors", "0"),
+    };
+
+    // Config Panel
+    this.cfgEl = contentEl.createDiv({ cls: "tpt-batch-config" });
+    const row1 = this.cfgEl.createDiv({ cls: "tpt-batch-cfg-row" });
+
+    const modeLbl = row1.createEl("label", { cls: "tpt-batch-field" });
+    modeLbl.createSpan({ text: "Mode: " });
+    this.modeSel = modeLbl.createEl("select");
+    for (const [val, txt] of [
+      ["summary+visuals", "Summary Note + Visual Book(s)"],
+      ["summary", "Summary Note Only"],
+      ["visuals", "Visual Book(s) Only (No Summary Note)"],
+    ]) {
+      const opt = this.modeSel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    this.modeSel.value = this.opts.modeHint || "summary+visuals";
+
+    const delayLbl = row1.createEl("label", { cls: "tpt-batch-field" });
+    delayLbl.createSpan({ text: "Pacing: " });
+    this.delaySel = delayLbl.createEl("select");
+    for (const [val, txt] of [
+      ["0", "0s (Local / Ollama)"],
+      ["1000", "1s between PDFs"],
+      ["2000", "2s between PDFs (Cloud)"],
+      ["4000", "4s (Conservative)"],
+    ]) {
+      const opt = this.delaySel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    this.delaySel.value = TriageCore.isLocalLLM(cfg) ? "0" : "2000";
+
+    const skipLbl = row1.createEl("label", { cls: "tpt-batch-check" });
+    this.skipCb = skipLbl.createEl("input", { type: "checkbox" });
+    this.skipCb.checked = true;
+    skipLbl.createSpan({ text: "⏭ Skip already-triaged PDFs" });
+
+    const row2 = this.cfgEl.createDiv({ cls: "tpt-batch-cfg-row" });
+    const excLbl = row2.createEl("label", { cls: "tpt-batch-check" });
+    this.excCb = excLbl.createEl("input", { type: "checkbox" });
+    this.excCb.checked = hasExcalidraw ? this.plugin.settings.visualBookEnabledInPreview !== false : false;
+    excLbl.createSpan({ text: hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (plugin not installed)" });
+
+    const pdfLbl = row2.createEl("label", { cls: "tpt-batch-check" });
+    this.pdfCb = pdfLbl.createEl("input", { type: "checkbox" });
+    this.pdfCb.checked = !hasExcalidraw ? true : !!this.plugin.settings.visualBookAlsoExportPdf;
+    pdfLbl.createSpan({ text: "📄 Shareable PDF (.pdf)" });
+
+    const layLbl = row2.createEl("label", { cls: "tpt-batch-field" });
+    layLbl.createSpan({ text: "Layout: " });
+    this.layoutSel = layLbl.createEl("select");
+    for (const [val, txt] of [
+      ["bento", "Scholarly Bento"],
+      ["radial", "Concept Hub"],
+      ["flow", "Research Flow"],
+    ]) {
+      const opt = this.layoutSel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    this.layoutSel.value = this.plugin.settings.visualBookLayout || "bento";
+
+    const thmLbl = row2.createEl("label", { cls: "tpt-batch-field" });
+    thmLbl.createSpan({ text: "Theme: " });
+    this.themeSel = thmLbl.createEl("select");
+    for (const [val, txt] of [
+      ["auto", "Auto"],
+      ["dark", "Dark"],
+      ["light", "Light"],
+    ]) {
+      const opt = this.themeSel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    this.themeSel.value = this.plugin.settings.visualBookTheme || "auto";
+
+    // Taxonomy Slot Chips
+    this.selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
+    const slotsSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
+    slotsSub.createDiv({ cls: "tpt-profile-sublabel", text: "Active Taxonomy Categories" });
+    const slotWrap = slotsSub.createDiv({ cls: "tpt-batch-chips" });
+    for (const s of taxonomy.slots || []) {
+      const chip = slotWrap.createEl("label", { cls: "tpt-batch-chip" });
+      const cb = chip.createEl("input", { type: "checkbox" });
+      cb.checked = this.selectedSlots.has(String(s.num));
+      cb.addEventListener("change", () => {
+        if (cb.checked) this.selectedSlots.add(String(s.num));
+        else this.selectedSlots.delete(String(s.num));
+      });
+      const sw = chip.createSpan({ cls: "tpt-swatch" });
+      setCssVar(sw, "--tpt-swatch", s.hex || "#FFD400");
+      chip.createSpan({ text: s.name || `Slot ${s.num}` });
+    }
+
+    // Multi-Color Research Objectives
+    this.selectedProfileIds = new Set(profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || "")));
+    if (profiles.length) {
+      const objSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
+      const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
+      objHead.createSpan({ cls: "tpt-profile-sublabel", text: "🎯 Research Objectives / Project Lenses" });
+      const guideBtn = objHead.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
+      guideBtn.addEventListener("click", () => new ObjectivesGuideModal(this.app).open());
+      const objWrap = objSub.createDiv({ cls: "tpt-batch-chips" });
+      for (const p of profiles) {
+        const chip = objWrap.createEl("label", { cls: "tpt-batch-chip" });
+        const cb = chip.createEl("input", { type: "checkbox" });
+        cb.checked = this.selectedProfileIds.has(String(p.id || ""));
+        cb.addEventListener("change", () => {
+          if (cb.checked) this.selectedProfileIds.add(String(p.id || ""));
+          else this.selectedProfileIds.delete(String(p.id || ""));
+        });
+        const sw = chip.createSpan({ cls: "tpt-swatch" });
+        setCssVar(sw, "--tpt-swatch", p.color || "#FFD400");
+        const meta = [];
+        const lCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
+        if (lCount) meta.push(`${lCount}L`);
+        if (p.contextBrief) meta.push("primed");
+        chip.createSpan({ text: `${p.name || p.id}${meta.length ? ` (${meta.join(", ")})` : ""}` });
+      }
+    }
+
+    // Queue Header & Rows
+    const qBar = contentEl.createDiv({ cls: "tpt-batch-qbar" });
+    this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
+    const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
+    this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
+    this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
+
+    const rowsEl = contentEl.createDiv({ cls: "tpt-batch-rows" });
+    this.rows = [];
+    for (const t of targets) {
+      const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
+      const top = rowEl.createDiv({ cls: "tpt-brow-top" });
+      const cb = top.createEl("input", { type: "checkbox" });
+      cb.checked = true;
+      const meta = top.createDiv({ cls: "tpt-brow-meta" });
+      const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
+      titleEl.title = t.file.path;
+      meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
+      if (t.alreadyTriaged) {
+        const b = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
+        const parts = [];
+        if (t.hasSummary) parts.push("Summary note");
+        if (t.hasExcalidraw) parts.push("Excalidraw");
+        if (t.hasPdfVisual) parts.push("PDF Visual Book");
+        b.title = `Existing: ${parts.join(", ")}`;
+      }
+      const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
+
+      const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
+      const progEl = bottom.createEl("progress", { cls: "tpt-brow-prog" });
+      progEl.max = 100;
+      progEl.value = 0;
+      const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
+
+      const rec = {
+        target: t,
+        checked: true,
+        state: "queued",
+        rowEl,
+        cbEl: cb,
+        statusEl,
+        progEl,
+        detailEl,
+      };
+      cb.addEventListener("change", () => {
+        rec.checked = cb.checked;
+        this.updateQueueHeader();
+      });
+      this.rows.push(rec);
+    }
+
+    if (!targets.length) {
+      rowsEl.createDiv({ cls: "tpt-modal-desc", text: "No PDF files found in this selection or folder." });
+    }
+
+    // Footer Actions
+    const footer = contentEl.createDiv({ cls: "tpt-batch-footer" });
+    const leftActs = footer.createDiv({ cls: "tpt-batch-acts" });
+    this.btnPause = leftActs.createEl("button", { text: "⏸ Pause" });
+    this.btnPause.hidden = true;
+    this.btnStop = leftActs.createEl("button", { cls: "mod-warning", text: "⏹ Stop" });
+    this.btnStop.hidden = true;
+    this.btnRetry = leftActs.createEl("button", { text: "↻ Retry Failed" });
+    this.btnRetry.hidden = true;
+
+    const rightActs = footer.createDiv({ cls: "tpt-batch-acts" });
+    this.btnClose = rightActs.createEl("button", { text: "Close" });
+    this.btnStart = rightActs.createEl("button", { cls: "mod-cta", text: "▶ Start Batch" });
+
+    this.skipCb.addEventListener("change", () => this.updateQueueHeader());
+    this.btnSelAll.addEventListener("click", () => {
+      for (const r of this.rows) {
+        r.checked = true;
+        r.cbEl.checked = true;
+      }
+      this.updateQueueHeader();
+    });
+    this.btnSelUntriaged.addEventListener("click", () => {
+      for (const r of this.rows) {
+        r.checked = !r.target.alreadyTriaged;
+        r.cbEl.checked = r.checked;
+      }
+      this.updateQueueHeader();
+    });
+    this.btnSelNone.addEventListener("click", () => {
+      for (const r of this.rows) {
+        r.checked = false;
+        r.cbEl.checked = false;
+      }
+      this.updateQueueHeader();
+    });
+
+    this.btnStart.addEventListener("click", () => { this.runBatch(); });
+    this.btnPause.addEventListener("click", () => {
+      if (!this.running) return;
+      this.paused = !this.paused;
+      this.btnPause.setText(this.paused ? "▶ Resume" : "⏸ Pause");
+    });
+    this.btnStop.addEventListener("click", () => {
+      if (!this.running) return;
+      this.cancelled = true;
+      this.paused = false;
+      this.statusLineEl.setText("Stopping after current step…");
+    });
+    this.btnRetry.addEventListener("click", () => {
+      if (this.running) return;
+      const failed = this.rows.filter((r) => r.state === "error");
+      if (!failed.length) return;
+      for (const r of this.rows) {
+        r.checked = r.state === "error";
+        r.cbEl.checked = r.checked;
+      }
+      this.updateQueueHeader();
+      this.runBatch(failed);
+    });
+    this.btnClose.addEventListener("click", () => {
+      this.cancelled = true;
+      this.paused = false;
+      this.close();
+    });
+
+    this.totals.total = targets.length;
+    this.updateQueueHeader();
+  }
+
+  makePill(parent, label, initial) {
+    const pill = parent.createSpan({ cls: "tpt-pill" });
+    pill.createSpan({ text: `${label}: ` });
+    return pill.createEl("strong", { text: initial });
+  }
+
+  updateTotalsUI() {
+    this.totEls.done.setText(`${this.totals.done}/${this.totals.total}`);
+    this.totEls.highlights.setText(String(this.totals.highlights));
+    this.totEls.notes.setText(String(this.totals.notes));
+    this.totEls.visuals.setText(String(this.totals.visuals));
+    this.totEls.skipped.setText(String(this.totals.skipped));
+    this.totEls.errors.setText(String(this.totals.errors));
+  }
+
+  updateQueueHeader() {
+    const checked = this.rows.filter((r) => r.checked);
+    const triaged = checked.filter((r) => r.target.alreadyTriaged).length;
+    const extra = this.skipCb?.checked && triaged > 0 ? ` (${triaged} already triaged will be skipped)` : "";
+    this.queueCountEl.setText(`Queue: ${checked.length} of ${this.rows.length} PDF(s) selected${extra}`);
+    if (!this.running) {
+      this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
+      this.btnStart.disabled = checked.length === 0;
+    }
+  }
+
+  setControlsDisabled(disabled) {
+    for (const el of [
+      this.modeSel,
+      this.delaySel,
+      this.skipCb,
+      this.excCb,
+      this.pdfCb,
+      this.layoutSel,
+      this.themeSel,
+      this.btnSelAll,
+      this.btnSelUntriaged,
+      this.btnSelNone,
+    ]) {
+      if (el) el.disabled = disabled;
+    }
+    this.cfgEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {
+      cb.disabled = disabled;
+    });
+    for (const r of this.rows) {
+      if (r.cbEl) r.cbEl.disabled = disabled;
+    }
+  }
+
+  setRowState(r, state, statusText, detailText, pct) {
+    r.state = state;
+    r.rowEl.className = `tpt-brow is-${state}`;
+    if (statusText != null) r.statusEl.setText(statusText);
+    if (detailText != null) {
+      r.detailEl.setText(detailText);
+      r.detailEl.title = detailText;
+    }
+    if (pct != null) r.progEl.value = Math.max(0, Math.min(100, Math.round(pct)));
+  }
+
+  async sleepStep(ms) {
+    const deadline = Date.now() + Math.max(0, Number(ms) || 0);
+    while (Date.now() < deadline) {
+      if (this.cancelled) return;
+      await new Promise((res) => setTimeout(res, Math.min(120, Math.max(10, deadline - Date.now()))));
+    }
+  }
+
+  async waitWhilePaused(completed, total) {
+    if (!this.paused || this.cancelled) return;
+    this.statusLineEl.setText(`Paused at ${completed} of ${total} — click Resume to continue.`);
+    while (this.paused && !this.cancelled) {
+      await new Promise((res) => setTimeout(res, 150));
+    }
+  }
+
+  async runBatch(targetRows) {
+    if (this.running) return;
+    const queue = Array.isArray(targetRows) ? targetRows : this.rows.filter((r) => r.checked);
+    if (!queue.length) return;
+
+    let cfg;
+    try {
+      cfg = this.plugin.getLlmConfig();
+      this.plugin.ensureLlmReady(cfg);
+    } catch (e) {
+      new Notice(e.message);
+      this.statusLineEl.setText(e.message);
+      return;
+    }
+
+    const mode = this.modeSel.value || "summary+visuals";
+    const delayMs = Math.max(0, Number(this.delaySel.value || 0) || 0);
+    const skipTriaged = !!this.skipCb.checked;
+    let genExc = mode !== "summary" && !!this.excCb.checked;
+    let genPdf = mode !== "summary" && !!this.pdfCb.checked;
+    if (mode === "visuals" && !genExc && !genPdf) {
+      genPdf = true;
+      this.pdfCb.checked = true;
+    }
+    const layout = this.layoutSel.value || "bento";
+    const theme = this.themeSel.value || "auto";
+    const includeSlots = [...this.selectedSlots];
+    const profileIds = [...this.selectedProfileIds];
+    const activeProfiles = this.plugin.getActiveResearchProfiles(profileIds);
+    const taxonomy = this.plugin.resolveActiveTaxonomy();
+
+    this.plugin.settings.visualBookLayout = layout;
+    this.plugin.settings.visualBookTheme = theme;
+    if (mode !== "summary") {
+      this.plugin.settings.visualBookAlsoExportPdf = !!genPdf;
+    }
+    await this.plugin.saveSettings();
+
+    this.running = true;
+    this.paused = false;
+    this.cancelled = false;
+    this.startTimeMs = Date.now();
+    if (this.timerId) clearInterval(this.timerId);
+    this.timerId = setInterval(() => {
+      if (this.elapsedEl) this.elapsedEl.setText(this.formatElapsed(Date.now() - this.startTimeMs));
+    }, 500);
+
+    this.totals = {
+      done: 0,
+      total: queue.length,
+      highlights: 0,
+      notes: 0,
+      visuals: 0,
+      skipped: 0,
+      errors: 0,
+    };
+    this.updateTotalsUI();
+    for (const r of queue) this.setRowState(r, "queued", "⏳ Queued", "", 0);
+
+    this.setControlsDisabled(true);
+    this.btnStart.disabled = true;
+    this.btnPause.hidden = false;
+    this.btnPause.setText("⏸ Pause");
+    this.btnStop.hidden = false;
+    this.btnRetry.hidden = true;
+    this.progBarEl.value = 0;
+
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        await this.waitWhilePaused(i, queue.length);
+        if (this.cancelled) {
+          for (let j = i; j < queue.length; j++) {
+            this.setRowState(queue[j], "skipped", "⏹ Stopped", "Batch stopped by user", 0);
+          }
+          break;
+        }
+
+        const r = queue[i];
+        const pdfFile = r.target.file;
+        const idxLabel = `${i + 1}/${queue.length}`;
+        this.statusLineEl.setText(`Processing ${idxLabel}: ${pdfFile.basename}`);
+        try {
+          r.rowEl.scrollIntoView?.({ block: "nearest" });
+        } catch (_) {}
+
+        if (skipTriaged && r.target.alreadyTriaged) {
+          this.totals.skipped++;
+          this.totals.done++;
+          this.setRowState(r, "skipped", "⏭ Skipped", "Already triaged (existing summary or Visual Book)", 100);
+          this.updateTotalsUI();
+          this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+          continue;
+        }
+
+        this.setRowState(r, "running", "🔄 Extracting…", "Reading PDF text layer via PDF.js", 10);
+        try {
+          const buf = await this.app.vault.readBinary(pdfFile);
+          const pages = await this.plugin.extractPagesFromBuffer(buf);
+          const textCheck = TriageCore.hasExtractableText(pages);
+          if (!textCheck.hasText) {
+            this.totals.skipped++;
+            this.totals.done++;
+            this.setRowState(r, "skipped", "⏭ No Text", "No extractable text layer (scanned/image-only PDF — run OCR first)", 100);
+            this.updateTotalsUI();
+            this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+            continue;
+          }
+
+          const plan = await TriageCore.runTriage({
+            pages,
+            taxonomy,
+            opts: Object.assign(
+              TriageCore.effectiveChunkOpts(cfg, {
+                pagesPerChunk: this.plugin.settings.pagesPerChunk,
+                overlapPages: this.plugin.settings.overlapPages,
+                maxCharsPerChunk: this.plugin.settings.maxCharsPerChunk,
+                maxPerPage: this.plugin.settings.maxPerPage,
+                skipReferences: this.plugin.settings.skipReferences !== false,
+              }),
+              { activeProfiles }
+            ),
+            isCancelled: () => this.cancelled,
+            onProgress: ({ chunkIndex, totalChunks }) => {
+              const pct = 15 + Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 45);
+              this.setRowState(
+                r,
+                "running",
+                `🔄 Chunk ${chunkIndex + 1}/${totalChunks}`,
+                `Verifying verbatim passages (chunk ${chunkIndex + 1}/${totalChunks})`,
+                pct
+              );
+              this.progBarEl.value = Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100));
+            },
+            llm: (prompt) =>
+              TriageCore.callLLM(cfg, prompt, httpObsidian, {
+                isCancelled: () => this.cancelled,
+                onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+                  const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+                  this.setRowState(r, "running", `⏳ Retry ${attempt}/${maxRetries}`, `HTTP ${status || "net"} — waiting ${sec}s`, 30);
+                },
+              }),
+          });
+
+          if (!plan.highlights || !plan.highlights.length) {
+            this.totals.skipped++;
+            this.totals.done++;
+            this.setRowState(r, "skipped", "⏭ Skipped", "0 passages passed verbatim verification", 100);
+            this.updateTotalsUI();
+            this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+            continue;
+          }
+
+          const wantAnyVisual = Boolean(genExc || genPdf);
+          const needSynth =
+            (wantAnyVisual && this.plugin.settings.visualBookGenerateDiagram !== false) || activeProfiles.length > 0;
+          let synthesis = { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
+          if (needSynth) {
+            this.setRowState(r, "running", "🔄 Synthesizing…", "Synthesizing thesis & research objectives", 68);
+            synthesis = await this.plugin.runOptionalSynthesis({
+              cfg,
+              title: pdfFile.basename,
+              plan,
+              taxonomy,
+              includeSlots,
+              activeProfiles,
+              quiet: true,
+              isCancelled: () => this.cancelled,
+              onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+                const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+                this.setRowState(r, "running", `⏳ Synth retry ${attempt}/${maxRetries}`, `HTTP ${status || "net"} — waiting ${sec}s`, 72);
+              },
+            });
+          }
+
+          this.plugin.syncBodyCssVars(
+            synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles
+          );
+
+          let visualLinks = [];
+          let visualCount = 0;
+          if (wantAnyVisual) {
+            this.setRowState(r, "running", "🔄 Visuals…", "Generating Visual Book file(s)", 82);
+            const noteMeta = this.plugin.extractMetadataFromNote(null, pdfFile.basename);
+            const vbInput = VisualBookCore.buildVisualBookFromPlan({
+              plan,
+              taxonomy,
+              title: noteMeta.title || pdfFile.basename,
+              subtitle: noteMeta.subtitle,
+              citekey: noteMeta.citekey,
+              citation: noteMeta.citation,
+              sourceNotePath: "",
+              pdfPath: pdfFile.path,
+              zoteroParentKey: "",
+              zoteroLibPath: "library",
+              thesis: synthesis.thesis,
+              modelLabel: `${cfg.provider} (${cfg.model})`,
+              dateISO: new Date().toISOString().slice(0, 10),
+              diagram: this.plugin.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+              projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
+              includeSlots,
+              linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
+            });
+            const vbRes = await this.plugin.generateAndSaveVisualBook({
+              vbInput,
+              layout,
+              theme,
+              sourceNote: null,
+              zCtx: null,
+              titleMeta: noteMeta,
+              generateExcalidraw: genExc,
+              generatePdf: genPdf,
+              openAfter: false,
+              quiet: true,
+              nonInteractive: true,
+            });
+            visualLinks = vbRes?.visualLinks || [];
+            if (vbRes?.excalidrawFile) visualCount++;
+            if (vbRes?.pdfFile) visualCount++;
+          }
+
+          let wroteNote = false;
+          if (mode !== "visuals") {
+            this.setRowState(r, "running", "🔄 Saving Note…", "Writing companion taxonomy summary", 94);
+            await this.plugin.emitVaultSummary({
+              pdfFile,
+              activeNote: null,
+              plan,
+              taxonomy,
+              cfg,
+              destination: "companion",
+              includeSlots,
+              projectConnections: synthesis.projectConnections,
+              projectConnectionsList: synthesis.projectConnectionsList,
+              visualLinks,
+              openAfter: false,
+              quiet: true,
+            });
+            wroteNote = true;
+          }
+
+          const keptHl = (plan.highlights || []).filter((h) => includeSlots.includes(String(h.slot))).length;
+          this.totals.done++;
+          this.totals.highlights += keptHl;
+          if (wroteNote) this.totals.notes++;
+          this.totals.visuals += visualCount;
+          r.target.alreadyTriaged = true;
+
+          const bits = [`${keptHl} verified quotes`];
+          if (wroteNote) bits.push("note");
+          if (visualCount) bits.push(`${visualCount} visual${visualCount === 1 ? "" : "s"}`);
+          this.setRowState(r, "done", "✅ Done", bits.join(" · "), 100);
+        } catch (err) {
+          if (this.cancelled || /cancelled/i.test(err?.message || "")) {
+            this.setRowState(r, "skipped", "⏹ Stopped", "Cancelled", 0);
+            for (let j = i + 1; j < queue.length; j++) {
+              this.setRowState(queue[j], "skipped", "⏹ Stopped", "Batch stopped by user", 0);
+            }
+            break;
+          }
+          this.totals.errors++;
+          this.totals.done++;
+          this.setRowState(r, "error", "⚠️ Error", err?.message || String(err), 100);
+        }
+
+        this.updateTotalsUI();
+        this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+
+        if (!this.cancelled && delayMs > 0 && i < queue.length - 1) {
+          this.statusLineEl.setText(`Pacing ${(delayMs / 1000).toFixed(1).replace(/\.0$/, "")}s before next PDF…`);
+          await this.sleepStep(delayMs);
+        }
+      }
+    } finally {
+      this.running = false;
+      this.paused = false;
+      if (this.timerId) {
+        clearInterval(this.timerId);
+        this.timerId = null;
+      }
+      if (this.elapsedEl && this.startTimeMs) {
+        this.elapsedEl.setText(this.formatElapsed(Date.now() - this.startTimeMs));
+      }
+      this.setControlsDisabled(false);
+      this.btnPause.hidden = true;
+      this.btnStop.hidden = true;
+      this.updateQueueHeader();
+      const failedCount = this.rows.filter((r) => r.state === "error").length;
+      this.btnRetry.hidden = failedCount === 0;
+      this.btnRetry.setText(`↻ Retry Failed (${failedCount})`);
+      this.statusLineEl.setText(
+        this.cancelled
+          ? `Stopped after ${this.totals.done}/${this.totals.total} PDF(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.`
+          : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.`
+      );
+    }
+  }
+
+  onClose() {
+    this.cancelled = true;
+    this.paused = false;
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    this.contentEl.empty();
+  }
+}
 
 class TaxonomyTriageSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
@@ -7378,6 +8205,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "batch-analyze-vault-pdfs",
+      name: "🧠 Batch Analyze Vault PDFs…",
+      callback: () => {
+        const pdfs = this.collectAllVaultPdfs();
+        if (!pdfs.length) {
+          new Notice("No PDF files found in this vault.");
+          return;
+        }
+        this.openBatchTriageModal(pdfs, `🧠 Batch Analyze Vault PDFs (${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"})`);
+      },
+    });
+
+    this.addCommand({
       id: "clear-ai-highlights-zotero",
       name: "Clear [AI] first-pass highlights on this Zotero PDF",
       checkCallback: (checking) => {
@@ -7422,6 +8262,39 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setTitle("🎨 Generate Excalidraw Visual Book")
               .setIcon("layout-dashboard")
               .onClick(() => this.analyzeVaultPdf(file, null, { forceVisualBook: true }));
+          });
+        } else if (file instanceof TFolder) {
+          const folderPdfs = this.collectPdfsInFolder(file);
+          if (folderPdfs.length > 0) {
+            menu.addItem((item) => {
+              item
+                .setTitle(`🧠 Batch Analyze PDFs in Folder (${folderPdfs.length})…`)
+                .setIcon("layers")
+                .onClick(() =>
+                  this.openBatchTriageModal(
+                    folderPdfs,
+                    `🧠 Batch Analyze Folder: ${file.name || file.path} (${folderPdfs.length} PDF${folderPdfs.length === 1 ? "" : "s"})`
+                  )
+                );
+            });
+          }
+        }
+      })
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("files-menu", (menu, files) => {
+        const pdfs = (Array.isArray(files) ? files : []).filter(
+          (f) => f instanceof TFile && f.extension && f.extension.toLowerCase() === "pdf"
+        );
+        if (pdfs.length >= 2) {
+          menu.addItem((item) => {
+            item
+              .setTitle(`🧠 Batch Analyze ${pdfs.length} Selected PDFs…`)
+              .setIcon("layers")
+              .onClick(() =>
+                this.openBatchTriageModal(pdfs, `🧠 Batch Analyze ${pdfs.length} Selected PDFs`)
+              );
           });
         }
       })
@@ -8175,8 +9048,73 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return this.openVaultPdfPicker({ forceVisualBook });
   }
 
+  isGeneratedVisualBookPdf(file) {
+    if (!(file instanceof TFile) || String(file.extension || "").toLowerCase() !== "pdf") return false;
+    const vbFolder = normalizePath(String(this.settings.visualBookFolder || "Visual Summaries").trim() || "");
+    if (vbFolder && (file.path === vbFolder || file.path.startsWith(`${vbFolder}/`))) return true;
+    return false;
+  }
+
+  collectAllVaultPdfs() {
+    const files = this.app.vault.getFiles ? this.app.vault.getFiles() : [];
+    return files
+      .filter((f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf" && !this.isGeneratedVisualBookPdf(f))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  collectPdfsInFolder(folder) {
+    if (!(folder instanceof TFolder)) return [];
+    const prefix = folder.path ? `${normalizePath(folder.path)}/` : "";
+    const files = this.app.vault.getFiles ? this.app.vault.getFiles() : [];
+    const out = [];
+    for (const f of files) {
+      if (!(f instanceof TFile) || String(f.extension || "").toLowerCase() !== "pdf") continue;
+      if (this.isGeneratedVisualBookPdf(f)) continue;
+      if (!prefix || f.path.startsWith(prefix)) out.push(f);
+    }
+    return out.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  resolveVaultCompanionPath(pdfFile) {
+    const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
+    const baseName = TriageCore.sanitizeFileName(
+      (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
+    );
+    return normalizePath(folder ? `${folder}/${baseName}.md` : `${baseName}.md`);
+  }
+
+  detectPdfTriageState(pdfFile) {
+    const companionPath = this.resolveVaultCompanionPath(pdfFile);
+    const hasSummary = this.app.vault.getAbstractFileByPath(companionPath) instanceof TFile;
+    const { fullPath } = this.resolveVisualBookPath({ title: pdfFile.basename });
+    const hasExcalidraw = this.app.vault.getAbstractFileByPath(fullPath) instanceof TFile;
+    const pdfVisualPath = fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+    const hasPdfVisual = this.app.vault.getAbstractFileByPath(pdfVisualPath) instanceof TFile;
+    return {
+      file: pdfFile,
+      hasSummary,
+      hasExcalidraw,
+      hasPdfVisual,
+      alreadyTriaged: hasSummary || hasExcalidraw || hasPdfVisual,
+    };
+  }
+
+  openBatchTriageModal(pdfFiles, title = "") {
+    const list = (Array.isArray(pdfFiles) ? pdfFiles : []).filter(
+      (f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf"
+    );
+    if (!list.length) {
+      new Notice("No PDF files available for batch analysis.");
+      return null;
+    }
+    const targets = list.map((f) => this.detectPdfTriageState(f));
+    const modal = new BatchTriageModal(this.app, this, { title, targets });
+    modal.open();
+    return modal;
+  }
+
   openVaultPdfPicker({ forceVisualBook = false } = {}) {
-    const pdfs = this.app.vault.getFiles().filter((f) => f.extension && f.extension.toLowerCase() === "pdf");
+    const pdfs = this.collectAllVaultPdfs();
     if (!pdfs.length) {
       new Notice("No PDF files found in this vault.");
       return;
@@ -8277,7 +9215,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
         },
-        llm: (prompt) => TriageCore.callLLM(cfg, prompt, httpObsidian),
+        llm: (prompt) =>
+          TriageCore.callLLM(cfg, prompt, httpObsidian, {
+            isCancelled: () => cancelled,
+            onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+              const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+              progress.setStatus(`Rate limited (${status || "net"}) — retry ${attempt}/${maxRetries} in ${sec}s…`);
+            },
+          }),
       });
 
       progress.close();
@@ -8498,7 +9443,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         onProgress: ({ chunkIndex, totalChunks }) => {
           progress.setStatus(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
         },
-        llm: (prompt) => TriageCore.callLLM(cfg, prompt, httpObsidian),
+        llm: (prompt) =>
+          TriageCore.callLLM(cfg, prompt, httpObsidian, {
+            isCancelled: () => cancelled,
+            onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+              const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+              progress.setStatus(`Rate limited (${status || "net"}) — retry ${attempt}/${maxRetries} in ${sec}s…`);
+            },
+          }),
       });
 
       progress.close();
@@ -8772,14 +9724,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
   }
 
-  async writeSummaryToDestination({ destination, activeNote, companionPath, sourceLink, cfg, buildBlock }) {
+  async writeSummaryToDestination({ destination, activeNote, companionPath, sourceLink, cfg, buildBlock, openAfter = true, quiet = false }) {
     this.syncBodyCssVars();
 
     if (destination === "clipboard") {
       const block = buildBlock("");
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(block);
-        new Notice("Copied colored taxonomy summary to clipboard.");
+        if (!quiet) new Notice("Copied colored taxonomy summary to clipboard.");
       }
       return;
     }
@@ -8806,7 +9758,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           );
         }
       }
-      new Notice(`Saved colored taxonomy summary in ${activeNote.basename}.`);
+      if (!quiet) new Notice(`Saved colored taxonomy summary in ${activeNote.basename}.`);
       return;
     }
 
@@ -8823,8 +9775,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (next !== null) return next;
         return content ? `${content.replace(/\s+$/, "")}\n\n${block}\n` : `${block}\n`;
       });
-      await this.app.workspace.openLinkText(normPath, "", false);
-      new Notice(`Updated companion summary note: ${existing.basename}`);
+      if (openAfter) await this.app.workspace.openLinkText(normPath, "", false);
+      if (!quiet) new Notice(`Updated companion summary note: ${existing.basename}`);
       return;
     }
 
@@ -8842,16 +9794,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       "",
     ].join("\n");
     const created = await this.app.vault.create(normPath, fm);
-    await this.app.workspace.openLinkText(created.path, "", false);
-    new Notice(`Created companion summary note: ${created.basename}`);
+    if (openAfter) await this.app.workspace.openLinkText(created.path, "", false);
+    if (!quiet) new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, visualLinks = null }) {
-    const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
-    const baseName = TriageCore.sanitizeFileName(
-      (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
-    );
-    const companionPath = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, visualLinks = null, openAfter = true, quiet = false }) {
+    const companionPath = this.resolveVaultCompanionPath(pdfFile);
 
     await this.writeSummaryToDestination({
       destination,
@@ -8859,6 +9807,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       companionPath,
       sourceLink: `[[${pdfFile.path}]]`,
       cfg,
+      openAfter,
+      quiet,
       buildBlock: (notePath) =>
         TriageCore.formatObsidianSummary(plan, taxonomy, {
           title: pdfFile.basename,
@@ -8996,7 +9946,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { fullPath, shortTitle: safeStem };
   }
 
-  async runOptionalSynthesis({ cfg, title, plan, taxonomy, includeSlots, activeProfile = null, activeProfiles = null }) {
+  async runOptionalSynthesis({ cfg, title, plan, taxonomy, includeSlots, activeProfile = null, activeProfiles = null, quiet = false, isCancelled = null, onRetry = null }) {
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHl = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
     if (!filteredHl.length) {
@@ -9004,7 +9954,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
 
     const filteredTw = (plan?.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot)));
-    new Notice("Synthesizing conceptual overview & research objective connections…", 3500);
+    if (!quiet) new Notice("Synthesizing conceptual overview & research objective connections…", 3500);
     try {
       const prompt = TriageCore.buildSynthesisPrompt({
         title,
@@ -9014,7 +9964,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeProfile,
         activeProfiles,
       });
-      const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+      const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian, { isCancelled, onRetry });
       const parsed = TriageCore.parseAndValidateSynthesis(raw, {
         highlights: filteredHl,
         taxonomy,
@@ -9022,7 +9972,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeProfiles,
       });
       const emptyObjs = (parsed.objectiveDiagnostics || []).filter((d) => d.kept === 0);
-      if (emptyObjs.length) {
+      if (!quiet && emptyObjs.length) {
         new Notice(
           `Research Objective(s) with 0 grounded connections: ${emptyObjs.map((d) => d.projectTitle).join(", ")}. Tip: attach a reference note or distill a Framework Brief in Settings.`,
           6000
@@ -9030,13 +9980,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
       return parsed;
     } catch (e) {
+      if (isCancelled && isCancelled()) throw e;
       console.warn("[Taxonomy PDF Triage] Synthesis pass skipped:", e);
-      new Notice(`Conceptual synthesis skipped: ${e.message || e}`, 5000);
+      if (!quiet) new Notice(`Conceptual synthesis skipped: ${e.message || e}`, 5000);
       return { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
     }
   }
 
-  async writeVisualBookSafely(targetPath, markdown) {
+  async writeVisualBookSafely(targetPath, markdown, { nonInteractive = false } = {}) {
     const normPath = normalizePath(targetPath);
     const parentDir = normPath.includes("/") ? normPath.slice(0, normPath.lastIndexOf("/")) : "";
     await this.ensureFolder(parentDir);
@@ -9050,9 +10001,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         return { file: existing, status: "updated" };
       }
 
-      const choice = await new Promise((resolve) => {
-        new VisualBookConflictModal(this.app, normPath, resolve).open();
-      });
+      const choice = nonInteractive
+        ? "copy"
+        : await new Promise((resolve) => {
+            new VisualBookConflictModal(this.app, normPath, resolve).open();
+          });
       if (choice === "cancel") {
         return { file: null, status: "cancelled" };
       }
@@ -9222,6 +10175,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     titleMeta = {},
     generateExcalidraw = true,
     generatePdf = false,
+    openAfter = true,
+    quiet = false,
+    nonInteractive = false,
   }) {
     if (!generateExcalidraw && !generatePdf) {
       return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
@@ -9242,11 +10198,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         layout: effLayout,
         theme: effTheme,
       });
-      const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
+      const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown, { nonInteractive });
       if (writeRes.file) {
         excalidrawFile = writeRes.file;
       } else if (!generatePdf) {
-        new Notice("Visual Book generation cancelled.");
+        if (!quiet) new Notice("Visual Book generation cancelled.");
         return { excalidrawFile: null, pdfFile: null, visualLinks: [] };
       }
     }
@@ -9287,29 +10243,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         });
       } catch (e) {
         console.warn("[Taxonomy PDF Triage] Zotero Visual Book link failed:", e);
-        new Notice(`Visual Book saved, but Zotero linking failed: ${e.message}`, 5000);
+        if (!quiet) new Notice(`Visual Book saved, but Zotero linking failed: ${e.message}`, 5000);
       }
     }
 
     const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
-    if (excalidrawFile && hasExcalidraw) {
-      await this.openVisualBookFile(excalidrawFile);
-    } else if (pdfFile) {
-      await this.openVisualBookFile(pdfFile);
-    } else if (excalidrawFile) {
-      await this.openVisualBookFile(excalidrawFile);
+    if (openAfter) {
+      if (excalidrawFile && hasExcalidraw) {
+        await this.openVisualBookFile(excalidrawFile);
+      } else if (pdfFile) {
+        await this.openVisualBookFile(pdfFile);
+      } else if (excalidrawFile) {
+        await this.openVisualBookFile(excalidrawFile);
+      }
     }
 
-    const savedLabels = [];
-    if (excalidrawFile) savedLabels.push(excalidrawFile.path);
-    if (pdfFile) savedLabels.push(pdfFile.path);
-    const baseMsg = zRes
-      ? `Created Visual Book (${savedLabels.join(" + ")}) and linked it to Zotero item ${zRes.parentKey}.`
-      : `Saved Visual Book: ${savedLabels.join(" + ")}`;
-    if (excalidrawFile && !hasExcalidraw && !pdfFile) {
-      new Notice(`${baseMsg} (Install Excalidraw to edit the canvas, or enable PDF export for native viewing.)`, 6000);
-    } else {
-      new Notice(baseMsg, 4500);
+    if (!quiet) {
+      const savedLabels = [];
+      if (excalidrawFile) savedLabels.push(excalidrawFile.path);
+      if (pdfFile) savedLabels.push(pdfFile.path);
+      const baseMsg = zRes
+        ? `Created Visual Book (${savedLabels.join(" + ")}) and linked it to Zotero item ${zRes.parentKey}.`
+        : `Saved Visual Book: ${savedLabels.join(" + ")}`;
+      if (excalidrawFile && !hasExcalidraw && !pdfFile) {
+        new Notice(`${baseMsg} (Install Excalidraw to edit the canvas, or enable PDF export for native viewing.)`, 6000);
+      } else {
+        new Notice(baseMsg, 4500);
+      }
     }
     return { excalidrawFile, pdfFile, visualLinks };
   }
