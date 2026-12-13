@@ -12,6 +12,7 @@ function createStubObsidian() {
       this._commands = [];
       this._settingTabs = [];
       this._events = [];
+      this._protocolHandlers = {};
     }
     addCommand(cmd) {
       this._commands.push(cmd);
@@ -22,6 +23,9 @@ function createStubObsidian() {
     }
     registerEvent(ev) {
       this._events.push(ev);
+    }
+    registerObsidianProtocolHandler(action, cb) {
+      this._protocolHandlers[action] = cb;
     }
     async loadData() {
       return {};
@@ -142,11 +146,12 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.1.0" });
       await plugin.onload();
 
-      assert.ok(plugin._commands.length >= 5, `expected >= 5 commands, got ${plugin._commands.length}`);
+      assert.ok(plugin._commands.length >= 7, `expected >= 7 commands, got ${plugin._commands.length}`);
       assert.ok(typeof listeners["zotlit:item-menu"] === "function", "zotlit:item-menu hook registered");
       assert.ok(typeof listeners["zotlit:attachments-menu"] === "function", "zotlit:attachments-menu hook registered");
+      assert.ok(typeof plugin._protocolHandlers["taxonomy-triage"] === "function", "taxonomy-triage URI handler registered");
 
-      // Test zotlit:item-menu populates Analyze action
+      // Test zotlit:item-menu populates Analyze + Visual Book actions
       const menuTitles = [];
       listeners["zotlit:item-menu"](
         {
@@ -162,6 +167,38 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         { source: "library-view", indexedKey: "ART2FULLg4488267" }
       );
       assert.ok(menuTitles.some((t) => t.includes("Analyze PDF")));
+      assert.ok(menuTitles.some((t) => t.includes("Generate Excalidraw Visual Book")));
+      assert.ok(menuTitles.some((t) => t.includes("Offline Visual Book")));
+
+      // Test token path resolution
+      plugin.settings.visualBookFolder = "Visual Summaries";
+      plugin.settings.visualBookFileTemplate = "VS — {{author}} {{year}} ({{citekey}}) — {{title}}";
+      const resolvedPath = plugin.resolveVisualBookPath({
+        title: "Civic Commons",
+        author: "Chen",
+        year: "2025",
+        citekey: "chen2025",
+      });
+      assert.equal(resolvedPath.fullPath, "Visual Summaries/VS — Chen 2025 (chen2025) — Civic Commons.excalidraw.md");
+
+      // Test protocol handler openExisting=1 routing
+      let openedExisting = null;
+      const fakeExisting = Object.assign(new stubObsidian.TFile(), {
+        path: "Visual Summaries/VS — Study.excalidraw.md",
+        basename: "VS — Study.excalidraw",
+      });
+      mockApp.vault.getFiles = () => [fakeExisting];
+      mockApp.metadataCache.getFileCache = (f) => (f === fakeExisting ? { frontmatter: { zotero_key: "ABCD1234" } } : null);
+      plugin.openVisualBookFile = async (f) => { openedExisting = f; };
+      await plugin._protocolHandlers["taxonomy-triage"]({ action: "visual-book", key: "ABCD1234", openExisting: "1" });
+      assert.equal(openedExisting, fakeExisting);
+
+      // Test protocol handler offline mode routing
+      let offlineCalledWith = null;
+      plugin.buildOfflineVisualBook = async (arg) => { offlineCalledWith = arg; };
+      await plugin._protocolHandlers["taxonomy-triage"]({ action: "visual-book", key: "ZYXW9876", libraryID: "4488", mode: "offline" });
+      assert.equal(offlineCalledWith.zCtx.key, "ZYXW9876");
+      assert.equal(offlineCalledWith.zCtx.libraryID, "4488");
 
       // Test resolveZoteroContext on ZotFlow standalone child note & ZotLit frontmatter
       mockApp.workspace.getMostRecentLeaf = () => ({
@@ -185,6 +222,8 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       const ids = plugin._commands.map((c) => c.id);
       for (const expected of [
         "analyze-active-pdf",
+        "analyze-and-build-visual-book",
+        "build-visual-book-offline",
         "analyze-vault-pdf",
         "clear-ai-highlights-zotero",
         "copy-palette-json",

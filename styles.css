@@ -45,6 +45,11 @@
   --callout-icon: lucide-highlighter;
 }
 
+.callout[data-callout="tnt-objective"] {
+  --callout-color: 234, 179, 8;
+  --callout-icon: lucide-target;
+}
+
 .tpt-modal-desc {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -180,4 +185,67 @@
 .tpt-slot-row-readonly {
   font-size: var(--font-ui-small);
   color: var(--text-muted);
+}
+
+.tpt-vb-panel {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  background: var(--background-secondary);
+}
+
+.tpt-vb-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.tpt-vb-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.tpt-vb-control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-profile-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: var(--background-secondary);
+}
+
+.tpt-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tpt-profile-name-input {
+  flex: 1;
+  font-weight: 600;
+}
+
+.tpt-profile-textarea {
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: 6px;
+  font-size: var(--font-ui-small);
+}
+
+.tpt-profile-lenses-input {
+  width: 100%;
+  font-size: var(--font-ui-small);
 }

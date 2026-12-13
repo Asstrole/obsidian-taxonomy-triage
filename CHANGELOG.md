@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-13
+
+- **Native Excalidraw Visual Books (`.excalidraw.md`):** Added pure-JS deterministic layout engine (`visual-book-core.js`, `isDesktopOnly: false`) generating zero-overlap Excalidraw Visual Books across 3 topologies (**Scholarly Bento Dashboard**, **Concept-Flow Hub**, **Research Arc Storyboard**) and **Dark / Light / Match Obsidian** themes, with 100% dynamic taxonomy colors, clickable `## Element Links`, and a `tpt_generated_hash` manual-edit safety guard.
+- **Offline / Zero-AI Visual Book Mode:** Added **🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)** to turn existing Markdown highlights/callouts, ZotFlow IndexedDB PDF annotations, or Zotero 7 Local API annotations directly into an Excalidraw Visual Book without calling any LLM.
+- **Conceptual Synthesis Mini-Diagram & User-Defined Research Objectives / Project Lenses:** Added an optional compact synthesis pass over verified highlights generating a Core Thesis ribbon, 3–5 concept pill flow diagram, and opt-in **🎯 Why It Matters** panels (rendered in both Markdown `[!tnt-objective]` callouts and Excalidraw Visual Books, strictly grounded in surviving verified `highlightIds`), with 1-click JSON export/import.
+- **Automatic Idempotent Zotero Visual Book Linking & URI Protocol Handler:** Automatically attaches or updates a clickable `🎨 Visual Book (Excalidraw)` `linked_url` (`obsidian://open?...`) child attachment on the parent Zotero item via Zotero Web API v3 (triggering ZotFlow sync), upserts an optional `🎨 [[Visual Book]]` banner in source notes, and registers `obsidian://taxonomy-triage?action=visual-book&...` for 1-click triggering from Zotero 7.
+
 ## 1.1.1 — 2026-12-13
 
 - **Updated Default Gemini Model (`gemini-3.5-flash-lite`):** Switched the default Gemini model ID from deprecated `gemini-2.5-flash` (which returns HTTP 404 for new Google AI Studio keys) to `gemini-3.5-flash-lite`, auto-migrated existing default `gemini-2.5-flash` settings on load, and updated API key placeholders to reflect both `AIza...` and `AQ....` Google AI Studio keys.

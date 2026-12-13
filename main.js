@@ -107,7 +107,30 @@ const TriageCore = (() => {
     return out;
   }
 
-  function buildPaletteJSON(slots) {
+  function normalizeResearchProfiles(raw) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || typeof p !== "object") continue;
+      const id = String(p.id || `profile_${i + 1}`).trim() || `profile_${i + 1}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
+      const objective = String(p.objective || "").trim();
+      const rawLenses = Array.isArray(p.lenses)
+        ? p.lenses
+        : typeof p.lenses === "string"
+        ? p.lenses.split(/[\n,]+/)
+        : [];
+      const lenses = rawLenses.map((x) => String(x || "").trim()).filter(Boolean);
+      out.push({ id, name, objective, lenses });
+    }
+    return out;
+  }
+
+  function buildPaletteJSON(slots, { researchProfiles = null } = {}) {
     const map = {};
     const list = Array.isArray(slots) ? slots : DEFAULT_SLOTS;
     for (const s of list) {
@@ -120,7 +143,26 @@ const TriageCore = (() => {
         label: String(s.label || "").trim(),
       };
     }
-    return { version: 1, slots: map };
+    const payload = { version: 1, slots: map };
+    const normProfs = normalizeResearchProfiles(researchProfiles);
+    if (normProfs.length) {
+      payload.objectives = normProfs;
+    }
+    return payload;
+  }
+
+  function buildObjectivesJSON(researchProfiles) {
+    return {
+      version: 1,
+      objectives: normalizeResearchProfiles(researchProfiles),
+    };
+  }
+
+  function parseObjectivesJSON(obj) {
+    if (!obj || typeof obj !== "object") throw new Error("Expected a JSON object");
+    const raw = Array.isArray(obj) ? obj : Array.isArray(obj.objectives) ? obj.objectives : Array.isArray(obj.researchProfiles) ? obj.researchProfiles : null;
+    if (!raw) throw new Error("No objectives array found in JSON");
+    return normalizeResearchProfiles(raw);
   }
 
   // ── PDF Text Extraction Normalization ─────────────────────────────────────
@@ -658,6 +700,7 @@ const TriageCore = (() => {
       headers.Authorization = `Bearer ${apiKey}`;
     }
     const jsonExample =
+      (prompt && typeof prompt.jsonExample === "string" && prompt.jsonExample.trim()) ||
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || "llama3.1").trim() || "llama3.1",
@@ -927,6 +970,214 @@ const TriageCore = (() => {
     };
   }
 
+  // ── Conceptual Synthesis & Project Lens Grounding ─────────────────────────
+
+  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null } = {}) {
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
+      .filter((s) => s.enabled !== false);
+    const slotIds = activeSlots.length ? activeSlots.map((s) => String(s.num)) : ["1"];
+    const slotDesc = activeSlots
+      .map((s) => `- Slot "${s.num}": ${s.name}${s.label ? " — " + s.label : ""}`)
+      .join("\n");
+
+    const hasProfile = !!(
+      activeProfile &&
+      typeof activeProfile === "object" &&
+      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
+    );
+
+    const sysLines = [
+      "You are an academic synthesis assistant building a compact conceptual overview from ALREADY-VERIFIED paper highlights.",
+      "Do NOT invent claims or quotes. Rely ONLY on the verified highlights and takeaways provided below.",
+      "",
+      "Active taxonomy slots:",
+      slotDesc || '- Slot "1": General',
+      "",
+      "Produce strictly valid JSON containing:",
+      "1. `thesis`: One crisp 1-2 sentence synthesis of the document's core argument.",
+      "2. `diagramTitle`: Short descriptive title (3-7 words) for a conceptual flow diagram.",
+      "3. `nodes`: 3 to 5 concise concept nodes ({ id, label (<= 32 chars), sublabel (<= 48 chars), slot (exact active slot ID) }).",
+      "4. `edges`: 2 to 6 directed relationships between node IDs ({ from, to, label (<= 22 chars) }).",
+    ];
+
+    if (hasProfile) {
+      const pName = String(activeProfile.name || "Research Project").trim();
+      const pObj = String(activeProfile.objective || "").trim();
+      const pLenses = Array.isArray(activeProfile.lenses) ? activeProfile.lenses.filter(Boolean) : [];
+      sysLines.push(
+        `5. \`projectConnections\`: Map ONLY genuine, evidence-backed connections to the user's research profile "${pName}":`
+      );
+      if (pObj) sysLines.push(`   - Overarching Objective: ${pObj}`);
+      if (pLenses.length) sysLines.push(`   - Analytical Lenses: ${pLenses.join(", ")}`);
+      sysLines.push(
+        "   - Every item in `projectConnections` MUST cite 1 or more exact `highlightIds` from the verified list below. Omit any lens that has no real textual support; return [] if nothing genuinely connects."
+      );
+    }
+
+    const hlLines = (Array.isArray(highlights) ? highlights : []).slice(0, 40).map((h) => {
+      const snippet = String(h.text || "").slice(0, 320);
+      return `- [${h.id}] (slot "${h.slot}", p. ${h.pageLabel || "?"}): "${snippet}"${h.reason ? ` — Note: ${h.reason}` : ""}`;
+    });
+    const twLines = (Array.isArray(takeaways) ? takeaways : []).slice(0, 20).map((t) => {
+      const refs = Array.isArray(t.highlightIds) ? t.highlightIds.join(", ") : "";
+      return `- (slot "${t.slot}", refs: ${refs}): ${t.text}`;
+    });
+
+    const userParts = [`Document: ${title}`, "", "Verified Highlights:", hlLines.join("\n") || "(none)"];
+    if (twLines.length) {
+      userParts.push("", "Takeaways:", twLines.join("\n"));
+    }
+
+    const properties = {
+      thesis: { type: "STRING" },
+      diagramTitle: { type: "STRING" },
+      nodes: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            id: { type: "STRING" },
+            label: { type: "STRING" },
+            sublabel: { type: "STRING" },
+            slot: { type: "STRING", enum: slotIds },
+          },
+          required: ["id", "label", "slot"],
+        },
+      },
+      edges: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            from: { type: "STRING" },
+            to: { type: "STRING" },
+            label: { type: "STRING" },
+          },
+          required: ["from", "to", "label"],
+        },
+      },
+    };
+    const required = ["thesis", "diagramTitle", "nodes", "edges"];
+
+    if (hasProfile) {
+      properties.projectConnections = {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            lens: { type: "STRING" },
+            text: { type: "STRING" },
+            highlightIds: { type: "ARRAY", items: { type: "STRING" } },
+          },
+          required: ["lens", "text", "highlightIds"],
+        },
+      };
+      required.push("projectConnections");
+    }
+
+    const jsonExample = hasProfile
+      ? 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}],"projectConnections":[{"lens":"Methodology","text":"Grounded connection","highlightIds":["c0_h1"]}]}.'
+      : 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}]}.';
+
+    return {
+      system: sysLines.join("\n"),
+      user: userParts.join("\n"),
+      schema: { type: "OBJECT", properties, required },
+      jsonExample,
+    };
+  }
+
+  function parseAndValidateSynthesis(rawText, { highlights = [], taxonomy = null, activeProfile = null } = {}) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    const first = s.indexOf("{");
+    const last = s.lastIndexOf("}");
+    if (first === -1 || last === -1 || last < first) {
+      throw new Error("No JSON object found in synthesis response");
+    }
+    const obj = JSON.parse(s.slice(first, last + 1));
+
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
+    const activeSlotIds = new Set(slots.filter((sl) => sl.enabled !== false).map((sl) => String(sl.num)));
+    const fallbackSlot = slots[0] ? String(slots[0].num) : "1";
+
+    const thesis = String(obj.thesis || "").replace(/\s+/g, " ").trim().slice(0, 420);
+    const diagramTitle = String(obj.diagramTitle || "Conceptual Synthesis").replace(/\s+/g, " ").trim().slice(0, 80);
+
+    const rawNodes = Array.isArray(obj.nodes) ? obj.nodes : [];
+    const nodes = [];
+    const seenIds = new Set();
+    for (const n of rawNodes) {
+      if (!n || typeof n !== "object") continue;
+      const id = String(n.id || "").trim();
+      const label = String(n.label || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!id || !label || seenIds.has(id)) continue;
+      seenIds.add(id);
+      const rawSlot = String(n.slot || "").trim();
+      const slot = activeSlotIds.has(rawSlot) ? rawSlot : fallbackSlot;
+      const sublabel = String(n.sublabel || "").replace(/\s+/g, " ").trim().slice(0, 90);
+      nodes.push({ id, label, sublabel, slot });
+      if (nodes.length >= 6) break;
+    }
+
+    const rawEdges = Array.isArray(obj.edges) ? obj.edges : [];
+    const edges = [];
+    for (const e of rawEdges) {
+      if (!e || typeof e !== "object") continue;
+      const from = String(e.from || "").trim();
+      const to = String(e.to || "").trim();
+      if (!from || !to || from === to || !seenIds.has(from) || !seenIds.has(to)) continue;
+      const label = String(e.label || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      edges.push({ from, to, label });
+      if (edges.length >= 8) break;
+    }
+
+    const diagram = nodes.length >= 2 ? { title: diagramTitle, nodes, edges } : null;
+
+    const hasProfile = !!(
+      activeProfile &&
+      typeof activeProfile === "object" &&
+      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
+    );
+
+    const verifiedIdSet = new Set((Array.isArray(highlights) ? highlights : []).map((h) => String(h.id)));
+    const validConns = [];
+    let droppedConnections = 0;
+
+    if (hasProfile && Array.isArray(obj.projectConnections)) {
+      for (const item of obj.projectConnections) {
+        if (!item || typeof item !== "object") continue;
+        const text = String(item.text || "").replace(/\s+/g, " ").trim();
+        if (!text) {
+          droppedConnections++;
+          continue;
+        }
+        const refs = Array.isArray(item.highlightIds) ? item.highlightIds : [];
+        const validIds = [];
+        for (const r of refs) {
+          const idStr = String(r || "").trim();
+          if (verifiedIdSet.has(idStr) && !validIds.includes(idStr)) {
+            validIds.push(idStr);
+          }
+        }
+        if (!validIds.length) {
+          droppedConnections++;
+          continue;
+        }
+        const lens = String(item.lens || "Project Lens").replace(/\s+/g, " ").trim().slice(0, 48) || "Project Lens";
+        validConns.push({ lens, text, highlightIds: validIds });
+      }
+    }
+
+    const projectConnections =
+      hasProfile && validConns.length
+        ? { projectTitle: String(activeProfile.name || "Research Project").trim() || "Research Project", items: validConns }
+        : null;
+
+    return { thesis, diagram, projectConnections, droppedConnections };
+  }
+
   // ── Formatters & Utilities ────────────────────────────────────────────────
 
   function escapeHtml(s) {
@@ -951,8 +1202,26 @@ const TriageCore = (() => {
 
   const SUMMARY_START = "<!-- TNT_AI_SUMMARY_START -->";
   const SUMMARY_END = "<!-- TNT_AI_SUMMARY_END -->";
+  const VISUAL_BOOK_LINK_START = "<!-- TNT_VISUAL_BOOK_LINK_START -->";
+  const VISUAL_BOOK_LINK_END = "<!-- TNT_VISUAL_BOOK_LINK_END -->";
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null } = {}) {
+  function upsertVisualBookLinkBanner(doc, bannerContent) {
+    const s = String(doc || "");
+    const block = `${VISUAL_BOOK_LINK_START}\n${String(bannerContent || "").trim()}\n${VISUAL_BOOK_LINK_END}`;
+    const startIdx = s.indexOf(VISUAL_BOOK_LINK_START);
+    const endIdx = s.indexOf(VISUAL_BOOK_LINK_END);
+    if (startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx) {
+      return s.slice(0, startIdx) + block + s.slice(endIdx + VISUAL_BOOK_LINK_END.length);
+    }
+    const fm = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(s);
+    if (fm) {
+      const rest = s.slice(fm[0].length).replace(/^\r?\n+/, "");
+      return `${fm[0]}\n${block}\n\n${rest}`;
+    }
+    return s ? `${block}\n\n${s}` : `${block}\n`;
+  }
+
+  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1018,6 +1287,28 @@ const TriageCore = (() => {
       blocks.push(lines.join("\n"));
     }
 
+    const projConn = projectConnections || (plan && plan.projectConnections) || null;
+    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+      const validItems = projConn.items
+        .map((it) => {
+          const validLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((h) => mkLink(h));
+          if (!validLinks.length) return null;
+          return { lens: it.lens || "Project Lens", text: it.text, links: validLinks };
+        })
+        .filter(Boolean);
+      if (validItems.length) {
+        const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
+        const objLines = [`> [!tnt-objective]+ 🎯 Why It Matters — ${pTitle}`];
+        for (const item of validItems) {
+          objLines.push(`> - **${item.lens}:** ${item.text} (${item.links.join(", ")})`);
+        }
+        blocks.push(objLines.join("\n"));
+      }
+    }
+
     blocks.push(SUMMARY_END);
     return blocks.join("\n\n");
   }
@@ -1032,7 +1323,7 @@ const TriageCore = (() => {
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null } = {}) {
+  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1102,6 +1393,36 @@ const TriageCore = (() => {
         parts.push(`<li><p>“${escapeHtml(h.text)}” ${pageTag}</p>${reasonBlock}</li>`);
       }
       parts.push("</ul></blockquote>");
+    }
+
+    const projConn = projectConnections || (plan && plan.projectConnections) || null;
+    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+      const validItems = projConn.items
+        .map((it) => {
+          const refLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((h) => {
+              const href = mkHref(h);
+              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+            });
+          if (!refLinks.length) return null;
+          return { lens: it.lens || "Project Lens", text: it.text, refLinks };
+        })
+        .filter(Boolean);
+      if (validItems.length) {
+        const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
+        parts.push(
+          `<blockquote><h2><span style="background-color: #eab30830"><span style="color: #D97706">🎯 Why It Matters — ${escapeHtml(pTitle)}</span></span></h2><ul>`
+        );
+        for (const item of validItems) {
+          parts.push(
+            `<li><p><strong>${escapeHtml(item.lens)}:</strong> ${escapeHtml(item.text)} ${item.refLinks.join(" ")}</p></li>`
+          );
+        }
+        parts.push("</ul></blockquote>");
+      }
     }
 
     parts.push("</div>");
@@ -1275,6 +1596,81 @@ const TriageCore = (() => {
     return { keys, version };
   }
 
+  function buildZoteroVisualBookAttachment({ parentKey, title, url, tag = "🎨 Visual Book" } = {}) {
+    const cleanTitle = String(title || "Visual Book").trim();
+    const fullTitle = /^🎨\s*Visual Book/i.test(cleanTitle)
+      ? cleanTitle
+      : `🎨 Visual Book (Excalidraw): ${cleanTitle}`;
+    return {
+      itemType: "attachment",
+      linkMode: "linked_url",
+      parentItem: String(parentKey || "").trim().toUpperCase(),
+      title: fullTitle,
+      url: String(url || "").trim(),
+      tags: tag ? [{ tag: String(tag).trim() }] : [],
+    };
+  }
+
+  async function zoteroGetItem(http, { apiKey, libPrefix, key }) {
+    const res = await zoteroRequest(http, {
+      url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(key)}`,
+      apiKey,
+    });
+    return res.json || JSON.parse(res.text || "{}");
+  }
+
+  async function zoteroUpsertVisualBookAttachment(http, { apiKey, libPrefix, parentKey, title, url, tag = "🎨 Visual Book" } = {}) {
+    const pKey = String(parentKey || "").trim().toUpperCase();
+    if (!pKey) throw new Error("Zotero parentItem key is required to attach Visual Book");
+    const payload = buildZoteroVisualBookAttachment({ parentKey: pKey, title, url, tag });
+
+    const chRes = await zoteroRequest(http, {
+      url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(pKey)}/children?itemType=attachment`,
+      apiKey,
+    });
+    const children = chRes.json || JSON.parse(chRes.text || "[]");
+    const list = Array.isArray(children) ? children : [];
+
+    const hasTargetTag = (d) =>
+      tag && Array.isArray(d.tags) && d.tags.some((t) => t && String(t.tag || "").trim() === String(tag).trim());
+
+    const linkedAtts = list.filter((c) => c && c.data && c.data.linkMode === "linked_url");
+    let existing =
+      linkedAtts.find((c) => String(c.data.url || "").trim() === payload.url) ||
+      linkedAtts.find((c) => String(c.data.title || "").trim() === payload.title) ||
+      linkedAtts.find((c) => hasTargetTag(c.data));
+
+    if (existing) {
+      const d = existing.data;
+      const alreadyHasTag = !tag || hasTargetTag(d);
+      if (String(d.url || "").trim() === payload.url && String(d.title || "").trim() === payload.title && alreadyHasTag) {
+        return { action: "unchanged", key: existing.key || d.key || "" };
+      }
+      const nextTags = Array.isArray(d.tags) ? d.tags.map((t) => Object.assign({}, t)) : [];
+      if (tag && !alreadyHasTag) nextTags.push({ tag: String(tag).trim() });
+      const ver = existing.version != null ? existing.version : d.version;
+      const headers = { "Content-Type": "application/json" };
+      if (ver !== undefined && ver !== null && String(ver) !== "") {
+        headers["If-Unmodified-Since-Version"] = String(ver);
+      }
+      await zoteroRequest(http, {
+        url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(existing.key || d.key)}`,
+        method: "PATCH",
+        apiKey,
+        headers,
+        body: JSON.stringify({
+          title: payload.title,
+          url: payload.url,
+          tags: nextTags,
+        }),
+      });
+      return { action: "updated", key: existing.key || d.key || "" };
+    }
+
+    const created = await zoteroCreateItems(http, { apiKey, libPrefix, items: [payload] });
+    return { action: "created", key: created[0] || "" };
+  }
+
   async function zoteroDeleteItems(http, { apiKey, libPrefix, keys, version }) {
     const list = Array.isArray(keys) ? keys : [];
     let currentVersion = version;
@@ -1307,6 +1703,9 @@ const TriageCore = (() => {
     resolveTaxonomy,
     parsePaletteJSON,
     buildPaletteJSON,
+    normalizeResearchProfiles,
+    buildObjectivesJSON,
+    parseObjectivesJSON,
     itemsFromTextContent,
     itemsFromZoteroPageData,
     normalizeKey,
@@ -1320,6 +1719,8 @@ const TriageCore = (() => {
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,
+    buildSynthesisPrompt,
+    parseAndValidateSynthesis,
     buildGeminiRequest,
     extractGeminiText,
     buildOpenAIRequest,
@@ -1332,18 +1733,2581 @@ const TriageCore = (() => {
     sanitizeFileName,
     SUMMARY_START,
     SUMMARY_END,
+    VISUAL_BOOK_LINK_START,
+    VISUAL_BOOK_LINK_END,
+    upsertVisualBookLinkBanner,
     formatObsidianSummary,
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
     buildWebAnnotation,
+    buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,
     zoteroGetKeyInfo,
+    zoteroGetItem,
     libPrefixFor,
     zoteroFindPdfAttachment,
     zoteroDownloadFile,
     zoteroCreateItems,
+    zoteroUpsertVisualBookAttachment,
     zoteroListTaggedChildKeys,
     zoteroDeleteItems,
+  };
+});
+
+  return module.exports;
+})();
+
+const VisualBookCore = (() => {
+  const module = { exports: {} };
+/* Taxonomy PDF Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
+ * Zero DOM, Node, fs, or network dependencies (Desktop, Mobile & Zotero 7+ compatible).
+ */
+(function (factory) {
+  const api = factory();
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+  else if (typeof globalThis !== "undefined") globalThis.TaxonomyVisualBookCore = api;
+})(function () {
+  "use strict";
+
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const EXCALIDRAW_SOURCE = "https://github.com/zsviczian/obsidian-excalidraw-plugin";
+  const DEFAULT_FONT_FAMILY = 2; // Helvetica / clean sans-serif universally supported in Excalidraw v2
+
+  // ── Color & Contrast Helpers (100% Dynamic, Zero Hardcoded Taxonomy) ─────
+
+  function validHex(v, fallback = "#888888") {
+    let s = String(v || "").trim();
+    if (/^[0-9a-f]{6}$/i.test(s)) s = "#" + s;
+    return HEX_RE.test(s) ? s.toUpperCase() : fallback;
+  }
+
+  function hexToRgb(hex) {
+    const h = validHex(hex, "#888888").slice(1);
+    const n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToHex(r, g, b) {
+    const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+    return (
+      "#" +
+      [clamp(r), clamp(g), clamp(b)]
+        .map((c) => c.toString(16).padStart(2, "0"))
+        .join("")
+        .toLowerCase()
+    );
+  }
+
+  function mixHex(hexA, hexB, weightA) {
+    const w = Math.max(0, Math.min(1, Number(weightA)));
+    const [r1, g1, b1] = hexToRgb(hexA);
+    const [r2, g2, b2] = hexToRgb(hexB);
+    return rgbToHex(r1 * w + r2 * (1 - w), g1 * w + g2 * (1 - w), b1 * w + b2 * (1 - w));
+  }
+
+  function relativeLuminance(hex) {
+    const [r, g, b] = hexToRgb(hex).map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrastRatio(hexA, hexB) {
+    const l1 = relativeLuminance(hexA);
+    const l2 = relativeLuminance(hexB);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  function getCanvasTheme(themeName) {
+    const isLight = String(themeName || "dark").toLowerCase() === "light";
+    if (isLight) {
+      return {
+        theme: "light",
+        canvasBg: "#f7f6f1",
+        heroBg: "#ffffff",
+        heroBorder: "#1e293b",
+        heroAccent: "#334155",
+        heroTitle: "#0f172a",
+        heroSubtitle: "#475569",
+        thesisBg: "#f1f5f9",
+        thesisBorder: "#64748b",
+        thesisText: "#1e293b",
+        badgeBg: "#e2e8f0",
+        badgeBorder: "#94a3b8",
+        badgeText: "#1e293b",
+        linkBadgeBg: "#eff6ff",
+        linkBadgeBorder: "#3b82f6",
+        linkBadgeText: "#1d4ed8",
+        diagramBg: "#ffffff",
+        diagramBorder: "#cbd5e1",
+        diagramHeaderBg: "#f1f5f9",
+        diagramTitle: "#0f172a",
+        diagramMuted: "#475569",
+        arrowNeutral: "#475569",
+        edgeLabelBg: "#ffffff",
+        edgeLabelText: "#334155",
+        footerBg: "#efeee8",
+        footerBorder: "#cbd5e1",
+        footerText: "#334155",
+        footerMuted: "#64748b",
+        objective: {
+          border: "#d97706",
+          cardBg: "#fffbeb",
+          headerBg: "#fef3c7",
+          quoteBg: "#ffffff",
+          quoteBorder: "#f59e0b",
+          headerText: "#92400e",
+          bodyText: "#1f2937",
+          mutedText: "#78350f",
+          pillBg: "#fde68a",
+          pillText: "#78350f",
+        },
+      };
+    }
+    return {
+      theme: "dark",
+      canvasBg: "#12151e",
+      heroBg: "#1b2030",
+      heroBorder: "#44506d",
+      heroAccent: "#60a5fa",
+      heroTitle: "#f8fafc",
+      heroSubtitle: "#9aa8c2",
+      thesisBg: "#232a3e",
+      thesisBorder: "#56688f",
+      thesisText: "#e8eef9",
+      badgeBg: "#252c40",
+      badgeBorder: "#4a5778",
+      badgeText: "#cbd5e1",
+      linkBadgeBg: "#1e2e4a",
+      linkBadgeBorder: "#60a5fa",
+      linkBadgeText: "#93c5fd",
+      diagramBg: "#171c29",
+      diagramBorder: "#38435e",
+      diagramHeaderBg: "#20273a",
+      diagramTitle: "#f1f5f9",
+      diagramMuted: "#94a3b8",
+      arrowNeutral: "#94a3b8",
+      edgeLabelBg: "#1b2131",
+      edgeLabelText: "#cbd5e1",
+      footerBg: "#171b26",
+      footerBorder: "#323b52",
+      footerText: "#cbd5e1",
+      footerMuted: "#8d9bb5",
+      objective: {
+        border: "#eab308",
+        cardBg: "#231e12",
+        headerBg: "#362c16",
+        quoteBg: "#1c180f",
+        quoteBorder: "#a16207",
+        headerText: "#fde68a",
+        bodyText: "#f5f0df",
+        mutedText: "#d6c596",
+        pillBg: "#4a3b18",
+        pillText: "#fef08a",
+      },
+    };
+  }
+
+  function computeSlotPalette(slotHex, themeName) {
+    const raw = validHex(slotHex, "#64748B");
+    const isLight = String(themeName || "dark").toLowerCase() === "light";
+    const lum = relativeLuminance(raw);
+
+    if (isLight) {
+      // Ensure borders & headers remain legible on warm paper even for #FFFFFF or bright yellow
+      const border = lum > 0.72 ? mixHex(raw, "#334155", 0.44) : lum > 0.55 ? mixHex(raw, "#1e293b", 0.65) : raw.toLowerCase();
+      const cardBg = lum > 0.92 ? "#f8fafc" : mixHex(raw, "#ffffff", 0.08);
+      const headerBg = lum > 0.92 ? "#e2e8f0" : mixHex(raw, "#ffffff", 0.22);
+      const quoteBg = "#ffffff";
+      const quoteBorder = mixHex(border, "#cbd5e1", 0.55);
+      let headerText = mixHex(raw, "#0f172a", 0.32);
+      if (contrastRatio(headerText, headerBg) < 4.8) {
+        headerText = "#0f172a";
+      }
+      const pillBg = mixHex(border, "#ffffff", 0.22);
+      const pillText = contrastRatio(headerText, pillBg) >= 4.5 ? headerText : "#0f172a";
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#1e293b",
+        mutedText: "#475569",
+        pillBg,
+        pillText,
+      };
+    }
+
+    // Dark canvas: lift very dark user colors so borders & headings pop cleanly
+    const border = lum < 0.14 ? mixHex(raw, "#cbd5e1", 0.45) : raw.toLowerCase();
+    const cardBg = mixHex(border, "#181d29", 0.11);
+    const headerBg = mixHex(border, "#1a202e", 0.24);
+    const quoteBg = mixHex(border, "#131722", 0.07);
+    const quoteBorder = mixHex(border, "#2b3347", 0.45);
+    let headerText = mixHex(border, "#ffffff", 0.42);
+    if (contrastRatio(headerText, headerBg) < 5.0) {
+      headerText = "#f8fafc";
+    }
+    const pillBg = mixHex(border, "#12151e", 0.30);
+    const pillText = contrastRatio("#f8fafc", pillBg) >= 4.5 ? "#f8fafc" : "#0f172a";
+    return {
+      accent: border,
+      border,
+      cardBg,
+      headerBg,
+      quoteBg,
+      quoteBorder,
+      headerText,
+      bodyText: "#e6ebf4",
+      mutedText: "#9aa6be",
+      pillBg,
+      pillText,
+    };
+  }
+
+  // ── Pure-JS Deterministic Text Measurement & Word Wrapping ────────────────
+
+  function estimateCharEm(ch) {
+    if (!ch) return 0;
+    const cp = ch.codePointAt(0);
+    if (cp > 0x2000) {
+      // CJK, emoji, wide symbols
+      if (cp >= 0x2013 && cp <= 0x2022) return 0.72; // dashes, quotes, bullet
+      return 1.12;
+    }
+    if (ch === " ") return 0.30;
+    if ("ilIjtf|!.,:;'`".includes(ch)) return 0.34;
+    if ("()[]{}-/\\1r".includes(ch)) return 0.42;
+    if ("mw".includes(ch)) return 0.86;
+    if ("MW".includes(ch)) return 0.94;
+    if (ch >= "A" && ch <= "Z") return 0.70;
+    if (ch >= "0" && ch <= "9") return 0.58;
+    return 0.56;
+  }
+
+  function measureLineWidth(line, fontSize = 16) {
+    const fs = Number(fontSize) || 16;
+    let em = 0;
+    for (const ch of Array.from(String(line || ""))) {
+      em += estimateCharEm(ch);
+    }
+    // 1.06 safety factor prevents Excalidraw/SVG glyph clipping on wider system fonts
+    return Math.ceil(em * fs * 1.06);
+  }
+
+  function sanitizeTextForExcalidraw(raw) {
+    // Prevent lines starting with Markdown headings or ending with block-ref tokens from confusing Excalidraw's parsed mode
+    return String(raw || "")
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map((ln) => {
+        let s = ln.replace(/^(\s*)(#{1,6}\s)/, "$1＃ ");
+        s = s.replace(/\s+\^[A-Za-z0-9_-]+$/, "");
+        return s;
+      })
+      .join("\n");
+  }
+
+  function wrapText(text, maxChars = 60) {
+    const limit = Math.max(8, Math.floor(Number(maxChars) || 60));
+    const paragraphs = sanitizeTextForExcalidraw(text).split("\n");
+    const out = [];
+
+    for (const para of paragraphs) {
+      const trimmed = para.trim();
+      if (!trimmed) {
+        out.push("");
+        continue;
+      }
+      const words = trimmed.split(/\s+/);
+      let cur = "";
+      for (const word of words) {
+        if (!cur) {
+          if (word.length <= limit) {
+            cur = word;
+          } else {
+            let rem = word;
+            while (rem.length > limit) {
+              out.push(rem.slice(0, limit - 1) + "-");
+              rem = rem.slice(limit - 1);
+            }
+            cur = rem;
+          }
+          continue;
+        }
+        if (cur.length + 1 + word.length <= limit) {
+          cur += " " + word;
+        } else {
+          out.push(cur);
+          if (word.length <= limit) {
+            cur = word;
+          } else {
+            let rem = word;
+            while (rem.length > limit) {
+              out.push(rem.slice(0, limit - 1) + "-");
+              rem = rem.slice(limit - 1);
+            }
+            cur = rem;
+          }
+        }
+      }
+      if (cur) out.push(cur);
+    }
+    return out.length ? out : [""];
+  }
+
+  function wrapTextToWidth(text, maxWidthPx, fontSize = 16, { prefix = "", hangingIndent = "" } = {}) {
+    const maxW = Math.max(60, Number(maxWidthPx) || 300);
+    const fs = Number(fontSize) || 16;
+    const paragraphs = sanitizeTextForExcalidraw(text).split("\n");
+    const out = [];
+
+    for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
+      const rawLine = paragraphs[pIdx].trim();
+      if (!rawLine) {
+        out.push("");
+        continue;
+      }
+      const firstLead = pIdx === 0 ? prefix : hangingIndent;
+      const words = rawLine.split(/\s+/);
+      let cur = firstLead;
+      let hasWord = false;
+
+      const pushBrokenWord = (word) => {
+        const chars = Array.from(word);
+        let chunk = hasWord ? "" : cur;
+        for (const ch of chars) {
+          if (measureLineWidth(chunk + ch, fs) > maxW && chunk.length > (hasWord ? 0 : cur.length)) {
+            out.push(chunk);
+            chunk = hangingIndent + ch;
+            hasWord = true;
+          } else {
+            chunk += ch;
+          }
+        }
+        cur = chunk;
+        hasWord = true;
+      };
+
+      for (const word of words) {
+        const candidate = hasWord ? cur + " " + word : cur + word;
+        if (measureLineWidth(candidate, fs) <= maxW) {
+          cur = candidate;
+          hasWord = true;
+        } else if (!hasWord) {
+          pushBrokenWord(word);
+        } else {
+          out.push(cur);
+          cur = hangingIndent;
+          hasWord = false;
+          if (measureLineWidth(cur + word, fs) <= maxW) {
+            cur = cur + word;
+            hasWord = true;
+          } else {
+            pushBrokenWord(word);
+          }
+        }
+      }
+      if (hasWord || cur) out.push(cur);
+    }
+    return out.length ? out : [""];
+  }
+
+  function measureTextBlock(lines, fontSize = 16, lineHeight = 1.32) {
+    const arr = Array.isArray(lines) ? lines : String(lines || "").split("\n");
+    const fs = Number(fontSize) || 16;
+    const lh = Number(lineHeight) || 1.32;
+    let maxW = 0;
+    for (const ln of arr) {
+      const w = measureLineWidth(ln, fs);
+      if (w > maxW) maxW = w;
+    }
+    const h = Math.ceil(Math.max(1, arr.length) * fs * lh);
+    return { width: Math.max(12, maxW), height: h, lines: arr };
+  }
+
+  function measureBoxHeight(lines, fontSize = 16, lineHeight = 1.32, padding = 16) {
+    const blk = measureTextBlock(lines, fontSize, lineHeight);
+    const padTop = typeof padding === "object" && padding ? Number(padding.top || 0) : Number(padding) || 0;
+    const padBottom = typeof padding === "object" && padding ? Number(padding.bottom || 0) : Number(padding) || 0;
+    return blk.height + padTop + padBottom;
+  }
+
+  // ── Deterministic Hash & Manual-Edit Guard ────────────────────────────────
+
+  function fnv1a32(str, seed) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  }
+
+  function computeContentHash(bodyStr) {
+    const norm = String(bodyStr || "").replace(/\r\n?/g, "\n").trim();
+    return fnv1a32(norm, 0x811c9dc5) + fnv1a32(norm, 0x9e3779b9);
+  }
+
+  function extractExcalidrawBodyForHash(markdownText) {
+    const norm = String(markdownText || "").replace(/\r\n?/g, "\n");
+    const idx = norm.indexOf("# Excalidraw Data");
+    return idx >= 0 ? norm.slice(idx).trim() : norm.trim();
+  }
+
+  function extractGeneratedHash(markdownText) {
+    const norm = String(markdownText || "").replace(/\r\n?/g, "\n");
+    const fm = /^---\n([\s\S]*?)\n---/.exec(norm);
+    if (!fm) return "";
+    const m = /^tpt_generated_hash:\s*["']?([0-9a-f]{8,64})["']?\s*$/im.exec(fm[1]);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  function isUntouchedAutoGenerated(markdownText) {
+    const storedHash = extractGeneratedHash(markdownText);
+    const actualHash = computeContentHash(extractExcalidrawBodyForHash(markdownText));
+    return {
+      hasHash: Boolean(storedHash),
+      storedHash,
+      actualHash,
+      untouched: Boolean(storedHash) && storedHash === actualHash,
+    };
+  }
+
+  // ── Link Normalization & Element Builders ─────────────────────────────────
+
+  function normalizeExcalidrawLink(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    const wiki = /^\[\[([^\]]+)\]\]$/.exec(s);
+    if (wiki) {
+      const target = wiki[1].split("|")[0].trim();
+      return target ? `[[${target}]]` : null;
+    }
+    const md = /^\[[^\]]*\]\(([^)]+)\)$/.exec(s);
+    if (md) {
+      return md[1].trim() || null;
+    }
+    if (/^(?:zotero:|obsidian:|https?:)/i.test(s)) return s;
+    // Bare vault path (e.g. folder/file.pdf#page=3 or notes/Paper.md)
+    if (/\.(?:md|pdf)(?:#.*)?$/i.test(s) || s.includes("/")) {
+      return `[[${s.replace(/\.md$/i, "")}]]`;
+    }
+    return s;
+  }
+
+  function createIdFactory(seedBase) {
+    let state = (Number(seedBase) || 0x4a51c3d7) >>> 0;
+    let counter = 0;
+    const nextRand = () => {
+      // Mulberry32 deterministic PRNG
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0);
+    };
+    const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    return {
+      id(prefix = "e") {
+        counter++;
+        let suffix = "";
+        for (let i = 0; i < 7; i++) {
+          suffix += alpha[nextRand() % alpha.length];
+        }
+        return `${prefix}${counter.toString(36)}${suffix}`;
+      },
+      seed() {
+        return nextRand() % 2000000000;
+      },
+      nonce() {
+        return (nextRand() % 2000000000) + 1;
+      },
+    };
+  }
+
+  function createCanvasBuilder(themeName, seedBase) {
+    const ids = createIdFactory(seedBase);
+    const updatedTs = 1760000000000;
+    const elements = [];
+    const topLevelCards = [];
+
+    function addRect({
+      x,
+      y,
+      width,
+      height,
+      strokeColor = "transparent",
+      backgroundColor = "transparent",
+      strokeWidth = 2,
+      strokeStyle = "solid",
+      fillStyle = "solid",
+      roundness = { type: 3 },
+      opacity = 100,
+      groupIds = [],
+      link = null,
+      boundElements = [],
+      customData = undefined,
+      topCardKind = "",
+    }) {
+      const id = ids.id("r");
+      const el = {
+        id,
+        type: "rectangle",
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.max(2, Math.round(width)),
+        height: Math.max(2, Math.round(height)),
+        angle: 0,
+        strokeColor,
+        backgroundColor,
+        fillStyle,
+        strokeWidth,
+        strokeStyle,
+        roughness: 0,
+        opacity,
+        groupIds: [...groupIds],
+        frameId: null,
+        roundness,
+        seed: ids.seed(),
+        version: 1,
+        versionNonce: ids.nonce(),
+        isDeleted: false,
+        boundElements: [...boundElements],
+        updated: updatedTs,
+        link: normalizeExcalidrawLink(link),
+        locked: false,
+      };
+      if (customData || topCardKind) {
+        el.customData = Object.assign(
+          {},
+          customData || {},
+          topCardKind ? { tptRole: "top-card", tptKind: topCardKind } : {}
+        );
+      }
+      elements.push(el);
+      if (topCardKind) {
+        topLevelCards.push({
+          id: el.id,
+          kind: topCardKind,
+          x: el.x,
+          y: el.y,
+          width: el.width,
+          height: el.height,
+        });
+      }
+      return el;
+    }
+
+    function addText({
+      x,
+      y,
+      width,
+      height,
+      text,
+      fontSize = 16,
+      lineHeight = 1.32,
+      strokeColor = "#e6ebf4",
+      textAlign = "left",
+      verticalAlign = "top",
+      containerId = null,
+      groupIds = [],
+      link = null,
+      customData = undefined,
+    }) {
+      const clean = sanitizeTextForExcalidraw(text);
+      const id = ids.id("t");
+      const el = {
+        id,
+        type: "text",
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.max(8, Math.round(width)),
+        height: Math.max(12, Math.round(height)),
+        angle: 0,
+        strokeColor,
+        backgroundColor: "transparent",
+        fillStyle: "solid",
+        strokeWidth: 1,
+        strokeStyle: "solid",
+        roughness: 0,
+        opacity: 100,
+        groupIds: [...groupIds],
+        frameId: null,
+        roundness: null,
+        seed: ids.seed(),
+        version: 1,
+        versionNonce: ids.nonce(),
+        isDeleted: false,
+        boundElements: [],
+        updated: updatedTs,
+        link: normalizeExcalidrawLink(link),
+        locked: false,
+        text: clean,
+        rawText: clean,
+        originalText: clean,
+        fontSize,
+        fontFamily: DEFAULT_FONT_FAMILY,
+        textAlign,
+        verticalAlign,
+        containerId,
+        autoResize: true,
+        lineHeight,
+      };
+      if (customData) el.customData = Object.assign({}, customData);
+      elements.push(el);
+      return el;
+    }
+
+    function addBoundPill({
+      x,
+      y,
+      width,
+      height,
+      text,
+      fontSize = 13,
+      lineHeight = 1.25,
+      strokeColor,
+      backgroundColor,
+      textColor,
+      strokeWidth = 1.5,
+      groupIds = [],
+      link = null,
+      customData = undefined,
+    }) {
+      const padX = 12;
+      const padY = 6;
+      const lines = wrapTextToWidth(text, Math.max(40, width - padX * 2), fontSize);
+      const blk = measureTextBlock(lines, fontSize, lineHeight);
+      const boxW = Math.max(width, blk.width + padX * 2);
+      const boxH = Math.max(height, blk.height + padY * 2);
+      const rect = addRect({
+        x,
+        y,
+        width: boxW,
+        height: boxH,
+        strokeColor,
+        backgroundColor,
+        strokeWidth,
+        roundness: { type: 3 },
+        groupIds,
+        link,
+        customData,
+      });
+      const txtX = rect.x + Math.max(padX, Math.floor((rect.width - blk.width) / 2));
+      const txtY = rect.y + Math.max(padY, Math.floor((rect.height - blk.height) / 2));
+      const txt = addText({
+        x: txtX,
+        y: txtY,
+        width: Math.min(blk.width, rect.width - padX * 2),
+        height: Math.min(blk.height, rect.height - padY * 2),
+        text: lines.join("\n"),
+        fontSize,
+        lineHeight,
+        strokeColor: textColor,
+        textAlign: "center",
+        verticalAlign: "middle",
+        containerId: rect.id,
+        groupIds,
+        link,
+      });
+      rect.boundElements.push({ id: txt.id, type: "text" });
+      return { rect, text: txt };
+    }
+
+    function addArrow({
+      startX,
+      startY,
+      endX,
+      endY,
+      curveOffsetX = 0,
+      curveOffsetY = 0,
+      strokeColor = "#94a3b8",
+      strokeWidth = 2,
+      strokeStyle = "solid",
+      startRect = null,
+      endRect = null,
+      groupIds = [],
+    }) {
+      const dx = Math.round(endX - startX);
+      const dy = Math.round(endY - startY);
+      const points =
+        curveOffsetX || curveOffsetY
+          ? [
+              [0, 0],
+              [Math.round(dx / 2 + curveOffsetX), Math.round(dy / 2 + curveOffsetY)],
+              [dx, dy],
+            ]
+          : [
+              [0, 0],
+              [dx, dy],
+            ];
+      const xs = points.map((p) => p[0]);
+      const ys = points.map((p) => p[1]);
+      const id = ids.id("a");
+      const el = {
+        id,
+        type: "arrow",
+        x: Math.round(startX),
+        y: Math.round(startY),
+        width: Math.max(1, Math.max(...xs) - Math.min(...xs)),
+        height: Math.max(1, Math.max(...ys) - Math.min(...ys)),
+        angle: 0,
+        strokeColor,
+        backgroundColor: "transparent",
+        fillStyle: "solid",
+        strokeWidth,
+        strokeStyle,
+        roughness: 0,
+        opacity: 92,
+        groupIds: [...groupIds],
+        frameId: null,
+        roundness: { type: 2 },
+        seed: ids.seed(),
+        version: 1,
+        versionNonce: ids.nonce(),
+        isDeleted: false,
+        boundElements: [],
+        updated: updatedTs,
+        link: null,
+        locked: false,
+        points,
+        lastCommittedPoint: null,
+        startBinding: startRect ? { elementId: startRect.id, focus: 0, gap: 6 } : null,
+        endBinding: endRect ? { elementId: endRect.id, focus: 0, gap: 6 } : null,
+        startArrowhead: null,
+        endArrowhead: "arrow",
+        elbowed: false,
+      };
+      elements.push(el);
+      if (startRect) startRect.boundElements.push({ id, type: "arrow" });
+      if (endRect) endRect.boundElements.push({ id, type: "arrow" });
+      return el;
+    }
+
+    return {
+      ids,
+      elements,
+      topLevelCards,
+      addRect,
+      addText,
+      addBoundPill,
+      addArrow,
+      theme: getCanvasTheme(themeName),
+    };
+  }
+
+  // ── Section Spec Measurement & Rendering ──────────────────────────────────
+
+  function buildZoteroSelectLink(input) {
+    if (!input || !input.zoteroParentKey) return null;
+    const lib = input.zoteroLibPath && /^groups\/\d+$/i.test(input.zoteroLibPath) ? input.zoteroLibPath : "library";
+    return `zotero://select/${lib}/items/${String(input.zoteroParentKey).trim().toUpperCase()}`;
+  }
+
+  function buildHeroCard(builder, input, x, y, width) {
+    const T = builder.theme;
+    const gid = builder.ids.id("grp");
+    const padX = 28;
+    const padTop = 22;
+    const padBottom = 24;
+    const innerW = width - padX * 2;
+
+    // Quick-jump header links
+    const jumpLinks = [];
+    if (input.sourceNotePath) {
+      jumpLinks.push({ label: "📝 Source Note", link: normalizeExcalidrawLink(input.sourceNotePath) });
+    }
+    if (input.pdfPath) {
+      jumpLinks.push({ label: "📄 Open PDF", link: normalizeExcalidrawLink(input.pdfPath) });
+    }
+    const zSel = buildZoteroSelectLink(input);
+    if (zSel) {
+      jumpLinks.push({ label: "📚 Open in Zotero", link: zSel });
+    }
+
+    const modeBadgeText =
+      input.stats && input.stats.mode === "offline"
+        ? "🎨 Offline Highlights Visual Book"
+        : "🧠 Taxonomy Visual Book";
+    const badgeH = 30;
+    const badgeGap = 10;
+
+    // Compute pill row wrapping if narrow (e.g., radial center hub)
+    const leftBadgeW = measureLineWidth(modeBadgeText, 13) + 26;
+    const linkPills = jumpLinks.map((jl) => ({
+      label: jl.label,
+      link: jl.link,
+      w: measureLineWidth(jl.label, 13) + 26,
+    }));
+    const totalLinksW = linkPills.reduce((acc, p) => acc + p.w + badgeGap, 0);
+    const pillsTwoRows = leftBadgeW + 16 + totalLinksW > innerW && linkPills.length > 0;
+    const pillBlockH = pillsTwoRows ? badgeH * 2 + 10 : badgeH;
+
+    // Title
+    const titleFs = width >= 900 ? 30 : 25;
+    const titleLines = wrapTextToWidth(input.title || "Untitled Visual Book", innerW, titleFs);
+    const titleBlk = measureTextBlock(titleLines, titleFs, 1.24);
+
+    // Subtitle / Metadata
+    const subParts = [];
+    if (input.subtitle) subParts.push(input.subtitle);
+    if (input.citekey) subParts.push(`@${String(input.citekey).replace(/^@/, "")}`);
+    if (input.dateISO) subParts.push(input.dateISO);
+    const subText = subParts.join("  ·  ");
+    const subLines = subText ? wrapTextToWidth(subText, innerW, 15) : [];
+    const subBlk = subLines.length ? measureTextBlock(subLines, 15, 1.3) : null;
+
+    // Optional Core Thesis Ribbon
+    const thesisText = String(input.thesis || "").trim();
+    const thesisPadX = 18;
+    const thesisPadY = 12;
+    const thesisLines = thesisText
+      ? wrapTextToWidth(`✦ Core Thesis: ${thesisText}`, innerW - thesisPadX * 2, 16)
+      : [];
+    const thesisBlk = thesisLines.length ? measureTextBlock(thesisLines, 16, 1.35) : null;
+    const thesisBoxH = thesisBlk ? thesisBlk.height + thesisPadY * 2 : 0;
+
+    let totalH = padTop + pillBlockH + 16 + titleBlk.height;
+    if (subBlk) totalH += 8 + subBlk.height;
+    if (thesisBoxH) totalH += 16 + thesisBoxH;
+    totalH += padBottom;
+
+    const primaryLink = zSel || normalizeExcalidrawLink(input.sourceNotePath) || normalizeExcalidrawLink(input.pdfPath);
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: T.heroBorder,
+      backgroundColor: T.heroBg,
+      strokeWidth: 2.5,
+      groupIds: [gid],
+      topCardKind: "hero",
+    });
+
+    // Top accent rule inside hero banner
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: width - 4,
+      height: 6,
+      strokeColor: "transparent",
+      backgroundColor: T.heroAccent,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    let curY = y + padTop;
+
+    // Mode badge pill on left
+    builder.addBoundPill({
+      x: x + padX,
+      y: curY,
+      width: leftBadgeW,
+      height: badgeH,
+      text: modeBadgeText,
+      fontSize: 13,
+      strokeColor: T.badgeBorder,
+      backgroundColor: T.badgeBg,
+      textColor: T.badgeText,
+      groupIds: [gid],
+    });
+
+    // Quick-jump link pills on right (or second row if narrow)
+    if (linkPills.length) {
+      let px;
+      let py;
+      if (pillsTwoRows) {
+        px = x + padX;
+        py = curY + badgeH + 10;
+      } else {
+        px = x + width - padX - (totalLinksW - badgeGap);
+        py = curY;
+      }
+      for (const p of linkPills) {
+        if (px + p.w > x + width - padX + 1) break;
+        builder.addBoundPill({
+          x: px,
+          y: py,
+          width: p.w,
+          height: badgeH,
+          text: p.label,
+          fontSize: 13,
+          strokeColor: T.linkBadgeBorder,
+          backgroundColor: T.linkBadgeBg,
+          textColor: T.linkBadgeText,
+          groupIds: [gid],
+          link: p.link,
+        });
+        px += p.w + badgeGap;
+      }
+    }
+
+    curY += pillBlockH + 16;
+
+    // Title text
+    builder.addText({
+      x: x + padX,
+      y: curY,
+      width: Math.min(titleBlk.width, innerW),
+      height: titleBlk.height,
+      text: titleLines.join("\n"),
+      fontSize: titleFs,
+      lineHeight: 1.24,
+      strokeColor: T.heroTitle,
+      groupIds: [gid],
+      link: primaryLink,
+      customData: { tptParentCardId: cardRect.id },
+    });
+    curY += titleBlk.height;
+
+    if (subBlk) {
+      curY += 8;
+      builder.addText({
+        x: x + padX,
+        y: curY,
+        width: Math.min(subBlk.width, innerW),
+        height: subBlk.height,
+        text: subLines.join("\n"),
+        fontSize: 15,
+        lineHeight: 1.3,
+        strokeColor: T.heroSubtitle,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      curY += subBlk.height;
+    }
+
+    if (thesisBlk) {
+      curY += 16;
+      const thesisRect = builder.addRect({
+        x: x + padX,
+        y: curY,
+        width: innerW,
+        height: thesisBoxH,
+        strokeColor: T.thesisBorder,
+        backgroundColor: T.thesisBg,
+        strokeWidth: 1.5,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addText({
+        x: thesisRect.x + thesisPadX,
+        y: thesisRect.y + thesisPadY,
+        width: Math.min(thesisBlk.width, innerW - thesisPadX * 2),
+        height: thesisBlk.height,
+        text: thesisLines.join("\n"),
+        fontSize: 16,
+        lineHeight: 1.35,
+        strokeColor: T.thesisText,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    }
+
+    return { rect: cardRect, height: totalH };
+  }
+
+  function buildDiagramCard(builder, diagram, slotMap, x, y, width) {
+    const nodes = Array.isArray(diagram?.nodes) ? diagram.nodes.filter((n) => n && n.id && n.label).slice(0, 6) : [];
+    if (nodes.length < 2) return null;
+    const T = builder.theme;
+    const gid = builder.ids.id("grp");
+    const padX = 28;
+    const padTop = 20;
+    const padBottom = 26;
+    const innerW = width - padX * 2;
+
+    const titleText = `◈ ${diagram.title || "Conceptual Synthesis"}`;
+    const titleLines = wrapTextToWidth(titleText, innerW, 18);
+    const titleBlk = measureTextBlock(titleLines, 18, 1.25);
+
+    const subText = String(diagram.subtitle || "").trim();
+    const subLines = subText ? wrapTextToWidth(subText, innerW, 13) : [];
+    const subBlk = subLines.length ? measureTextBlock(subLines, 13, 1.28) : null;
+
+    const headerH = padTop + titleBlk.height + (subBlk ? 4 + subBlk.height : 0) + 14;
+
+    // Choose 1 row (<= 4 nodes and wide enough) or 2 rows (5-6 nodes or narrow center hub)
+    const maxPerRow = width < 820 ? Math.min(2, nodes.length) : nodes.length <= 4 ? nodes.length : Math.ceil(nodes.length / 2);
+    const rows = [];
+    for (let i = 0; i < nodes.length; i += maxPerRow) {
+      rows.push(nodes.slice(i, i + maxPerRow));
+    }
+
+    const nodeGapX = width < 820 ? 72 : 84;
+    const nodeGapY = 96;
+    const maxCols = Math.max(...rows.map((r) => r.length));
+    const pillW = Math.min(320, Math.max(170, Math.floor((innerW - (maxCols - 1) * nodeGapX) / maxCols)));
+    const pillPadX = 14;
+    const pillPadY = 12;
+
+    // Pre-measure every node pill height
+    const measuredNodes = nodes.map((n) => {
+      const slotObj =
+        typeof n.slot === "object" && n.slot
+          ? n.slot
+          : slotMap.get(String(n.slot || "")) || null;
+      const slotPal = computeSlotPalette(slotObj ? slotObj.hex : "#64748B", T.theme);
+      const headLine = (slotObj && slotObj.emoji ? `${slotObj.emoji} ` : "") + String(n.label).trim();
+      const fullText = n.sublabel ? `${headLine}\n${String(n.sublabel).trim()}` : headLine;
+      const lines = wrapTextToWidth(fullText, pillW - pillPadX * 2, 14);
+      const blk = measureTextBlock(lines, 14, 1.3);
+      return {
+        node: n,
+        pal: slotPal,
+        lines,
+        blk,
+        width: pillW,
+        height: Math.max(62, blk.height + pillPadY * 2),
+      };
+    });
+
+    const rowHeights = rows.map((row) =>
+      Math.max(...row.map((n) => measuredNodes.find((m) => m.node.id === n.id).height))
+    );
+
+    const validEdges = (Array.isArray(diagram.edges) ? diagram.edges : [])
+      .filter((e) => e && e.from && e.to && e.from !== e.to && nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to))
+      .slice(0, 8);
+
+    // Extra vertical space below bottom row if any same-row skip-node edge curves underneath
+    let hasSkipArc = false;
+    const posIndex = new Map();
+    rows.forEach((row, rIdx) => row.forEach((n, cIdx) => posIndex.set(n.id, { row: rIdx, col: cIdx })));
+    for (const e of validEdges) {
+      const a = posIndex.get(e.from);
+      const b = posIndex.get(e.to);
+      if (a && b && a.row === b.row && Math.abs(a.col - b.col) > 1) hasSkipArc = true;
+    }
+
+    const contentH =
+      rowHeights.reduce((a, b) => a + b, 0) +
+      Math.max(0, rows.length - 1) * nodeGapY +
+      (hasSkipArc ? 46 : 0);
+    const totalH = headerH + 22 + contentH + padBottom;
+
+    const frameRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: T.diagramBorder,
+      backgroundColor: T.diagramBg,
+      strokeWidth: 2,
+      groupIds: [gid],
+      topCardKind: "diagram",
+    });
+
+    // Header band inside diagram frame
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: width - 4,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: T.diagramHeaderBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: frameRect.id },
+    });
+
+    builder.addText({
+      x: x + padX,
+      y: y + padTop,
+      width: Math.min(titleBlk.width, innerW),
+      height: titleBlk.height,
+      text: titleLines.join("\n"),
+      fontSize: 18,
+      lineHeight: 1.25,
+      strokeColor: T.diagramTitle,
+      groupIds: [gid],
+      customData: { tptParentCardId: frameRect.id },
+    });
+    if (subBlk) {
+      builder.addText({
+        x: x + padX,
+        y: y + padTop + titleBlk.height + 4,
+        width: Math.min(subBlk.width, innerW),
+        height: subBlk.height,
+        text: subLines.join("\n"),
+        fontSize: 13,
+        lineHeight: 1.28,
+        strokeColor: T.diagramMuted,
+        groupIds: [gid],
+        customData: { tptParentCardId: frameRect.id },
+      });
+    }
+
+    // Place node pills centered in each row
+    const nodeRectById = new Map();
+    let rowY = y + headerH + 22;
+    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+      const row = rows[rIdx];
+      const rh = rowHeights[rIdx];
+      const rowTotalW = row.length * pillW + (row.length - 1) * nodeGapX;
+      let colX = x + Math.floor((width - rowTotalW) / 2);
+
+      for (const n of row) {
+        const m = measuredNodes.find((it) => it.node.id === n.id);
+        const ny = rowY + Math.floor((rh - m.height) / 2);
+        const nRect = builder.addRect({
+          x: colX,
+          y: ny,
+          width: m.width,
+          height: m.height,
+          strokeColor: m.pal.border,
+          backgroundColor: m.pal.headerBg,
+          strokeWidth: 2,
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id, tptNodeId: n.id },
+        });
+        const txtX = nRect.x + Math.max(pillPadX, Math.floor((nRect.width - m.blk.width) / 2));
+        const txtY = nRect.y + Math.max(pillPadY, Math.floor((nRect.height - m.blk.height) / 2));
+        const nTxt = builder.addText({
+          x: txtX,
+          y: txtY,
+          width: Math.min(m.blk.width, nRect.width - pillPadX * 2),
+          height: Math.min(m.blk.height, nRect.height - pillPadY * 2),
+          text: m.lines.join("\n"),
+          fontSize: 14,
+          lineHeight: 1.3,
+          strokeColor: m.pal.headerText,
+          textAlign: "center",
+          verticalAlign: "middle",
+          containerId: nRect.id,
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id },
+        });
+        nRect.boundElements.push({ id: nTxt.id, type: "text" });
+        nodeRectById.set(n.id, { rect: nRect, pal: m.pal, row: rIdx, col: posIndex.get(n.id).col });
+        colX += pillW + nodeGapX;
+      }
+      rowY += rh + nodeGapY;
+    }
+
+    // Draw edges & non-overlapping labels cleanly
+    const placedEdgeLabels = [];
+    for (let eIdx = 0; eIdx < validEdges.length; eIdx++) {
+      const edge = validEdges[eIdx];
+      const fromInfo = nodeRectById.get(edge.from);
+      const toInfo = nodeRectById.get(edge.to);
+      if (!fromInfo || !toInfo) continue;
+
+      const a = fromInfo.rect;
+      const b = toInfo.rect;
+      let sx, sy, ex, ey;
+      let curveX = 0;
+      let curveY = 0;
+      let lblX, lblY;
+
+      if (fromInfo.row === toInfo.row) {
+        const rightDir = b.x > a.x;
+        if (Math.abs(fromInfo.col - toInfo.col) === 1) {
+          // Adjacent horizontal nodes
+          sx = rightDir ? a.x + a.width + 4 : a.x - 4;
+          sy = a.y + Math.floor(a.height / 2);
+          ex = rightDir ? b.x - 4 : b.x + b.width + 4;
+          ey = b.y + Math.floor(b.height / 2);
+          lblX = Math.floor((sx + ex) / 2);
+          lblY = sy - 22;
+        } else {
+          // Non-adjacent on same row: curve cleanly underneath to avoid crossing intermediate nodes
+          sx = a.x + Math.floor(a.width / 2);
+          sy = a.y + a.height + 4;
+          ex = b.x + Math.floor(b.width / 2);
+          ey = b.y + b.height + 4;
+          curveY = 36 + (eIdx % 2) * 12;
+          lblX = Math.floor((sx + ex) / 2);
+          lblY = Math.max(sy, ey) + Math.floor(curveY * 0.56);
+        }
+      } else {
+        // Cross-row edge (stagger diagonal label anchors so crossing X-edges never collide at center)
+        const goingDown = b.y > a.y;
+        sx = a.x + Math.floor(a.width / 2);
+        sy = goingDown ? a.y + a.height + 4 : a.y - 4;
+        ex = b.x + Math.floor(b.width / 2);
+        ey = goingDown ? b.y - 4 : b.y + b.height + 4;
+        const isDiagonal = fromInfo.col !== toInfo.col;
+        const t = !isDiagonal ? 0.5 : fromInfo.col < toInfo.col ? 0.28 : 0.72;
+        lblX = Math.round(sx + (ex - sx) * t);
+        lblY = Math.round(sy + (ey - sy) * t) - 8;
+      }
+
+      builder.addArrow({
+        startX: sx,
+        startY: sy,
+        endX: ex,
+        endY: ey,
+        curveOffsetX: curveX,
+        curveOffsetY: curveY,
+        strokeColor: fromInfo.pal.border || T.arrowNeutral,
+        strokeWidth: 2,
+        startRect: a,
+        endRect: b,
+        groupIds: [gid],
+      });
+
+      const edgeLabel = String(edge.label || "").trim();
+      if (edgeLabel) {
+        const shortLbl = edgeLabel.length > 22 ? edgeLabel.slice(0, 19) + "…" : edgeLabel;
+        const lw = Math.min(160, measureLineWidth(shortLbl, 11.5) + 10);
+        const lh = Math.ceil(11.5 * 1.25);
+        let lx = Math.max(x + 12, Math.min(x + width - 12 - lw, Math.round(lblX - lw / 2)));
+        let ly = Math.max(y + headerH + 4, Math.min(y + totalH - 8 - lh, Math.round(lblY)));
+
+        // De-collide against previously placed edge labels
+        const overlapsPrev = (cx, cy) =>
+          placedEdgeLabels.some(
+            (p) => !(cx + lw + 4 <= p.x || p.x + p.w + 4 <= cx || cy + lh + 2 <= p.y || p.y + p.h + 2 <= cy)
+          );
+        for (let attempt = 0; attempt < 6 && overlapsPrev(lx, ly); attempt++) {
+          const shift = (attempt % 2 === 0 ? 1 : -1) * (lh + 6) * (Math.floor(attempt / 2) + 1);
+          const candY = Math.max(y + headerH + 4, Math.min(y + totalH - 8 - lh, ly + shift));
+          if (!overlapsPrev(lx, candY)) {
+            ly = candY;
+            break;
+          }
+        }
+        placedEdgeLabels.push({ x: lx, y: ly, w: lw, h: lh });
+
+        builder.addText({
+          x: lx,
+          y: ly,
+          width: lw,
+          height: lh,
+          text: shortLbl,
+          fontSize: 11.5,
+          lineHeight: 1.25,
+          strokeColor: T.edgeLabelText,
+          textAlign: "center",
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id, tptEdgeLabel: true },
+        });
+      }
+    }
+
+    return { rect: frameRect, height: totalH };
+  }
+
+  function measureCategoryCardSpec(group, width, themeName, maxQuotesPerCard = 12) {
+    const slot = group.slot || { num: "1", hex: "#FFD400", name: "Category", label: "", emoji: "🏷️" };
+    const pal = computeSlotPalette(slot.hex, themeName);
+    const padLeft = 26; // leaves room for 6px accent bar + breathing room
+    const padRight = 22;
+    const innerW = width - padLeft - padRight;
+
+    const allQuotes = Array.isArray(group.quotes) ? group.quotes : [];
+    const shownQuotes = allQuotes.slice(0, maxQuotesPerCard);
+    const hiddenQuoteCount = Math.max(0, allQuotes.length - shownQuotes.length);
+    const takeaways = Array.isArray(group.takeaways) ? group.takeaways : [];
+
+    // Header measurement
+    const countText = `${allQuotes.length || takeaways.length}`;
+    const countPillW = Math.max(36, measureLineWidth(countText, 13) + 20);
+    const titleAvailW = innerW - countPillW - 14;
+    const headerTitle = `${slot.emoji ? slot.emoji + " " : ""}${slot.name || "Slot " + slot.num}`;
+    const headerTitleLines = wrapTextToWidth(headerTitle, titleAvailW, 19);
+    const headerTitleBlk = measureTextBlock(headerTitleLines, 19, 1.22);
+
+    const headerSub = String(slot.label || "").trim();
+    const headerSubLines = headerSub ? wrapTextToWidth(headerSub, innerW, 13) : [];
+    const headerSubBlk = headerSubLines.length ? measureTextBlock(headerSubLines, 13, 1.28) : null;
+
+    const headerPadTop = 14;
+    const headerPadBottom = 12;
+    const headerH = headerPadTop + headerTitleBlk.height + (headerSubBlk ? 4 + headerSubBlk.height : 0) + headerPadBottom;
+
+    let bodyH = 16; // top gap below header
+    const takeawaySpecs = [];
+    if (takeaways.length) {
+      bodyH += 22; // section kicker
+      for (const tw of takeaways) {
+        const twText = typeof tw === "string" ? tw : String(tw?.text || "").trim();
+        if (!twText) continue;
+        const pageSuffix =
+          typeof tw === "object" && Array.isArray(tw.links) && tw.links.length
+            ? ` (${tw.links.map((l) => l.label || "p.").join(", ")})`
+            : "";
+        const lines = wrapTextToWidth(twText + pageSuffix, innerW, 15, { prefix: "▸ ", hangingIndent: "  " });
+        const blk = measureTextBlock(lines, 15, 1.34);
+        const firstLink =
+          typeof tw === "object" && Array.isArray(tw.links) && tw.links[0] ? tw.links[0].url : null;
+        takeawaySpecs.push({ lines, blk, link: firstLink });
+        bodyH += blk.height + 8;
+      }
+      if (shownQuotes.length) bodyH += 8;
+    }
+
+    const quoteSpecs = [];
+    const qPadX = 14;
+    const qPadY = 10;
+    const qInnerW = innerW - qPadX * 2;
+    if (shownQuotes.length) {
+      if (takeaways.length) bodyH += 22; // section kicker
+      for (const q of shownQuotes) {
+        const qText = String(q?.text || "").trim();
+        if (!qText) continue;
+        const pageSuffix = q.pageLabel ? `  — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+        const qLines = wrapTextToWidth(`❝ “${qText}”${pageSuffix}`, qInnerW, 14);
+        const qBlk = measureTextBlock(qLines, 14, 1.34);
+        const reasonStr = String(q.reason || "").trim();
+        const rLines = reasonStr ? wrapTextToWidth(`↳ ${reasonStr}`, qInnerW, 12.5) : [];
+        const rBlk = rLines.length ? measureTextBlock(rLines, 12.5, 1.3) : null;
+        const boxH = qPadY + qBlk.height + (rBlk ? 6 + rBlk.height : 0) + qPadY;
+        quoteSpecs.push({
+          qLines,
+          qBlk,
+          rLines,
+          rBlk,
+          boxH,
+          link: q.linkUrl || null,
+        });
+        bodyH += boxH + 10;
+      }
+    }
+
+    let moreBlk = null;
+    let moreLines = [];
+    if (hiddenQuoteCount > 0) {
+      moreLines = wrapTextToWidth(`+ ${hiddenQuoteCount} additional passage(s) in source note`, innerW, 13);
+      moreBlk = measureTextBlock(moreLines, 13, 1.25);
+      bodyH += moreBlk.height + 8;
+    }
+
+    const totalH = Math.max(headerH + 40, headerH + bodyH + 14);
+
+    return {
+      slot,
+      pal,
+      width,
+      height: totalH,
+      padLeft,
+      padRight,
+      innerW,
+      countText,
+      countPillW,
+      headerH,
+      headerPadTop,
+      headerTitleLines,
+      headerTitleBlk,
+      headerSubLines,
+      headerSubBlk,
+      takeawaySpecs,
+      quoteSpecs,
+      qPadX,
+      qPadY,
+      moreLines,
+      moreBlk,
+    };
+  }
+
+  function renderCategoryCard(builder, spec, x, y) {
+    const gid = builder.ids.id("grp");
+    const pal = spec.pal;
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width: spec.width,
+      height: spec.height,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 2,
+      groupIds: [gid],
+      topCardKind: "category",
+      customData: { tptSlotNum: String(spec.slot.num || "") },
+    });
+
+    // Header band inside card
+    builder.addRect({
+      x: x + 8,
+      y: y + 2,
+      width: spec.width - 10,
+      height: spec.headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    // Left color accent bar strictly inside card
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 6,
+      height: spec.height - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    // Header title
+    builder.addText({
+      x: x + spec.padLeft,
+      y: y + spec.headerPadTop,
+      width: Math.min(spec.headerTitleBlk.width, spec.innerW - spec.countPillW - 14),
+      height: spec.headerTitleBlk.height,
+      text: spec.headerTitleLines.join("\n"),
+      fontSize: 19,
+      lineHeight: 1.22,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    // Count pill on right of header
+    builder.addBoundPill({
+      x: x + spec.width - spec.padRight - spec.countPillW,
+      y: y + spec.headerPadTop - 2,
+      width: spec.countPillW,
+      height: 26,
+      text: spec.countText,
+      fontSize: 13,
+      strokeColor: pal.border,
+      backgroundColor: pal.pillBg,
+      textColor: pal.pillText,
+      strokeWidth: 1,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    // Optional semantic label subtitle
+    if (spec.headerSubBlk) {
+      builder.addText({
+        x: x + spec.padLeft,
+        y: y + spec.headerPadTop + spec.headerTitleBlk.height + 4,
+        width: Math.min(spec.headerSubBlk.width, spec.innerW),
+        height: spec.headerSubBlk.height,
+        text: spec.headerSubLines.join("\n"),
+        fontSize: 13,
+        lineHeight: 1.28,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    }
+
+    let curY = y + spec.headerH + 16;
+
+    // Takeaways
+    if (spec.takeawaySpecs.length) {
+      builder.addText({
+        x: x + spec.padLeft,
+        y: curY,
+        width: Math.min(measureLineWidth("KEY TAKEAWAYS", 11.5), spec.innerW),
+        height: 16,
+        text: "KEY TAKEAWAYS",
+        fontSize: 11.5,
+        lineHeight: 1.2,
+        strokeColor: pal.headerText,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      curY += 22;
+      for (const tw of spec.takeawaySpecs) {
+        builder.addText({
+          x: x + spec.padLeft,
+          y: curY,
+          width: Math.min(tw.blk.width, spec.innerW),
+          height: tw.blk.height,
+          text: tw.lines.join("\n"),
+          fontSize: 15,
+          lineHeight: 1.34,
+          strokeColor: pal.bodyText,
+          groupIds: [gid],
+          link: tw.link,
+          customData: { tptParentCardId: cardRect.id },
+        });
+        curY += tw.blk.height + 8;
+      }
+      if (spec.quoteSpecs.length) curY += 8;
+    }
+
+    // Clickable Quote Sub-Cards
+    if (spec.quoteSpecs.length) {
+      if (spec.takeawaySpecs.length) {
+        builder.addText({
+          x: x + spec.padLeft,
+          y: curY,
+          width: Math.min(measureLineWidth("ANCHORED PASSAGES", 11.5), spec.innerW),
+          height: 16,
+          text: "ANCHORED PASSAGES",
+          fontSize: 11.5,
+          lineHeight: 1.2,
+          strokeColor: pal.headerText,
+          groupIds: [gid],
+          customData: { tptParentCardId: cardRect.id },
+        });
+        curY += 22;
+      }
+      for (const q of spec.quoteSpecs) {
+        const qGid = builder.ids.id("q");
+        const qRect = builder.addRect({
+          x: x + spec.padLeft,
+          y: curY,
+          width: spec.innerW,
+          height: q.boxH,
+          strokeColor: pal.quoteBorder,
+          backgroundColor: pal.quoteBg,
+          strokeWidth: 1,
+          groupIds: [gid, qGid],
+          link: q.link,
+          customData: { tptParentCardId: cardRect.id, tptSubCard: "quote" },
+        });
+        builder.addText({
+          x: qRect.x + spec.qPadX,
+          y: qRect.y + spec.qPadY,
+          width: Math.min(q.qBlk.width, spec.innerW - spec.qPadX * 2),
+          height: q.qBlk.height,
+          text: q.qLines.join("\n"),
+          fontSize: 14,
+          lineHeight: 1.34,
+          strokeColor: pal.bodyText,
+          groupIds: [gid, qGid],
+          link: q.link,
+          customData: { tptParentCardId: cardRect.id, tptQuoteRectId: qRect.id },
+        });
+        if (q.rBlk) {
+          builder.addText({
+            x: qRect.x + spec.qPadX,
+            y: qRect.y + spec.qPadY + q.qBlk.height + 6,
+            width: Math.min(q.rBlk.width, spec.innerW - spec.qPadX * 2),
+            height: q.rBlk.height,
+            text: q.rLines.join("\n"),
+            fontSize: 12.5,
+            lineHeight: 1.3,
+            strokeColor: pal.mutedText,
+            groupIds: [gid, qGid],
+            link: q.link,
+            customData: { tptParentCardId: cardRect.id, tptQuoteRectId: qRect.id },
+          });
+        }
+        curY += q.boxH + 10;
+      }
+    }
+
+    if (spec.moreBlk) {
+      builder.addText({
+        x: x + spec.padLeft,
+        y: curY,
+        width: Math.min(spec.moreBlk.width, spec.innerW),
+        height: spec.moreBlk.height,
+        text: spec.moreLines.join("\n"),
+        fontSize: 13,
+        lineHeight: 1.25,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    }
+
+    return { rect: cardRect, height: spec.height, pal };
+  }
+
+  function buildProjectConnectionsCard(builder, projectConnections, x, y, width) {
+    const items = Array.isArray(projectConnections?.items)
+      ? projectConnections.items.filter((it) => it && String(it.text || "").trim())
+      : [];
+    if (!items.length) return null;
+
+    const pal = builder.theme.objective;
+    const gid = builder.ids.id("grp");
+    const padLeft = 28;
+    const padRight = 24;
+    const innerW = width - padLeft - padRight;
+
+    const projectTitle = String(projectConnections.projectTitle || "Research Objectives").trim();
+    const headerTitle = `🎯 Why It Matters — ${projectTitle}`;
+    const countText = `${items.length} lens${items.length === 1 ? "" : "es"}`;
+    const countPillW = measureLineWidth(countText, 13) + 22;
+    const titleLines = wrapTextToWidth(headerTitle, innerW - countPillW - 16, 19);
+    const titleBlk = measureTextBlock(titleLines, 19, 1.22);
+    const headerPadTop = 14;
+    const headerH = headerPadTop + titleBlk.height + 14;
+
+    const rowPadX = 16;
+    const rowPadY = 10;
+    const rowInnerW = innerW - rowPadX * 2;
+    const rowSpecs = [];
+    let bodyH = 16;
+
+    for (const it of items) {
+      const lensLabel = String(it.lens || "Project Lens").trim().toUpperCase();
+      const linksArr = Array.isArray(it.links) ? it.links : [];
+      const pageSuffix = linksArr.length
+        ? ` (${linksArr.map((l) => (typeof l === "string" ? l : l.label || "p.")).join(", ")})`
+        : "";
+      const firstUrl = linksArr.length
+        ? (typeof linksArr[0] === "string" ? null : linksArr[0].url || null)
+        : null;
+      const lines = wrapTextToWidth(`★ ${lensLabel} — ${String(it.text).trim()}${pageSuffix}`, rowInnerW, 15);
+      const blk = measureTextBlock(lines, 15, 1.34);
+      const boxH = blk.height + rowPadY * 2;
+      rowSpecs.push({ lines, blk, boxH, link: firstUrl });
+      bodyH += boxH + 10;
+    }
+
+    const totalH = headerH + bodyH + 12;
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 2.5,
+      groupIds: [gid],
+      topCardKind: "project-connections",
+    });
+
+    // Header band
+    builder.addRect({
+      x: x + 8,
+      y: y + 2,
+      width: width - 10,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    // Left gold accent bar
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 6,
+      height: totalH - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addText({
+      x: x + padLeft,
+      y: y + headerPadTop,
+      width: Math.min(titleBlk.width, innerW - countPillW - 16),
+      height: titleBlk.height,
+      text: titleLines.join("\n"),
+      fontSize: 19,
+      lineHeight: 1.22,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addBoundPill({
+      x: x + width - padRight - countPillW,
+      y: y + headerPadTop - 2,
+      width: countPillW,
+      height: 26,
+      text: countText,
+      fontSize: 13,
+      strokeColor: pal.border,
+      backgroundColor: pal.pillBg,
+      textColor: pal.pillText,
+      strokeWidth: 1,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    let curY = y + headerH + 16;
+    for (const r of rowSpecs) {
+      const rGid = builder.ids.id("obj");
+      const rRect = builder.addRect({
+        x: x + padLeft,
+        y: curY,
+        width: innerW,
+        height: r.boxH,
+        strokeColor: pal.quoteBorder,
+        backgroundColor: pal.quoteBg,
+        strokeWidth: 1,
+        groupIds: [gid, rGid],
+        link: r.link,
+        customData: { tptParentCardId: cardRect.id, tptSubCard: "objective" },
+      });
+      builder.addText({
+        x: rRect.x + rowPadX,
+        y: rRect.y + rowPadY,
+        width: Math.min(r.blk.width, rowInnerW),
+        height: r.blk.height,
+        text: r.lines.join("\n"),
+        fontSize: 15,
+        lineHeight: 1.34,
+        strokeColor: pal.bodyText,
+        groupIds: [gid, rGid],
+        link: r.link,
+        customData: { tptParentCardId: cardRect.id, tptQuoteRectId: rRect.id },
+      });
+      curY += r.boxH + 10;
+    }
+
+    return { rect: cardRect, height: totalH };
+  }
+
+  function buildFooterCard(builder, input, x, y, width) {
+    const T = builder.theme;
+    const gid = builder.ids.id("grp");
+    const padX = 28;
+    const padY = 16;
+    const innerW = width - padX * 2;
+
+    const citationStr = String(input.citation || "").trim();
+    const citeLines = citationStr ? wrapTextToWidth(`📚 ${citationStr}`, innerW, 14) : [];
+    const citeBlk = citeLines.length ? measureTextBlock(citeLines, 14, 1.3) : null;
+
+    const st = input.stats || {};
+    const metaParts = [];
+    if (st.mode === "offline") {
+      metaParts.push("Offline Highlights Mode (Zero AI)");
+      if (typeof st.verified === "number") metaParts.push(`${st.verified} passages`);
+    } else {
+      if (typeof st.verified === "number") metaParts.push(`Verified verbatim: ${st.verified}`);
+      if (typeof st.skipped === "number") metaParts.push(`Dropped unverified: ${st.skipped}`);
+      if (typeof st.pagesScanned === "number" && st.pagesScanned > 0) metaParts.push(`Pages scanned: ${st.pagesScanned}`);
+      if (input.modelLabel) metaParts.push(`Model: ${input.modelLabel}`);
+    }
+    if (input.dateISO) metaParts.push(`Generated: ${input.dateISO}`);
+    metaParts.push("Verify print page numbers before citing");
+
+    const metaLines = wrapTextToWidth(metaParts.join("  ·  "), innerW, 13);
+    const metaBlk = measureTextBlock(metaLines, 13, 1.3);
+
+    const totalH = padY + (citeBlk ? citeBlk.height + 8 : 0) + metaBlk.height + padY;
+    const footerLink = buildZoteroSelectLink(input) || normalizeExcalidrawLink(input.sourceNotePath) || normalizeExcalidrawLink(input.pdfPath);
+
+    const rect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.footerBg,
+      strokeWidth: 1.5,
+      groupIds: [gid],
+      link: footerLink,
+      topCardKind: "footer",
+    });
+
+    let curY = y + padY;
+    if (citeBlk) {
+      builder.addText({
+        x: x + padX,
+        y: curY,
+        width: Math.min(citeBlk.width, innerW),
+        height: citeBlk.height,
+        text: citeLines.join("\n"),
+        fontSize: 14,
+        lineHeight: 1.3,
+        strokeColor: T.footerText,
+        groupIds: [gid],
+        link: footerLink,
+        customData: { tptParentCardId: rect.id },
+      });
+      curY += citeBlk.height + 8;
+    }
+
+    builder.addText({
+      x: x + padX,
+      y: curY,
+      width: Math.min(metaBlk.width, innerW),
+      height: metaBlk.height,
+      text: metaLines.join("\n"),
+      fontSize: 13,
+      lineHeight: 1.3,
+      strokeColor: T.footerMuted,
+      groupIds: [gid],
+      link: footerLink,
+      customData: { tptParentCardId: rect.id },
+    });
+
+    return { rect, height: totalH };
+  }
+
+  // ── 3 Selectable Topologies: bento | radial | flow ────────────────────────
+
+  function layoutBento(builder, input, groups, slotMap, opts) {
+    const W = 1920;
+    const G = 32;
+    let curY = 0;
+
+    const hero = buildHeroCard(builder, input, 0, curY, W);
+    curY += hero.height + G;
+
+    if (input.diagram) {
+      const diag = buildDiagramCard(builder, input.diagram, slotMap, 0, curY, W);
+      if (diag) curY += diag.height + G;
+    }
+
+    if (groups.length === 1) {
+      const spec = measureCategoryCardSpec(groups[0], W, builder.theme.theme, opts.maxQuotesPerCard);
+      renderCategoryCard(builder, spec, 0, curY);
+      curY += spec.height + G;
+    } else if (groups.length > 1) {
+      const colW = Math.floor((W - G) / 2);
+      const colX = [0, colW + G];
+      const colY = [curY, curY];
+      for (const grp of groups) {
+        const spec = measureCategoryCardSpec(grp, colW, builder.theme.theme, opts.maxQuotesPerCard);
+        const col = colY[0] <= colY[1] ? 0 : 1;
+        renderCategoryCard(builder, spec, colX[col], colY[col]);
+        colY[col] += spec.height + G;
+      }
+      curY = Math.max(colY[0], colY[1]);
+    }
+
+    if (input.projectConnections) {
+      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, W);
+      if (obj) curY += obj.height + G;
+    }
+
+    const footer = buildFooterCard(builder, input, 0, curY, W);
+    curY += footer.height;
+    return { width: W, height: curY };
+  }
+
+  function layoutRadial(builder, input, groups, slotMap, opts) {
+    const wingW = 760;
+    const hubW = 740;
+    const hGap = 136;
+    const vGap = 28;
+    const leftX = 0;
+    const centerX = wingW + hGap;
+    const rightX = centerX + hubW + hGap;
+    const totalW = rightX + wingW;
+
+    // Measure every category card at wingW and partition greedily into height-balanced left/right wings
+    const measured = groups.map((g) => measureCategoryCardSpec(g, wingW, builder.theme.theme, opts.maxQuotesPerCard));
+    const leftSpecs = [];
+    const rightSpecs = [];
+    let leftTotalH = 0;
+    let rightTotalH = 0;
+    for (const spec of measured) {
+      if (leftTotalH <= rightTotalH) {
+        leftSpecs.push(spec);
+        leftTotalH += spec.height + (leftSpecs.length > 1 ? vGap : 0);
+      } else {
+        rightSpecs.push(spec);
+        rightTotalH += spec.height + (rightSpecs.length > 1 ? vGap : 0);
+      }
+    }
+
+    // Measure central hero (+ optional diagram) by building on a temporary height estimate?
+    // Even cleaner: render hero at provisional y=0, or precompute via a scratch builder to know exact hub stack height!
+    const probe = createCanvasBuilder(builder.theme.theme, 1);
+    const probeHero = buildHeroCard(probe, input, 0, 0, hubW);
+    const probeDiag = input.diagram ? buildDiagramCard(probe, input.diagram, slotMap, 0, probeHero.height + 32, hubW) : null;
+    const centerStackH = probeHero.height + (probeDiag ? 32 + probeDiag.height : 0);
+
+    const bandH = Math.max(leftTotalH, rightTotalH, centerStackH);
+    const leftStartY = Math.floor((bandH - leftTotalH) / 2);
+    const rightStartY = Math.floor((bandH - rightTotalH) / 2);
+    const centerStartY = Math.floor((bandH - centerStackH) / 2);
+
+    const hero = buildHeroCard(builder, input, centerX, centerStartY, hubW);
+    if (input.diagram) {
+      buildDiagramCard(builder, input.diagram, slotMap, centerX, centerStartY + hero.height + 32, hubW);
+    }
+
+    // Render left wing & connect curved arrows from central hub left edge -> left card right edge
+    let ly = leftStartY;
+    for (let i = 0; i < leftSpecs.length; i++) {
+      const rendered = renderCategoryCard(builder, leftSpecs[i], leftX, ly);
+      const frac = leftSpecs.length === 1 ? 0.5 : 0.2 + (0.6 * i) / (leftSpecs.length - 1);
+      const sx = hero.rect.x - 6;
+      const sy = hero.rect.y + Math.round(hero.rect.height * frac);
+      const ex = rendered.rect.x + rendered.rect.width + 6;
+      const ey = rendered.rect.y + Math.min(48, Math.round(rendered.rect.height / 2));
+      builder.addArrow({
+        startX: sx,
+        startY: sy,
+        endX: ex,
+        endY: ey,
+        curveOffsetX: 0,
+        curveOffsetY: Math.round((ey - sy) * -0.18),
+        strokeColor: rendered.pal.border,
+        strokeWidth: 2,
+        startRect: hero.rect,
+        endRect: rendered.rect,
+      });
+      ly += leftSpecs[i].height + vGap;
+    }
+
+    // Render right wing & connect curved arrows from central hub right edge -> right card left edge
+    let ry = rightStartY;
+    for (let i = 0; i < rightSpecs.length; i++) {
+      const rendered = renderCategoryCard(builder, rightSpecs[i], rightX, ry);
+      const frac = rightSpecs.length === 1 ? 0.5 : 0.2 + (0.6 * i) / (rightSpecs.length - 1);
+      const sx = hero.rect.x + hero.rect.width + 6;
+      const sy = hero.rect.y + Math.round(hero.rect.height * frac);
+      const ex = rendered.rect.x - 6;
+      const ey = rendered.rect.y + Math.min(48, Math.round(rendered.rect.height / 2));
+      builder.addArrow({
+        startX: sx,
+        startY: sy,
+        endX: ex,
+        endY: ey,
+        curveOffsetX: 0,
+        curveOffsetY: Math.round((ey - sy) * -0.18),
+        strokeColor: rendered.pal.border,
+        strokeWidth: 2,
+        startRect: hero.rect,
+        endRect: rendered.rect,
+      });
+      ry += rightSpecs[i].height + vGap;
+    }
+
+    let curY = bandH + 40;
+    if (input.projectConnections) {
+      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, totalW);
+      if (obj) curY += obj.height + 32;
+    }
+    const footer = buildFooterCard(builder, input, 0, curY, totalW);
+    curY += footer.height;
+    return { width: totalW, height: curY };
+  }
+
+  function layoutFlow(builder, input, groups, slotMap, opts) {
+    const numCols = Math.min(4, Math.max(1, groups.length));
+    const laneW = numCols === 1 ? 1400 : numCols === 2 ? 780 : numCols === 3 ? 600 : 540;
+    const laneGap = 76;
+    const vGap = 28;
+    const totalW = Math.max(1400, numCols * laneW + (numCols - 1) * laneGap);
+    const G = 32;
+
+    let curY = 0;
+    const hero = buildHeroCard(builder, input, 0, curY, totalW);
+    curY += hero.height + G;
+
+    if (input.diagram) {
+      const diag = buildDiagramCard(builder, input.diagram, slotMap, 0, curY, totalW);
+      if (diag) curY += diag.height + G;
+    }
+
+    // Distribute category groups sequentially across horizontal progression lanes
+    const lanes = Array.from({ length: numCols }, () => []);
+    for (let i = 0; i < groups.length; i++) {
+      const laneIdx = Math.min(numCols - 1, Math.floor((i * numCols) / Math.max(1, groups.length)));
+      lanes[laneIdx].push(groups[i]);
+    }
+
+    const lanesStartX = Math.floor((totalW - (numCols * laneW + (numCols - 1) * laneGap)) / 2);
+    const topLaneCards = [];
+    let maxLaneBottom = curY;
+
+    for (let c = 0; c < numCols; c++) {
+      const lx = lanesStartX + c * (laneW + laneGap);
+      let ly = curY;
+      for (let k = 0; k < lanes[c].length; k++) {
+        const spec = measureCategoryCardSpec(lanes[c][k], laneW, builder.theme.theme, opts.maxQuotesPerCard);
+        const rendered = renderCategoryCard(builder, spec, lx, ly);
+        if (k === 0) topLaneCards.push(rendered);
+        ly += spec.height + vGap;
+      }
+      if (ly > maxLaneBottom) maxLaneBottom = ly;
+    }
+
+    // Directional horizontal flow arrows between consecutive lanes
+    for (let c = 0; c < topLaneCards.length - 1; c++) {
+      const fromC = topLaneCards[c];
+      const toC = topLaneCards[c + 1];
+      const ay = curY + Math.min(48, Math.floor(Math.min(fromC.rect.height, toC.rect.height) / 2));
+      builder.addArrow({
+        startX: fromC.rect.x + fromC.rect.width + 8,
+        startY: ay,
+        endX: toC.rect.x - 8,
+        endY: ay,
+        strokeColor: fromC.pal.border,
+        strokeWidth: 2.5,
+        startRect: fromC.rect,
+        endRect: toC.rect,
+      });
+    }
+
+    curY = groups.length ? maxLaneBottom + 4 : curY;
+
+    if (input.projectConnections) {
+      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, totalW);
+      if (obj) curY += obj.height + G;
+    }
+
+    const footer = buildFooterCard(builder, input, 0, curY, totalW);
+    curY += footer.height;
+    return { width: totalW, height: curY };
+  }
+
+  // ── Full Excalidraw .excalidraw.md Assembler ──────────────────────────────
+
+  function yamlQuote(v) {
+    return `"${String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
+  }
+
+  function renderVisualBookFile(input, opts = {}) {
+    const safeInput = input && typeof input === "object" ? input : {};
+    const layoutRaw = String(opts.layout || "bento").toLowerCase();
+    const layout = layoutRaw === "radial" || layoutRaw === "flow" ? layoutRaw : "bento";
+    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const maxQuotesPerCard = opts.maxQuotesPerCard === Infinity ? Infinity : Math.max(1, Number(opts.maxQuotesPerCard) || 12);
+
+    const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
+      (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    const slotMap = new Map();
+    for (const g of groups) {
+      if (g.slot && g.slot.num != null) slotMap.set(String(g.slot.num), g.slot);
+    }
+
+    const seedBase =
+      opts.seedBase != null
+        ? Number(opts.seedBase)
+        : parseInt(computeContentHash(`${safeInput.title || ""}|${layout}|${themeName}`).slice(0, 8), 16);
+
+    const builder = createCanvasBuilder(themeName, seedBase);
+    const layoutOpts = { maxQuotesPerCard };
+
+    let bounds;
+    if (layout === "radial") {
+      bounds = layoutRadial(builder, safeInput, groups, slotMap, layoutOpts);
+    } else if (layout === "flow") {
+      bounds = layoutFlow(builder, safeInput, groups, slotMap, layoutOpts);
+    } else {
+      bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
+    }
+
+    const appState = {
+      theme: builder.theme.theme,
+      viewBackgroundColor: builder.theme.canvasBg,
+      currentItemFontFamily: DEFAULT_FONT_FAMILY,
+      gridSize: null,
+    };
+
+    const drawingJson = {
+      type: "excalidraw",
+      version: 2,
+      source: EXCALIDRAW_SOURCE,
+      elements: builder.elements,
+      appState,
+      files: {},
+    };
+
+    // Build ## Text Elements
+    const textEntries = [];
+    for (const el of builder.elements) {
+      if (el.type === "text" && el.text) {
+        textEntries.push(`${el.text} ^${el.id}`);
+      }
+    }
+
+    // Build ## Element Links
+    const linkEntries = [];
+    for (const el of builder.elements) {
+      if (el.link) {
+        linkEntries.push(`${el.id}: ${el.link}`);
+      }
+    }
+
+    // Build human-readable fallback header bar (clickable even without Excalidraw plugin)
+    const fallbackLinks = [];
+    if (safeInput.sourceNotePath) {
+      const noteNorm = normalizeExcalidrawLink(safeInput.sourceNotePath);
+      if (noteNorm) fallbackLinks.push(noteNorm);
+    }
+    if (safeInput.pdfPath) {
+      const pdfNorm = normalizeExcalidrawLink(safeInput.pdfPath);
+      if (pdfNorm) fallbackLinks.push(pdfNorm);
+    }
+    const zSel = buildZoteroSelectLink(safeInput);
+    if (zSel) fallbackLinks.push(`[📚 Open in Zotero](${zSel})`);
+
+    const excalidrawBodyParts = [
+      "# Excalidraw Data",
+      "",
+      "## Text Elements",
+      textEntries.join("\n\n"),
+      "",
+    ];
+    if (linkEntries.length) {
+      excalidrawBodyParts.push("## Element Links", linkEntries.join("\n\n"), "");
+    }
+    excalidrawBodyParts.push(
+      "%%",
+      "## Drawing",
+      "```json",
+      JSON.stringify(drawingJson, null, 2),
+      "```",
+      "%%"
+    );
+
+    const excalidrawBody = excalidrawBodyParts.join("\n");
+    const hash = computeContentHash(excalidrawBody);
+
+    const tags = Array.isArray(opts.tags) && opts.tags.length ? opts.tags : ["excalidraw", "visual-summary"];
+    const fmLines = [
+      "---",
+      "excalidraw-plugin: parsed",
+      "tags:",
+      ...tags.map((t) => `  - ${yamlQuote(String(t).replace(/^#/, ""))}`),
+      "tpt_visual_book: true",
+      `tpt_layout: ${yamlQuote(layout)}`,
+      `tpt_theme: ${yamlQuote(themeName)}`,
+      `tpt_generated_hash: ${yamlQuote(hash)}`,
+    ];
+    if (safeInput.citekey) fmLines.push(`citekey: ${yamlQuote(String(safeInput.citekey).replace(/^@/, ""))}`);
+    if (safeInput.zoteroParentKey) fmLines.push(`zotero_key: ${yamlQuote(String(safeInput.zoteroParentKey).toUpperCase())}`);
+    if (safeInput.sourceNotePath) fmLines.push(`source_note: ${yamlQuote(safeInput.sourceNotePath)}`);
+    if (safeInput.dateISO) fmLines.push(`generated: ${yamlQuote(safeInput.dateISO)}`);
+    if (opts.extraFrontmatter && typeof opts.extraFrontmatter === "object") {
+      for (const [k, v] of Object.entries(opts.extraFrontmatter)) {
+        if (/^[A-Za-z0-9_-]+$/.test(k) && v != null && String(v).trim() !== "") {
+          fmLines.push(`${k}: ${yamlQuote(v)}`);
+        }
+      }
+    }
+    fmLines.push("---");
+
+    const noticeLine = "==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠==";
+    const headerParts = [fmLines.join("\n"), noticeLine];
+    if (fallbackLinks.length) {
+      headerParts.push("", `**Quick Links:** ${fallbackLinks.join("  ·  ")}`);
+    }
+    headerParts.push("", excalidrawBody, "");
+
+    return {
+      markdown: headerParts.join("\n"),
+      hash,
+      elements: builder.elements,
+      appState,
+      elementLinks: linkEntries,
+      textElements: textEntries,
+      bounds,
+      topLevelCards: builder.topLevelCards,
+      meta: { layout, theme: themeName, groupCount: groups.length },
+    };
+  }
+
+  // ── Plan & Offline Highlight Normalizers ──────────────────────────────────
+
+  function buildVisualBookFromPlan({
+    plan,
+    taxonomy,
+    title = "Document",
+    subtitle = "",
+    citekey = "",
+    citation = "",
+    sourceNotePath = "",
+    pdfPath = "",
+    zoteroParentKey = "",
+    zoteroLibPath = "library",
+    thesis = "",
+    modelLabel = "",
+    dateISO = "",
+    linkFor = null,
+    diagram = null,
+    projectConnections = null,
+    includeSlots = null,
+  } = {}) {
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
+    const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
+    const filteredHighlights = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
+    const byId = new Map(filteredHighlights.map((h) => [h.id, h]));
+
+    const resolveUrl = (h) => {
+      if (typeof linkFor === "function") return linkFor(h);
+      return h.linkUrl || "";
+    };
+
+    const groups = [];
+    for (const s of slots) {
+      if (includeSet && !includeSet.has(String(s.num))) continue;
+      const slotHl = filteredHighlights.filter((h) => String(h.slot) === String(s.num));
+      if (!slotHl.length) continue;
+
+      const slotTw = (plan?.takeaways || [])
+        .filter((t) => String(t.slot) === String(s.num) && (t.highlightIds || []).some((id) => byId.has(id)))
+        .map((t) => ({
+          text: t.text,
+          links: (t.highlightIds || [])
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((h) => ({ label: `p. ${h.pageLabel}`, url: resolveUrl(h) })),
+        }));
+
+      groups.push({
+        slot: { num: s.num, hex: s.hex, name: s.name, label: s.label, emoji: s.emoji },
+        takeaways: slotTw,
+        quotes: slotHl.map((h) => ({
+          text: h.text,
+          reason: h.reason || "",
+          pageLabel: h.pageLabel || "",
+          linkUrl: resolveUrl(h),
+        })),
+      });
+    }
+
+    let resolvedConnections = null;
+    const srcConn = projectConnections || plan?.projectConnections || null;
+    if (srcConn && Array.isArray(srcConn.items) && srcConn.items.length) {
+      const items = srcConn.items
+        .map((it) => {
+          const validIds = (Array.isArray(it.highlightIds) ? it.highlightIds : []).filter((id) => byId.has(id));
+          if (!validIds.length && (!Array.isArray(it.links) || !it.links.length)) return null;
+          const links = validIds.length
+            ? validIds.map((id) => {
+                const h = byId.get(id);
+                return { label: `p. ${h.pageLabel}`, url: resolveUrl(h) };
+              })
+            : it.links;
+          return {
+            lens: it.lens || "Project Lens",
+            text: it.text,
+            highlightIds: validIds,
+            links,
+          };
+        })
+        .filter(Boolean);
+      if (items.length) {
+        resolvedConnections = {
+          projectTitle: srcConn.projectTitle || "Research Objectives",
+          items,
+        };
+      }
+    }
+
+    return {
+      title,
+      subtitle,
+      citekey,
+      citation,
+      sourceNotePath,
+      pdfPath,
+      zoteroParentKey,
+      zoteroLibPath,
+      thesis,
+      modelLabel,
+      dateISO: dateISO || new Date().toISOString().slice(0, 10),
+      stats: {
+        verified: filteredHighlights.length,
+        skipped: (plan?.skipped || []).length,
+        pagesScanned: plan?.pagesScanned || 0,
+        mode: "ai",
+      },
+      groups,
+      diagram: diagram || plan?.diagram || null,
+      projectConnections: resolvedConnections,
+    };
+  }
+
+  // Offline / Zero-AI extractor for existing Markdown highlights, spans, ZotFlow callouts & [!tnt-N] callouts
+  function parseColorHexLoose(raw) {
+    const s = String(raw || "").trim();
+    const hex8 = /^#([0-9a-f]{6})[0-9a-f]{2}$/i.exec(s);
+    if (hex8) return "#" + hex8[1].toUpperCase();
+    const hex6 = /^#?([0-9a-f]{6})$/i.exec(s);
+    if (hex6) return "#" + hex6[1].toUpperCase();
+    const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s);
+    if (hex3) return ("#" + hex3[1] + hex3[1] + hex3[2] + hex3[2] + hex3[3] + hex3[3]).toUpperCase();
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+    if (rgb) return rgbToHex(Number(rgb[1]), Number(rgb[2]), Number(rgb[3])).toUpperCase();
+    return "";
+  }
+
+  function matchHexToActiveSlot(hex, markClass, slots) {
+    const list = Array.isArray(slots) ? slots : [];
+    if (markClass) {
+      const m = /^hl-([a-z0-9-]+)$/i.exec(markClass.trim());
+      if (m) {
+        const key = m[1].toLowerCase();
+        const byMark = list.find(
+          (s) =>
+            String(s.mark || "").toLowerCase() === `hl-${key}` ||
+            String(s.id || "").toLowerCase() === key ||
+            String(s.name || "").toLowerCase().includes(key)
+        );
+        if (byMark) return byMark;
+      }
+    }
+    const norm = parseColorHexLoose(hex);
+    if (!norm) return null;
+    const exact = list.find((s) => validHex(s.hex, "") === norm);
+    if (exact) return exact;
+    const [r1, g1, b1] = hexToRgb(norm);
+    let best = null;
+    let bestD = Infinity;
+    for (const s of list) {
+      const [r2, g2, b2] = hexToRgb(s.hex);
+      const d = Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+      if (d <= 85 && d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  function stripTags(s) {
+    return String(s || "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function extractInlineLinkAndPage(str, fallbackLink = "") {
+    const s = String(str || "");
+    const md = /\[([^\]]+)\]\(((?:zotero:\/\/|obsidian:\/\/|https?:\/\/)[^)\s]+)\)/i.exec(s);
+    if (md) {
+      const pm = /(?:p\.?\s*|page[= ])([0-9ivxlcdm]+)/i.exec(md[1] + " " + md[2]);
+      return { linkUrl: md[2], pageLabel: pm ? pm[1] : "" };
+    }
+    const wiki = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/.exec(s);
+    if (wiki) {
+      const pm = /(?:#page=|p\.?\s*)([0-9ivxlcdm]+)/i.exec(wiki[1] + " " + (wiki[2] || ""));
+      return { linkUrl: `[[${wiki[1]}]]`, pageLabel: pm ? pm[1] : "" };
+    }
+    const bare = /((?:zotero:\/\/open-pdf\/|obsidian:\/\/zotflow\?)[^\s)\]<>"']+)/i.exec(s);
+    if (bare) {
+      const pm = /[?&]page=(\d+)/i.exec(bare[1]);
+      return { linkUrl: bare[1], pageLabel: pm ? pm[1] : "" };
+    }
+    return { linkUrl: fallbackLink || "", pageLabel: "" };
+  }
+
+  function extractMarkdownHighlightsForOfflineBook(markdownText, taxonomy, { fallbackLinkUrl = "" } = {}) {
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const lines = String(markdownText || "").replace(/\r\n?/g, "\n").split("\n");
+    const groupsMap = new Map();
+
+    const ensureGroup = (slotObj) => {
+      const key = String(slotObj.num || slotObj.hex || slotObj.name);
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, {
+          slot: {
+            num: String(slotObj.num || "custom"),
+            hex: validHex(slotObj.hex, "#64748B"),
+            name: slotObj.name || "Highlighted",
+            label: slotObj.label || "",
+            emoji: slotObj.emoji || "🎨",
+          },
+          takeaways: [],
+          quotes: [],
+          _seen: new Set(),
+        });
+      }
+      return groupsMap.get(key);
+    };
+
+    const addQuote = (slotObj, text, reason, pageLabel, linkUrl) => {
+      const clean = String(text || "").trim();
+      if (!clean || clean.length < 4) return;
+      const grp = ensureGroup(slotObj);
+      const dedup = clean.toLowerCase().slice(0, 120);
+      if (grp._seen.has(dedup)) return;
+      grp._seen.add(dedup);
+      grp.quotes.push({
+        text: clean,
+        reason: String(reason || "").trim(),
+        pageLabel: String(pageLabel || "").trim(),
+        linkUrl: linkUrl || fallbackLinkUrl || "",
+      });
+    };
+
+    const inlinePatterns = [
+      { re: /<span\s+[^>]*style=["'](?:[^"']*;)?\s*background-color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi },
+      { re: /<span\s+[^>]*style=["'](?:[^"']*;)?\s*color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi },
+      { re: /<mark\s+[^>]*class=["']([^"']+)["'][^>]*>([\s\S]*?)<\/mark>/gi, isMark: true },
+      { re: /<u\s+[^>]*style=["'](?:[^"']*;)?\s*text-decoration-color:\s*([^"';]+)[^"']*["'][^>]*>([\s\S]*?)<\/u>/gi },
+    ];
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+
+      // 1. Existing [!tnt-1..9] summary callouts
+      const tntCallout = /^>\s*\[!tnt-([1-9])\][+-]?\s*(.*)$/i.exec(line);
+      if (tntCallout) {
+        const slot = slotByNum.get(tntCallout[1]);
+        let j = i + 1;
+        let inTakeaways = false;
+        while (j < lines.length && /^>/.test(lines[j])) {
+          const body = lines[j].replace(/^>\s?/, "").trim();
+          if (/^\*\*Takeaways\*\*/i.test(body)) {
+            inTakeaways = true;
+            j++;
+            continue;
+          }
+          if (/^\*\*Verified passages\*\*/i.test(body)) {
+            inTakeaways = false;
+            j++;
+            continue;
+          }
+          if (slot && /^-\s+/.test(body)) {
+            const rawItem = body.replace(/^-\s+/, "").trim();
+            const linkInfo = extractInlineLinkAndPage(rawItem, fallbackLinkUrl);
+            const stripped = rawItem
+              .replace(/\s*—\s*(?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|p\.\s*\S+)\s*$/i, "")
+              .replace(/\s*\((?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|p\.\s*\S+(?:,\s*[^)]+)?)\)\s*$/i, "")
+              .replace(/^["“]|["”]$/g, "")
+              .trim();
+            if (inTakeaways) {
+              const grp = ensureGroup(slot);
+              if (stripped) {
+                grp.takeaways.push({
+                  text: stripped,
+                  links: linkInfo.linkUrl ? [{ label: linkInfo.pageLabel ? `p. ${linkInfo.pageLabel}` : "Source", url: linkInfo.linkUrl }] : [],
+                });
+              }
+            } else if (stripped && !/^\*\[AI\]/.test(stripped)) {
+              let reason = "";
+              if (j + 1 < lines.length && /^>\s+-\s+\*(?:\[AI\]|Note:)/.test(lines[j + 1])) {
+                reason = lines[j + 1]
+                  .replace(/^>\s+-\s+\*(?:\[AI\]|Note:)?\s*/i, "")
+                  .replace(/\*$/, "")
+                  .trim();
+                j++;
+              }
+              addQuote(slot, stripped, reason, linkInfo.pageLabel, linkInfo.linkUrl);
+            }
+          }
+          j++;
+        }
+        i = j - 1;
+        continue;
+      }
+
+      // 2. ZotFlow literature-note callouts (> [!zotflow-highlight-#hex] ...)
+      const zfCallout = /^>\s*\[!zotflow-(highlight|underline|note)-(#?[0-9a-f]{6})\]\s*(.*)$/i.exec(line);
+      if (zfCallout) {
+        const hex = parseColorHexLoose(zfCallout[2]);
+        const linkInfo = extractInlineLinkAndPage(zfCallout[3], fallbackLinkUrl);
+        const qParts = [];
+        const cParts = [];
+        let j = i + 1;
+        while (j < lines.length && /^>/.test(lines[j])) {
+          const body = lines[j].replace(/^>\s?/, "");
+          if (/^<!--\s*ZF_ANNO_/.test(body.trim())) {
+            j++;
+            continue;
+          }
+          if (/^>\s*/.test(body)) {
+            const q = body.replace(/^>\s?/, "").trim();
+            if (q) qParts.push(q);
+          } else if (body.trim()) {
+            cParts.push(body.trim());
+          }
+          j++;
+        }
+        const text = stripTags(qParts.join(" ") || cParts.join(" "));
+        const reason = qParts.length ? stripTags(cParts.join(" ")) : "";
+        const slot = matchHexToActiveSlot(hex, "", slots) || {
+          num: "custom",
+          hex: hex || "#64748B",
+          name: hex || "Highlight",
+          label: "Manual Highlight",
+          emoji: "🎨",
+        };
+        addQuote(slot, text, reason, linkInfo.pageLabel, linkInfo.linkUrl);
+        i = j - 1;
+        continue;
+      }
+
+      // 3. Inline Taxonomy Note-Taker spans, marks, and colored underlines
+      if (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u ")) continue;
+      for (const pat of inlinePatterns) {
+        pat.re.lastIndex = 0;
+        let m;
+        while ((m = pat.re.exec(line)) !== null) {
+          const attr = m[1] || "";
+          const inner = m[2] || "";
+          const text = stripTags(inner);
+          if (!text) continue;
+          let slot = null;
+          let fallbackHex = "";
+          if (pat.isMark) {
+            const markCls = attr.split(/\s+/).find((c) => c.startsWith("hl-")) || "";
+            if (!markCls) continue;
+            slot = matchHexToActiveSlot("", markCls, slots);
+          } else {
+            fallbackHex = parseColorHexLoose(attr);
+            if (!fallbackHex) continue;
+            slot = matchHexToActiveSlot(fallbackHex, "", slots);
+          }
+          const trailing = line.slice(m.index + m[0].length, m.index + m[0].length + 260);
+          const linkInfo = extractInlineLinkAndPage(inner + " " + trailing, fallbackLinkUrl);
+          addQuote(
+            slot || {
+              num: "custom",
+              hex: fallbackHex || "#64748B",
+              name: fallbackHex || "Highlight",
+              label: "Manual Highlight",
+              emoji: "🎨",
+            },
+            text,
+            "",
+            linkInfo.pageLabel,
+            linkInfo.linkUrl
+          );
+        }
+      }
+    }
+
+    // Preserve active taxonomy order, with custom colors at the end
+    const order = slots.map((s) => String(s.num));
+    return [...groupsMap.values()]
+      .map(({ _seen, ...rest }) => rest)
+      .sort((a, b) => {
+        const ia = order.indexOf(String(a.slot.num));
+        const ib = order.indexOf(String(b.slot.num));
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return String(a.slot.name).localeCompare(String(b.slot.name));
+      });
+  }
+
+  return {
+    validHex,
+    hexToRgb,
+    rgbToHex,
+    mixHex,
+    relativeLuminance,
+    contrastRatio,
+    getCanvasTheme,
+    computeSlotPalette,
+    measureLineWidth,
+    wrapText,
+    wrapTextToWidth,
+    measureTextBlock,
+    measureBoxHeight,
+    computeContentHash,
+    extractGeneratedHash,
+    isUntouchedAutoGenerated,
+    normalizeExcalidrawLink,
+    renderVisualBookFile,
+    buildVisualBookFromPlan,
+    extractMarkdownHighlightsForOfflineBook,
+    matchHexToActiveSlot,
+    parseColorHexLoose,
   };
 });
 
@@ -1353,10 +4317,11 @@ const TriageCore = (() => {
 /* Taxonomy PDF Triage for Obsidian (MIT)
  *
  * Optional AI first pass that proposes taxonomy-colored highlights for PDFs,
- * keeps only quotes verified verbatim against the PDF text layer, and builds
- * colored visual summary callout cards. Pure Web + Obsidian APIs (Desktop & Mobile).
+ * keeps only quotes verified verbatim against the PDF text layer, builds
+ * colored visual summary callout cards, and generates native Excalidraw
+ * Visual Books (.excalidraw.md). Pure Web + Obsidian APIs (Desktop & Mobile).
  */
-/* global TriageCore */
+/* global TriageCore, VisualBookCore */
 "use strict";
 
 const {
@@ -1399,6 +4364,20 @@ const DEFAULT_SETTINGS = {
   reuseZotFlowKey: false,
   tag: "#ai-first-pass",
   commentPrefix: true,
+  // Excalidraw Visual Books
+  visualBookEnabledInPreview: true,
+  visualBookFolder: "Visual Summaries",
+  visualBookFileTemplate: "VS — {{title}}",
+  visualBookLayout: "bento", // "bento" | "radial" | "flow"
+  visualBookTheme: "auto",   // "auto" | "dark" | "light"
+  visualBookGenerateDiagram: true,
+  visualBookAutoAttachZotero: true,
+  visualBookZoteroTag: "🎨 Visual Book",
+  visualBookInsertLinkInNote: true,
+  openVisualBookAfterGenerate: true,
+  // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
+  researchProfiles: [],
+  activeResearchProfileId: "",
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
   openaiApiKey: "",
@@ -1555,8 +4534,165 @@ class PaletteImportModal extends Modal {
   }
 }
 
+class ObjectivesImportModal extends Modal {
+  constructor(app, onImport) {
+    super(app);
+    this.onImport = onImport;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "Import Research Objectives JSON" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Paste a { version: 1, objectives: [ ... ] } JSON exported from Taxonomy PDF Triage (Obsidian or Zotero).",
+    });
+    const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
+    ta.placeholder = '{ "version": 1, "objectives": [{ "id": "p1", "name": "My Project", "objective": "...", "lenses": ["Methods", "Theory"] }] }';
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => this.close());
+    const applyBtn = actions.createEl("button", { text: "Import Objectives", cls: "mod-cta" });
+    applyBtn.addEventListener("click", async () => {
+      try {
+        const obj = JSON.parse(ta.value);
+        await this.onImport(obj);
+        this.close();
+      } catch (e) {
+        new Notice(`Import failed: ${e.message}`);
+      }
+    });
+  }
+}
+
+class VisualBookConflictModal extends Modal {
+  constructor(app, filePath, onChoice) {
+    super(app);
+    this.filePath = filePath;
+    this.onChoice = onChoice;
+    this._resolved = false;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "Visual Book Has Local Edits" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: `"${this.filePath}" already exists and appears to have manual edits (or was not created by Taxonomy PDF Triage). How would you like to proceed?`,
+    });
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    cancelBtn.addEventListener("click", () => {
+      this._resolved = true;
+      this.onChoice("cancel");
+      this.close();
+    });
+    const copyBtn = actions.createEl("button", { text: "Save as New Versioned Copy ((2))", cls: "mod-cta" });
+    copyBtn.addEventListener("click", () => {
+      this._resolved = true;
+      this.onChoice("copy");
+      this.close();
+    });
+    const overwriteBtn = actions.createEl("button", { text: "Overwrite Existing", cls: "mod-warning" });
+    overwriteBtn.addEventListener("click", () => {
+      this._resolved = true;
+      this.onChoice("overwrite");
+      this.close();
+    });
+  }
+  onClose() {
+    if (!this._resolved) {
+      this._resolved = true;
+      this.onChoice("cancel");
+    }
+  }
+}
+
+class OfflineVisualBookModal extends Modal {
+  constructor(app, { title, groups, sourceSummary, defaultLayout, defaultTheme, onConfirm }) {
+    super(app);
+    this.docTitle = title;
+    this.groups = groups;
+    this.sourceSummary = sourceSummary;
+    this.layout = defaultLayout || "bento";
+    this.theme = defaultTheme || "auto";
+    this.onConfirm = onConfirm;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: `🎨 Offline Excalidraw Visual Book — ${this.docTitle}` });
+    const totalQuotes = this.groups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
+    const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: "Mode: Offline / Zero AI" });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Categories: ${this.groups.length}` });
+    statsBar.createSpan({ cls: "tpt-stat-pill", text: `Passages: ${totalQuotes}` });
+    if (this.sourceSummary) {
+      statsBar.createSpan({ cls: "tpt-stat-pill", text: `Source: ${this.sourceSummary}` });
+    }
+
+    const slotsWrap = contentEl.createDiv({ cls: "tpt-preview-slots" });
+    for (const g of this.groups) {
+      const card = slotsWrap.createDiv({ cls: "tpt-slot-card" });
+      const head = card.createDiv({ cls: "tpt-slot-head" });
+      const swatch = head.createSpan({ cls: "tpt-swatch" });
+      setCssVar(swatch, "--tpt-swatch-color", g.slot.hex);
+      head.createSpan({ text: `${g.slot.emoji} ${g.slot.name} (${g.quotes.length})` });
+      if (g.slot.label) card.createDiv({ cls: "tpt-slot-label", text: g.slot.label });
+    }
+
+    new Setting(contentEl)
+      .setName("Canvas topology")
+      .addDropdown((dd) =>
+        dd
+          .addOption("bento", "Scholarly Bento Dashboard")
+          .addOption("radial", "Concept-Flow Hub (Mind-Map)")
+          .addOption("flow", "Research Arc Storyboard (Horizontal Lanes)")
+          .setValue(this.layout)
+          .onChange((v) => {
+            this.layout = v;
+          })
+      );
+
+    new Setting(contentEl)
+      .setName("Canvas theme")
+      .addDropdown((dd) =>
+        dd
+          .addOption("auto", "Match Obsidian")
+          .addOption("dark", "Dark")
+          .addOption("light", "Light")
+          .setValue(this.theme)
+          .onChange((v) => {
+            this.theme = v;
+          })
+      );
+
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
+    const genBtn = actions.createEl("button", { text: "🎨 Generate Visual Book", cls: "mod-cta" });
+    genBtn.addEventListener("click", async () => {
+      genBtn.disabled = true;
+      await this.onConfirm({ layout: this.layout, theme: this.theme });
+      this.close();
+    });
+  }
+}
+
 class TriagePreviewModal extends Modal {
-  constructor(app, { title, plan, taxonomy, isZoteroMode, hasActiveNote, defaultDest, onConfirm }) {
+  constructor(app, {
+    title,
+    plan,
+    taxonomy,
+    isZoteroMode,
+    hasActiveNote,
+    defaultDest,
+    visualBookEnabled,
+    visualBookLayout,
+    visualBookTheme,
+    researchProfiles,
+    activeResearchProfileId,
+    onConfirm,
+  }) {
     super(app);
     this.docTitle = title;
     this.plan = plan;
@@ -1564,6 +4700,11 @@ class TriagePreviewModal extends Modal {
     this.isZoteroMode = isZoteroMode;
     this.hasActiveNote = hasActiveNote;
     this.defaultDest = defaultDest;
+    this.visualBookEnabled = visualBookEnabled !== false;
+    this.visualBookLayout = visualBookLayout || "bento";
+    this.visualBookTheme = visualBookTheme || "auto";
+    this.researchProfiles = Array.isArray(researchProfiles) ? researchProfiles : [];
+    this.activeResearchProfileId = String(activeResearchProfileId || "");
     this.onConfirm = onConfirm;
     this.selectedSlots = new Set(
       (taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => s.num)
@@ -1653,21 +4794,96 @@ class TriagePreviewModal extends Modal {
         });
       });
 
+    let chosenProfileId = this.activeResearchProfileId;
+    if (this.researchProfiles.length) {
+      new Setting(contentEl)
+        .setName("Research objectives / project lens")
+        .setDesc("Maps grounded connections into both Markdown callouts and Excalidraw Visual Books.")
+        .addDropdown((dd) => {
+          dd.addOption("", "None — General Reading");
+          for (const p of this.researchProfiles) {
+            dd.addOption(p.id, p.name);
+          }
+          dd.setValue(this.researchProfiles.some((p) => p.id === chosenProfileId) ? chosenProfileId : "");
+          dd.onChange((v) => {
+            chosenProfileId = v;
+          });
+        });
+    }
+
+    // Excalidraw Visual Book controls
+    const vbPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
+    const vbRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const vbCheck = vbRow.createEl("input", { type: "checkbox" });
+    vbCheck.checked = this.visualBookEnabled;
+    vbRow.createSpan({ text: "🎨 Also generate Excalidraw Visual Book (.excalidraw.md)" });
+
+    let vbLayout = this.visualBookLayout;
+    let vbTheme = this.visualBookTheme;
+
+    const vbControls = vbPanel.createDiv({ cls: "tpt-vb-controls" });
+    const layGrp = vbControls.createDiv({ cls: "tpt-vb-control-group" });
+    layGrp.createSpan({ text: "Layout:" });
+    const laySel = layGrp.createEl("select", { cls: "dropdown" });
+    for (const [val, lbl] of [
+      ["bento", "Scholarly Bento"],
+      ["radial", "Concept Hub"],
+      ["flow", "Research Flow"],
+    ]) {
+      const opt = laySel.createEl("option", { value: val, text: lbl });
+      if (val === vbLayout) opt.selected = true;
+    }
+    laySel.addEventListener("change", () => {
+      vbLayout = laySel.value;
+    });
+
+    const thmGrp = vbControls.createDiv({ cls: "tpt-vb-control-group" });
+    thmGrp.createSpan({ text: "Theme:" });
+    const thmSel = thmGrp.createEl("select", { cls: "dropdown" });
+    for (const [val, lbl] of [
+      ["auto", "Match Obsidian"],
+      ["dark", "Dark"],
+      ["light", "Light"],
+    ]) {
+      const opt = thmSel.createEl("option", { value: val, text: lbl });
+      if (val === vbTheme) opt.selected = true;
+    }
+    thmSel.addEventListener("change", () => {
+      vbTheme = thmSel.value;
+    });
+
+    const payloadFor = (action, forceVb = false) => ({
+      action,
+      destination: chosenDest,
+      includeSlots: [...this.selectedSlots],
+      generateVisualBook: forceVb ? true : vbCheck.checked,
+      visualBookLayout: vbLayout,
+      visualBookTheme: vbTheme,
+      profileId: chosenProfileId,
+    });
+
+    const hasHighlights = Boolean(this.plan.highlights && this.plan.highlights.length);
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.close());
 
+    const vbOnlyBtn = actions.createEl("button", {
+      text: "🎨 Visual Book only",
+    });
+    vbOnlyBtn.disabled = !hasHighlights;
+    vbOnlyBtn.addEventListener("click", async () => {
+      vbOnlyBtn.disabled = true;
+      await this.onConfirm(payloadFor("visual-book-only", true));
+      this.close();
+    });
+
     const summaryOnlyBtn = actions.createEl("button", {
       text: "Build colored summary only (no PDF highlights)",
     });
-    summaryOnlyBtn.disabled = !this.plan.highlights || !this.plan.highlights.length;
+    summaryOnlyBtn.disabled = !hasHighlights;
     summaryOnlyBtn.addEventListener("click", async () => {
       summaryOnlyBtn.disabled = true;
-      await this.onConfirm({
-        action: "summary",
-        destination: chosenDest,
-        includeSlots: [...this.selectedSlots],
-      });
+      await this.onConfirm(payloadFor("summary", false));
       this.close();
     });
 
@@ -1678,16 +4894,12 @@ class TriagePreviewModal extends Modal {
     if (!this.isZoteroMode) {
       applyBtn.disabled = true;
       applyBtn.title = "PDF highlights require Zotero mode";
-    } else if (!this.plan.highlights || !this.plan.highlights.length) {
+    } else if (!hasHighlights) {
       applyBtn.disabled = true;
     }
     applyBtn.addEventListener("click", async () => {
       applyBtn.disabled = true;
-      await this.onConfirm({
-        action: "apply",
-        destination: chosenDest,
-        includeSlots: [...this.selectedSlots],
-      });
+      await this.onConfirm(payloadFor("apply", false));
       this.close();
     });
   }
@@ -2087,6 +5299,229 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
         );
     }
+
+    // ── Excalidraw Visual Books ────────────────────────────────────────────
+    new Setting(containerEl).setName("Excalidraw Visual Books").setHeading();
+
+    new Setting(containerEl)
+      .setName("Visual Book folder")
+      .setDesc("Vault folder where generated .excalidraw.md Visual Books are saved.")
+      .addText((t) =>
+        t
+          .setPlaceholder("Visual Summaries")
+          .setValue(this.plugin.settings.visualBookFolder)
+          .onChange(async (v) => {
+            this.plugin.settings.visualBookFolder = v.trim() || "Visual Summaries";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Visual Book filename template")
+      .setDesc("Supported tokens: {{title}}, {{citekey}}, {{year}}, {{author}}. Extension .excalidraw.md is appended automatically.")
+      .addText((t) =>
+        t
+          .setPlaceholder("VS — {{title}}")
+          .setValue(this.plugin.settings.visualBookFileTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.visualBookFileTemplate = v.trim() || "VS — {{title}}";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Default canvas topology")
+      .addDropdown((dd) =>
+        dd
+          .addOption("bento", "Scholarly Bento Dashboard (2-column masonry)")
+          .addOption("radial", "Concept-Flow Hub (central hub + curved arrows)")
+          .addOption("flow", "Research Arc Storyboard (horizontal lanes)")
+          .setValue(this.plugin.settings.visualBookLayout)
+          .onChange(async (v) => {
+            this.plugin.settings.visualBookLayout = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Canvas theme")
+      .addDropdown((dd) =>
+        dd
+          .addOption("auto", "Match Obsidian theme")
+          .addOption("dark", "Dark canvas")
+          .addOption("light", "Light paper canvas")
+          .setValue(this.plugin.settings.visualBookTheme)
+          .onChange(async (v) => {
+            this.plugin.settings.visualBookTheme = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Generate AI Conceptual Synthesis mini-diagram")
+      .setDesc("Runs one compact synthesis pass over verified highlights to produce a Core Thesis and 3–5 concept pill diagram.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.visualBookGenerateDiagram).onChange(async (v) => {
+          this.plugin.settings.visualBookGenerateDiagram = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Open Visual Book after generating")
+      .setDesc("Automatically opens the generated .excalidraw.md canvas in a new split tab.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.openVisualBookAfterGenerate).onChange(async (v) => {
+          this.plugin.settings.openVisualBookAfterGenerate = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Insert Visual Book link banner in source note")
+      .setDesc("Upserts a compact 🎨 [[Visual Book]] banner using TNT_VISUAL_BOOK_LINK markers when triggered from a Markdown note.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.visualBookInsertLinkInNote).onChange(async (v) => {
+          this.plugin.settings.visualBookInsertLinkInNote = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-attach clickable Visual Book link in Zotero")
+      .setDesc("When Zotero integration is enabled, creates or updates an idempotent linked_url child attachment opening this Visual Book via obsidian://open.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.visualBookAutoAttachZotero).onChange(async (v) => {
+          this.plugin.settings.visualBookAutoAttachZotero = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Zotero Visual Book tag")
+      .addText((t) =>
+        t
+          .setPlaceholder("🎨 Visual Book")
+          .setValue(this.plugin.settings.visualBookZoteroTag)
+          .onChange(async (v) => {
+            this.plugin.settings.visualBookZoteroTag = v.trim() || "🎨 Visual Book";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    // ── Research Objectives / Project Lenses (Opt-In) ──────────────────────
+    new Setting(containerEl).setName("Research objectives / project lenses").setHeading();
+
+    containerEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Optional: define one or more research project profiles. When active, the synthesis step maps ONLY verbatim-verified highlights onto your stated objectives and lenses inside a dedicated 🎯 Why It Matters panel.",
+    });
+
+    const profiles = Array.isArray(this.plugin.settings.researchProfiles)
+      ? this.plugin.settings.researchProfiles
+      : [];
+
+    new Setting(containerEl)
+      .setName("Active research profile")
+      .addDropdown((dd) => {
+        dd.addOption("", "None — General Reading");
+        for (const p of profiles) {
+          dd.addOption(p.id, p.name);
+        }
+        const cur = profiles.some((p) => p.id === this.plugin.settings.activeResearchProfileId)
+          ? this.plugin.settings.activeResearchProfileId
+          : "";
+        dd.setValue(cur);
+        dd.onChange(async (v) => {
+          this.plugin.settings.activeResearchProfileId = v;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    for (let idx = 0; idx < profiles.length; idx++) {
+      const prof = profiles[idx];
+      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
+      const head = card.createDiv({ cls: "tpt-profile-head" });
+      const nameInp = head.createEl("input", {
+        type: "text",
+        cls: "tpt-profile-name-input",
+        placeholder: "Profile name (e.g., Literature Review, Grant Proposal)",
+      });
+      nameInp.value = prof.name || "";
+      nameInp.addEventListener("change", async () => {
+        prof.name = nameInp.value.trim() || `Project ${idx + 1}`;
+        await this.plugin.saveSettings();
+        this.display();
+      });
+
+      const delBtn = head.createEl("button", { text: "Delete" });
+      delBtn.addEventListener("click", async () => {
+        this.plugin.settings.researchProfiles.splice(idx, 1);
+        if (this.plugin.settings.activeResearchProfileId === prof.id) {
+          this.plugin.settings.activeResearchProfileId = "";
+        }
+        await this.plugin.saveSettings();
+        this.display();
+      });
+
+      const objArea = card.createEl("textarea", {
+        cls: "tpt-profile-textarea",
+        placeholder: "Overarching research goal, core question, or conceptual framework…",
+      });
+      objArea.value = prof.objective || "";
+      objArea.addEventListener("change", async () => {
+        prof.objective = objArea.value.trim();
+        await this.plugin.saveSettings();
+      });
+
+      const lensInp = card.createEl("input", {
+        type: "text",
+        cls: "tpt-profile-lenses-input",
+        placeholder: "Analytical lenses (comma-separated, e.g., Historical, Values, Methodology)",
+      });
+      lensInp.value = Array.isArray(prof.lenses) ? prof.lenses.join(", ") : "";
+      lensInp.addEventListener("change", async () => {
+        prof.lenses = lensInp.value
+          .split(/[\n,]+/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        await this.plugin.saveSettings();
+      });
+    }
+
+    new Setting(containerEl)
+      .setName("Manage research profiles")
+      .setDesc("Sync research objectives between Obsidian and Zotero via JSON.")
+      .addButton((b) =>
+        b.setButtonText("+ Add research profile").onClick(async () => {
+          const nextId = `prof_${Date.now().toString(36)}`;
+          const newProf = {
+            id: nextId,
+            name: `Research Project ${profiles.length + 1}`,
+            objective: "",
+            lenses: [],
+          };
+          this.plugin.settings.researchProfiles.push(newProf);
+          if (!this.plugin.settings.activeResearchProfileId) {
+            this.plugin.settings.activeResearchProfileId = nextId;
+          }
+          await this.plugin.saveSettings();
+          this.display();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Copy objectives JSON").onClick(async () => {
+          await this.plugin.copyObjectivesJson();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("Import objectives JSON…").onClick(() => {
+          new ObjectivesImportModal(this.app, async (obj) => {
+            await this.plugin.importObjectivesJson(obj);
+            this.display();
+          }).open();
+        })
+      );
   }
 }
 
@@ -2102,6 +5537,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "analyze-active-pdf",
       name: "Analyze PDF (AI first pass)",
       callback: () => this.runActiveAnalysis(),
+    });
+
+    this.addCommand({
+      id: "analyze-and-build-visual-book",
+      name: "🎨 Analyze PDF & Generate Excalidraw Visual Book",
+      callback: () => this.runActiveAnalysis({ forceVisualBook: true }),
+    });
+
+    this.addCommand({
+      id: "build-visual-book-offline",
+      name: "🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)",
+      callback: () =>
+        this.buildOfflineVisualBook().catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Offline Visual Book failed: ${e.message}`);
+        }),
     });
 
     this.addCommand({
@@ -2150,6 +5601,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("highlighter")
               .onClick(() => this.analyzeVaultPdf(file));
           });
+          menu.addItem((item) => {
+            item
+              .setTitle("🎨 Generate Excalidraw Visual Book")
+              .setIcon("layout-dashboard")
+              .onClick(() => this.analyzeVaultPdf(file, null, { forceVisualBook: true }));
+          });
         }
       })
     );
@@ -2165,6 +5622,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
             .setIcon("highlighter")
             .onClick(() => this.analyzeZoteroPdf(zCtx));
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("🎨 Generate Excalidraw Visual Book")
+            .setIcon("layout-dashboard")
+            .onClick(() => this.analyzeZoteroPdf(zCtx, { forceVisualBook: true }));
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("🎨 Build Offline Visual Book (From Zotero Highlights)")
+            .setIcon("palette")
+            .onClick(() =>
+              this.buildOfflineVisualBook({ zCtx }).catch((e) => {
+                console.error("[Taxonomy PDF Triage]", e);
+                new Notice(`Offline Visual Book failed: ${e.message}`);
+              })
+            );
         });
         if (this.settings.zoteroEnabled) {
           menu.addItem((item) => {
@@ -2187,27 +5661,41 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const atts = Array.isArray(info?.attachments) ? info.attachments : [];
         const first = atts.find((a) => a && (a.indexedKey || a.openPath));
         if (!first) return;
+        const triggerAttachment = (forceVisualBook) => {
+          if (first.openPath) {
+            const vf = this.app.vault.getAbstractFileByPath(first.openPath);
+            if (vf instanceof TFile && vf.extension?.toLowerCase() === "pdf") {
+              this.analyzeVaultPdf(vf, null, { forceVisualBook });
+              return;
+            }
+          }
+          const parsed = TriageCore.parseZotLitIndexedKey(first.indexedKey);
+          if (parsed) {
+            const zCtx = this.buildZoteroContextFromKey(parsed.key, parsed.groupID, null, true, first.label || parsed.key);
+            this.analyzeZoteroPdf(zCtx, { forceVisualBook });
+          }
+        };
         menu.addItem((item) => {
           item
             .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
             .setIcon("highlighter")
-            .onClick(() => {
-              if (first.openPath) {
-                const vf = this.app.vault.getAbstractFileByPath(first.openPath);
-                if (vf instanceof TFile && vf.extension?.toLowerCase() === "pdf") {
-                  this.analyzeVaultPdf(vf);
-                  return;
-                }
-              }
-              const parsed = TriageCore.parseZotLitIndexedKey(first.indexedKey);
-              if (parsed) {
-                const zCtx = this.buildZoteroContextFromKey(parsed.key, parsed.groupID, null, true, first.label || parsed.key);
-                this.analyzeZoteroPdf(zCtx);
-              }
-            });
+            .onClick(() => triggerAttachment(false));
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("🎨 Generate Excalidraw Visual Book")
+            .setIcon("layout-dashboard")
+            .onClick(() => triggerAttachment(true));
         });
       })
     );
+
+    // Obsidian URI protocol handler for 1-click trigger from Zotero 7 Desktop
+    if (typeof this.registerObsidianProtocolHandler === "function") {
+      this.registerObsidianProtocolHandler("taxonomy-triage", async (params) => {
+        await this.handleProtocolAction(params);
+      });
+    }
 
     this.app.workspace.onLayoutReady(() => {
       this.syncBodyCssVars();
@@ -2232,6 +5720,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!Array.isArray(this.settings.enabledSlots)) {
       this.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
     }
+    this.settings.researchProfiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
   }
 
   async saveSettings() {
@@ -2305,7 +5794,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   async copyPaletteJson() {
     const tax = this.resolveActiveTaxonomy();
-    const json = JSON.stringify(TriageCore.buildPaletteJSON(tax.slots), null, 2);
+    const json = JSON.stringify(
+      TriageCore.buildPaletteJSON(tax.slots, { researchProfiles: this.settings.researchProfiles }),
+      null,
+      2
+    );
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(json);
       new Notice("Copied taxonomy palette JSON to clipboard.");
@@ -2326,8 +5819,49 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
     this.settings.ownSlots = next;
     this.settings.paletteSource = "own";
+    if (obj && Array.isArray(obj.objectives) && obj.objectives.length) {
+      this.settings.researchProfiles = TriageCore.normalizeResearchProfiles(obj.objectives);
+      if (
+        this.settings.researchProfiles.length &&
+        !this.settings.researchProfiles.some((p) => p.id === this.settings.activeResearchProfileId)
+      ) {
+        this.settings.activeResearchProfileId = this.settings.researchProfiles[0].id;
+      }
+    }
     await this.saveSettings();
     new Notice("Imported palette JSON into Taxonomy PDF Triage.");
+  }
+
+  async copyObjectivesJson() {
+    const json = JSON.stringify(TriageCore.buildObjectivesJSON(this.settings.researchProfiles), null, 2);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(json);
+      new Notice("Copied Research Objectives JSON to clipboard.");
+    }
+  }
+
+  async importObjectivesJson(obj) {
+    const parsed = TriageCore.parseObjectivesJSON(obj);
+    this.settings.researchProfiles = parsed;
+    if (parsed.length && !parsed.some((p) => p.id === this.settings.activeResearchProfileId)) {
+      this.settings.activeResearchProfileId = parsed[0].id;
+    } else if (!parsed.length) {
+      this.settings.activeResearchProfileId = "";
+    }
+    await this.saveSettings();
+    new Notice(`Imported ${parsed.length} research profile(s).`);
+  }
+
+  getResearchProfileById(profileId) {
+    const id = String(profileId || "").trim();
+    if (!id) return null;
+    const list = Array.isArray(this.settings.researchProfiles) ? this.settings.researchProfiles : [];
+    const found = list.find((p) => p && p.id === id);
+    if (!found) return null;
+    if (!String(found.objective || "").trim() && (!Array.isArray(found.lenses) || !found.lenses.length)) {
+      return null;
+    }
+    return found;
   }
 
   getLlmConfig() {
@@ -2587,6 +6121,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             }
             done({
               attKey: attRec.key,
+              parentKey: attRec.parentItem || attRec.raw?.data?.parentItem || (!zCtx.attachmentOnly ? zCtx.key : ""),
               title: attRec.raw?.data?.title || attRec.title || zCtx.title || attRec.key,
               libraryID: String(matchedLib),
               arrayBuffer,
@@ -2614,40 +6149,40 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return null;
   }
 
-  async runActiveAnalysis() {
+  async runActiveAnalysis({ forceVisualBook = false } = {}) {
     const activeView = this.app.workspace.getMostRecentLeaf?.()?.view;
     const activeFile = activeView?.file || this.app.workspace.getActiveFile();
 
     if (activeFile instanceof TFile && activeFile.extension.toLowerCase() === "pdf") {
-      return this.analyzeVaultPdf(activeFile);
+      return this.analyzeVaultPdf(activeFile, null, { forceVisualBook });
     }
 
     const vType = activeView?.getViewType?.();
     if (vType === "zotflow-zotero-reader-view" || vType === "zotflow-note-editor-view") {
       const zCtx = this.resolveZoteroContext();
-      if (zCtx) return this.analyzeZoteroPdf(zCtx);
+      if (zCtx) return this.analyzeZoteroPdf(zCtx, { forceVisualBook });
     }
 
     if (activeFile instanceof TFile && activeFile.extension === "md") {
       const linkedPdf = this.findLinkedPdfInMarkdown(activeFile);
       if (linkedPdf) {
-        return this.analyzeVaultPdf(linkedPdf, activeFile);
+        return this.analyzeVaultPdf(linkedPdf, activeFile, { forceVisualBook });
       }
       const zCtx = this.resolveZoteroContext();
-      if (zCtx) return this.analyzeZoteroPdf(zCtx);
+      if (zCtx) return this.analyzeZoteroPdf(zCtx, { forceVisualBook });
     }
 
-    return this.openVaultPdfPicker();
+    return this.openVaultPdfPicker({ forceVisualBook });
   }
 
-  openVaultPdfPicker() {
+  openVaultPdfPicker({ forceVisualBook = false } = {}) {
     const pdfs = this.app.vault.getFiles().filter((f) => f.extension && f.extension.toLowerCase() === "pdf");
     if (!pdfs.length) {
       new Notice("No PDF files found in this vault.");
       return;
     }
     new PdfPickerModal(this.app, pdfs, (file) => {
-      this.analyzeVaultPdf(file);
+      this.analyzeVaultPdf(file, null, { forceVisualBook });
     }).open();
   }
 
@@ -2702,7 +6237,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return null;
   }
 
-  async analyzeVaultPdf(pdfFile, preferredNote = null) {
+  async analyzeVaultPdf(pdfFile, preferredNote = null, { forceVisualBook = false } = {}) {
     let cfg;
     try {
       cfg = this.getLlmConfig();
@@ -2744,6 +6279,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (cancelled) return;
 
       const activeNote = this.getActiveMarkdownFile(preferredNote);
+      const zCtx = activeNote ? this.resolveZoteroContext() : null;
       new TriagePreviewModal(this.app, {
         title: pdfFile.basename,
         plan,
@@ -2751,16 +6287,76 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: false,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        onConfirm: async ({ destination, includeSlots }) => {
-          await this.emitVaultSummary({
-            pdfFile,
-            activeNote,
-            plan,
-            taxonomy,
-            cfg,
-            destination,
-            includeSlots,
-          });
+        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookLayout: this.settings.visualBookLayout,
+        visualBookTheme: this.settings.visualBookTheme,
+        researchProfiles: this.settings.researchProfiles,
+        activeResearchProfileId: this.settings.activeResearchProfileId,
+        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+          if (action !== "visual-book-only") {
+            this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+          }
+          this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
+          this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
+          await this.saveSettings();
+
+          const activeProfile = this.getResearchProfileById(profileId);
+          const needSynthesis =
+            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+          const synthesis = needSynthesis
+            ? await this.runOptionalSynthesis({
+                cfg,
+                title: pdfFile.basename,
+                plan,
+                taxonomy,
+                includeSlots,
+                activeProfile,
+              })
+            : { thesis: "", diagram: null, projectConnections: null };
+
+          if (action !== "visual-book-only") {
+            await this.emitVaultSummary({
+              pdfFile,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              projectConnections: synthesis.projectConnections,
+            });
+          }
+
+          if (generateVisualBook || action === "visual-book-only") {
+            const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
+            const vbInput = VisualBookCore.buildVisualBookFromPlan({
+              plan,
+              taxonomy,
+              title: noteMeta.title || pdfFile.basename,
+              subtitle: noteMeta.subtitle,
+              citekey: noteMeta.citekey,
+              citation: noteMeta.citation,
+              sourceNotePath: activeNote ? activeNote.path : "",
+              pdfPath: pdfFile.path,
+              zoteroParentKey: noteMeta.zoteroKey || (zCtx && !zCtx.attachmentOnly ? zCtx.key : ""),
+              zoteroLibPath: "library",
+              thesis: synthesis.thesis,
+              modelLabel: `${cfg.provider} (${cfg.model})`,
+              dateISO: new Date().toISOString().slice(0, 10),
+              diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+              projectConnections: synthesis.projectConnections,
+              includeSlots,
+              linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
+            });
+            await this.generateAndSaveVisualBook({
+              vbInput,
+              layout: visualBookLayout,
+              theme: visualBookTheme,
+              sourceNote: activeNote,
+              zCtx,
+              titleMeta: noteMeta,
+            });
+          }
         },
       }).open();
     } catch (e) {
@@ -2772,7 +6368,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
   }
 
-  async analyzeZoteroPdf(zCtx) {
+  async analyzeZoteroPdf(zCtx, { forceVisualBook = false } = {}) {
     let cfg;
     const zApiKey = this.settings.zoteroEnabled ? this.getZoteroApiKey() : "";
     try {
@@ -2883,7 +6479,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         isZoteroMode: canPushHighlights,
         hasActiveNote: !!activeNote,
         defaultDest: this.settings.destination,
-        onConfirm: async ({ action, destination, includeSlots }) => {
+        visualBookEnabled: forceVisualBook ? true : this.settings.visualBookEnabledInPreview !== false,
+        visualBookLayout: this.settings.visualBookLayout,
+        visualBookTheme: this.settings.visualBookTheme,
+        researchProfiles: this.settings.researchProfiles,
+        activeResearchProfileId: this.settings.activeResearchProfileId,
+        onConfirm: async ({ action, destination, includeSlots, generateVisualBook, visualBookLayout, visualBookTheme, profileId }) => {
+          if (action !== "visual-book-only") {
+            this.settings.visualBookEnabledInPreview = !!generateVisualBook;
+          }
+          this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
+          this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
+          await this.saveSettings();
+
           let annKeyMap = new Map();
           let createdCount = 0;
           let dupSkipped = 0;
@@ -2900,22 +6508,79 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             createdCount = res.createdCount;
             dupSkipped = res.dupSkipped;
           }
-          await this.emitZoteroSummary({
-            zCtx,
-            attKey,
-            libPrefix,
-            docTitle,
-            activeNote,
-            plan,
-            taxonomy,
-            cfg,
-            destination,
-            includeSlots,
-            annKeyMap,
-            withAnnLinks: action === "apply" && canPushHighlights,
-          });
-          if (action === "apply" && canPushHighlights) {
-            new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+
+          const activeProfile = this.getResearchProfileById(profileId);
+          const needSynthesis =
+            (generateVisualBook && this.settings.visualBookGenerateDiagram !== false) || Boolean(activeProfile);
+          const synthesis = needSynthesis
+            ? await this.runOptionalSynthesis({
+                cfg,
+                title: docTitle,
+                plan,
+                taxonomy,
+                includeSlots,
+                activeProfile,
+              })
+            : { thesis: "", diagram: null, projectConnections: null };
+
+          if (action !== "visual-book-only") {
+            await this.emitZoteroSummary({
+              zCtx,
+              attKey,
+              libPrefix,
+              docTitle,
+              activeNote,
+              plan,
+              taxonomy,
+              cfg,
+              destination,
+              includeSlots,
+              annKeyMap,
+              withAnnLinks: action === "apply" && canPushHighlights,
+              projectConnections: synthesis.projectConnections,
+            });
+            if (action === "apply" && canPushHighlights) {
+              new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+            }
+          }
+
+          if (generateVisualBook || action === "visual-book-only") {
+            const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
+            const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+            const parentKey = await this.resolveZoteroParentKey(zCtx, { apiKey: zApiKey, libPrefix, cachedParentKey: cached?.parentKey });
+            const vbInput = VisualBookCore.buildVisualBookFromPlan({
+              plan,
+              taxonomy,
+              title: noteMeta.title || docTitle,
+              subtitle: noteMeta.subtitle,
+              citekey: noteMeta.citekey,
+              citation: noteMeta.citation,
+              sourceNotePath: activeNote ? activeNote.path : "",
+              pdfPath: attKey ? `zotero://open-pdf/${zPrefix}/items/${attKey}` : "",
+              zoteroParentKey: parentKey || noteMeta.zoteroKey || "",
+              zoteroLibPath: zPrefix,
+              thesis: synthesis.thesis,
+              modelLabel: `${cfg.provider} (${cfg.model})`,
+              dateISO: new Date().toISOString().slice(0, 10),
+              diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+              projectConnections: synthesis.projectConnections,
+              includeSlots,
+              linkFor: (h) => {
+                const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
+                return annKey
+                  ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}&annotation=${annKey}`
+                  : `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`;
+              },
+            });
+            await this.generateAndSaveVisualBook({
+              vbInput,
+              layout: visualBookLayout,
+              theme: visualBookTheme,
+              sourceNote: activeNote,
+              zCtx: Object.assign({}, zCtx, { parentKey: parentKey || zCtx.parentKey || "" }),
+              libPrefixOverride: libPrefix,
+              titleMeta: noteMeta,
+            });
           }
         },
       }).open();
@@ -3125,7 +6790,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots }) {
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null }) {
     const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, pdfFile.basename)
@@ -3144,6 +6809,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           provider: cfg.provider,
           model: cfg.model,
           includeSlots,
+          projectConnections,
           linkFor: (h) =>
             this.app.fileManager.generateMarkdownLink(
               pdfFile,
@@ -3155,7 +6821,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
-  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks }) {
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null }) {
     const folder = this.resolveSummaryFolder("");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
@@ -3175,6 +6841,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           provider: cfg.provider,
           model: cfg.model,
           includeSlots,
+          projectConnections,
           linkFor: (h) => {
             const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
             const url = annKey
@@ -3184,6 +6851,651 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           },
         }),
     });
+  }
+
+  // ── Excalidraw Visual Books, Offline Mode, Zotero Linking & Protocol Handler ──
+
+  resolveEffectiveVisualBookTheme(pref) {
+    const p = String(pref || this.settings.visualBookTheme || "auto").toLowerCase();
+    if (p === "dark" || p === "light") return p;
+    try {
+      if (typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light")) {
+        return "light";
+      }
+    } catch (_) {}
+    return "dark";
+  }
+
+  extractMetadataFromNote(mdFile, fallbackTitle = "") {
+    const cleanFallback = String(fallbackTitle || mdFile?.basename || "Untitled").replace(/\.pdf$/i, "").trim();
+    const out = {
+      title: cleanFallback,
+      subtitle: "",
+      citekey: "",
+      year: "",
+      author: "",
+      citation: "",
+      zoteroKey: "",
+    };
+    const yrFromName = /\b(19|20)\d{2}\b/.exec(cleanFallback);
+    if (yrFromName) out.year = yrFromName[0];
+
+    if (mdFile instanceof TFile) {
+      if (/^@[A-Za-z0-9_:-]+$/.test(mdFile.basename)) {
+        out.citekey = mdFile.basename.slice(1);
+      }
+      const fm = this.app.metadataCache?.getFileCache?.(mdFile)?.frontmatter;
+      if (fm && typeof fm === "object") {
+        if (fm.title) out.title = String(fm.title).trim();
+        const ck = fm.citekey || fm["citation-key"] || fm["zotero-citekey"];
+        if (ck) out.citekey = String(ck).replace(/^@/, "").trim();
+        const yr = fm.year || fm.date;
+        if (yr) {
+          const ym = /\b(19|20)\d{2}\b/.exec(String(yr));
+          if (ym) out.year = ym[0];
+        }
+        const rawAuth = fm.author || fm.authors || fm.creator;
+        if (Array.isArray(rawAuth) && rawAuth.length) {
+          out.author = String(rawAuth[0]).split(",")[0].trim();
+        } else if (typeof rawAuth === "string" && rawAuth.trim()) {
+          out.author = rawAuth.split(/[,;&]/)[0].trim();
+        }
+        if (fm.citation || fm.reference) {
+          out.citation = String(fm.citation || fm.reference).trim();
+        }
+        const zk = fm["zotero-key"] || fm["item-key"] || fm["zotero_key"];
+        if (zk && /^[A-Z0-9]{8}$/i.test(String(zk).trim())) {
+          out.zoteroKey = String(zk).trim().toUpperCase();
+        }
+        const subParts = [];
+        if (out.author) subParts.push(out.author);
+        if (out.year) subParts.push(out.year);
+        if (fm.journal || fm.publicationTitle) subParts.push(String(fm.journal || fm.publicationTitle).trim());
+        if (subParts.length) out.subtitle = subParts.join(" · ");
+      }
+    }
+    return out;
+  }
+
+  resolveVisualBookPath({ title = "Document", citekey = "", year = "", author = "" } = {}) {
+    const folder = normalizePath(String(this.settings.visualBookFolder || "Visual Summaries").trim() || "Visual Summaries");
+    const tpl = String(this.settings.visualBookFileTemplate || "VS — {{title}}").trim() || "VS — {{title}}";
+    const cleanTitle = String(title || "Document").replace(/\.pdf$/i, "").trim().slice(0, 96);
+    let stem = tpl
+      .replace(/\{\{title\}\}/g, cleanTitle)
+      .replace(/\{\{citekey\}\}/g, String(citekey || "").replace(/^@/, "").trim())
+      .replace(/\{\{year\}\}/g, String(year || "").trim())
+      .replace(/\{\{author\}\}/g, String(author || "").trim())
+      .replace(/\(\s*\)/g, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/[-—–\s]+$/, "")
+      .trim();
+    stem = stem.replace(/\.excalidraw(?:\.md)?$/i, "");
+    const safeStem = TriageCore.sanitizeFileName(stem || `VS — ${cleanTitle}`);
+    const fullPath = folder ? normalizePath(`${folder}/${safeStem}.excalidraw.md`) : normalizePath(`${safeStem}.excalidraw.md`);
+    return { fullPath, shortTitle: safeStem };
+  }
+
+  async runOptionalSynthesis({ cfg, title, plan, taxonomy, includeSlots, activeProfile }) {
+    const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
+    const filteredHl = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
+    if (!filteredHl.length) return { thesis: "", diagram: null, projectConnections: null };
+
+    const filteredTw = (plan?.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot)));
+    new Notice("Synthesizing conceptual overview & diagram…", 3500);
+    try {
+      const prompt = TriageCore.buildSynthesisPrompt({
+        title,
+        highlights: filteredHl,
+        takeaways: filteredTw,
+        taxonomy,
+        activeProfile,
+      });
+      const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+      return TriageCore.parseAndValidateSynthesis(raw, {
+        highlights: filteredHl,
+        taxonomy,
+        activeProfile,
+      });
+    } catch (e) {
+      console.warn("[Taxonomy PDF Triage] Synthesis pass skipped:", e);
+      new Notice("Conceptual diagram synthesis skipped (rendering verified highlights directly).", 4000);
+      return { thesis: "", diagram: null, projectConnections: null };
+    }
+  }
+
+  async writeVisualBookSafely(targetPath, markdown) {
+    const normPath = normalizePath(targetPath);
+    const parentDir = normPath.includes("/") ? normPath.slice(0, normPath.lastIndexOf("/")) : "";
+    await this.ensureFolder(parentDir);
+
+    const existing = this.app.vault.getAbstractFileByPath(normPath);
+    if (existing instanceof TFile) {
+      const curContent = await this.app.vault.read(existing);
+      const guard = VisualBookCore.isUntouchedAutoGenerated(curContent);
+      if (guard.untouched) {
+        await this.app.vault.modify(existing, markdown);
+        return { file: existing, status: "updated" };
+      }
+
+      const choice = await new Promise((resolve) => {
+        new VisualBookConflictModal(this.app, normPath, resolve).open();
+      });
+      if (choice === "cancel") {
+        return { file: null, status: "cancelled" };
+      }
+      if (choice === "overwrite") {
+        await this.app.vault.modify(existing, markdown);
+        return { file: existing, status: "overwritten" };
+      }
+
+      // Save as new versioned copy: Name (2).excalidraw.md, (3), ...
+      const baseNoExt = normPath.replace(/\.excalidraw\.md$/i, "");
+      let n = 2;
+      let nextPath = `${baseNoExt} (${n}).excalidraw.md`;
+      while (this.app.vault.getAbstractFileByPath(nextPath) && n < 99) {
+        n++;
+        nextPath = `${baseNoExt} (${n}).excalidraw.md`;
+      }
+      const createdCopy = await this.app.vault.create(nextPath, markdown);
+      return { file: createdCopy, status: "created-copy" };
+    }
+
+    const created = await this.app.vault.create(normPath, markdown);
+    return { file: created, status: "created" };
+  }
+
+  async upsertVisualBookBannerInNote(noteFile, vbFile) {
+    if (!this.settings.visualBookInsertLinkInNote || !(noteFile instanceof TFile) || !(vbFile instanceof TFile)) {
+      return;
+    }
+    const targetNoMd = vbFile.path.replace(/\.md$/i, "");
+    const banner = `🎨 [[${targetNoMd}|Visual Book (Excalidraw): ${vbFile.basename.replace(/\.excalidraw$/i, "")}]]`;
+    await this.app.vault.process(noteFile, (content) =>
+      TriageCore.upsertVisualBookLinkBanner(content, banner)
+    );
+  }
+
+  async resolveZoteroParentKey(zCtx, { apiKey = "", libPrefix = "", cachedParentKey = "" } = {}) {
+    if (cachedParentKey && /^[A-Z0-9]{8}$/i.test(cachedParentKey)) {
+      return String(cachedParentKey).toUpperCase();
+    }
+    if (!zCtx || !zCtx.key) return "";
+    if (zCtx.parentKey && /^[A-Z0-9]{8}$/i.test(zCtx.parentKey)) {
+      return String(zCtx.parentKey).toUpperCase();
+    }
+    if (!zCtx.attachmentOnly) {
+      return String(zCtx.key).toUpperCase();
+    }
+    // zCtx.key is an attachment key — resolve parentItem via Web API if available
+    if (apiKey && libPrefix) {
+      try {
+        const item = await TriageCore.zoteroGetItem(httpObsidian, {
+          apiKey,
+          libPrefix,
+          key: zCtx.key,
+        });
+        const p = item?.data?.parentItem || item?.parentItem;
+        if (p && /^[A-Z0-9]{8}$/i.test(String(p))) return String(p).toUpperCase();
+      } catch (_) {}
+    }
+    return "";
+  }
+
+  async attachVisualBookToZotero({ zCtx, vbFile, shortTitle, libPrefixOverride = "" }) {
+    if (!this.settings.zoteroEnabled || !this.settings.visualBookAutoAttachZotero) {
+      return null;
+    }
+    const zApiKey = this.getZoteroApiKey();
+    if (!zApiKey || !zCtx || !vbFile) return null;
+
+    let libPrefix = libPrefixOverride;
+    if (!libPrefix) {
+      const keyInfo = await TriageCore.zoteroGetKeyInfo(httpObsidian, zApiKey);
+      libPrefix = TriageCore.libPrefixFor(zCtx.libraryID, String(keyInfo?.userID || ""));
+    }
+    const parentKey = await this.resolveZoteroParentKey(zCtx, { apiKey: zApiKey, libPrefix });
+    if (!parentKey) return null;
+
+    const vaultName = this.app.vault.getName?.() || "";
+    const deepUrl = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(vbFile.path)}`;
+    const tag = String(this.settings.visualBookZoteroTag || "🎨 Visual Book").trim() || "🎨 Visual Book";
+    const res = await TriageCore.zoteroUpsertVisualBookAttachment(httpObsidian, {
+      apiKey: zApiKey,
+      libPrefix,
+      parentKey,
+      title: shortTitle,
+      url: deepUrl,
+      tag,
+    });
+    this.app.commands?.executeCommandById?.("zotflow:sync-all-libraries");
+    return Object.assign({ parentKey }, res);
+  }
+
+  async openVisualBookFile(vbFile) {
+    if (!(vbFile instanceof TFile)) return;
+    if (this.settings.openVisualBookAfterGenerate !== false) {
+      try {
+        const leaf = this.app.workspace.getLeaf?.("split") || this.app.workspace.getLeaf?.("tab");
+        if (leaf && typeof leaf.openFile === "function") {
+          await leaf.openFile(vbFile);
+        } else {
+          await this.app.workspace.openLinkText(vbFile.path, "", true);
+        }
+      } catch (_) {
+        await this.app.workspace.openLinkText(vbFile.path, "", true);
+      }
+    }
+  }
+
+  async generateAndSaveVisualBook({ vbInput, layout, theme, sourceNote = null, zCtx = null, libPrefixOverride = "", titleMeta = {} }) {
+    const effTheme = this.resolveEffectiveVisualBookTheme(theme);
+    const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
+      layout: layout || this.settings.visualBookLayout || "bento",
+      theme: effTheme,
+    });
+
+    const { fullPath, shortTitle } = this.resolveVisualBookPath({
+      title: titleMeta.title || vbInput.title,
+      citekey: titleMeta.citekey || vbInput.citekey,
+      year: titleMeta.year,
+      author: titleMeta.author,
+    });
+
+    const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown);
+    if (!writeRes.file) {
+      new Notice("Visual Book generation cancelled.");
+      return null;
+    }
+
+    const vbFile = writeRes.file;
+    if (sourceNote instanceof TFile) {
+      try {
+        await this.upsertVisualBookBannerInNote(sourceNote, vbFile);
+      } catch (e) {
+        console.warn("[Taxonomy PDF Triage] Could not insert Visual Book banner:", e);
+      }
+    }
+
+    let zRes = null;
+    if (zCtx && this.settings.zoteroEnabled && this.settings.visualBookAutoAttachZotero) {
+      try {
+        zRes = await this.attachVisualBookToZotero({
+          zCtx,
+          vbFile,
+          shortTitle: vbFile.basename.replace(/\.excalidraw$/i, "") || shortTitle,
+          libPrefixOverride,
+        });
+      } catch (e) {
+        console.warn("[Taxonomy PDF Triage] Zotero Visual Book link failed:", e);
+        new Notice(`Visual Book saved, but Zotero linking failed: ${e.message}`, 5000);
+      }
+    }
+
+    await this.openVisualBookFile(vbFile);
+
+    const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
+    const baseMsg = zRes
+      ? `Created Visual Book and linked it to Zotero item ${zRes.parentKey}.`
+      : `Saved Visual Book: ${vbFile.path}`;
+    if (!hasExcalidraw) {
+      new Notice(`${baseMsg} (Install the Excalidraw plugin to view the interactive canvas; Markdown fallback is included.)`, 6000);
+    } else {
+      new Notice(baseMsg, 4500);
+    }
+    return vbFile;
+  }
+
+  // ── Offline / Zero-AI Annotation Readers & Visual Book Builder ────────────
+
+  async readZotFlowAnnotationsFromIndexedDB(zCtx) {
+    if (typeof indexedDB === "undefined" || !zCtx || !zCtx.key) return [];
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases();
+        if (!Array.isArray(dbs) || !dbs.some((d) => d && d.name === "zotflow-dev")) return [];
+      }
+    } catch (_) {
+      return [];
+    }
+
+    return await new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open("zotflow-dev");
+      } catch (_) {
+        resolve([]);
+        return;
+      }
+      req.onupgradeneeded = (ev) => {
+        try { ev.target.transaction.abort(); } catch (_) {}
+      };
+      req.onerror = () => resolve([]);
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = (val) => {
+          try { db.close(); } catch (_) {}
+          resolve(val);
+        };
+        try {
+          if (!db.objectStoreNames.contains("items")) {
+            done([]);
+            return;
+          }
+          const storeNames = ["items"];
+          if (db.objectStoreNames.contains("libraries")) storeNames.push("libraries");
+          const tx = db.transaction(storeNames, "readonly");
+          const store = tx.objectStore("items");
+          const libsStore = storeNames.includes("libraries") ? tx.objectStore("libraries") : null;
+          const toPromise = (r) =>
+            new Promise((res) => {
+              r.onsuccess = () => res(r.result || []);
+              r.onerror = () => res([]);
+            });
+
+          (async () => {
+            const candidateLibs = [];
+            const addCand = (v) => {
+              const n = Number(v);
+              if (Number.isFinite(n) && n > 1 && !candidateLibs.includes(n)) candidateLibs.push(n);
+            };
+            addCand(zCtx.libraryID);
+            addCand(this.getDefaultZoteroLibraryId());
+            if (libsStore) {
+              const allLibs = await toPromise(libsStore.getAll());
+              for (const l of allLibs) addCand(l && (l.id ?? l.libraryID));
+            }
+            if (!candidateLibs.length) {
+              done([]);
+              return;
+            }
+            const getChildren = async (libNum, pKey, itemType) => {
+              try {
+                if (store.indexNames.contains("[libraryID+parentItem+itemType+trashed]")) {
+                  return await toPromise(
+                    store.index("[libraryID+parentItem+itemType+trashed]").getAll([libNum, pKey, itemType, 0])
+                  );
+                }
+              } catch (_) {}
+              const all = await toPromise(store.getAll());
+              return all.filter(
+                (x) => x && Number(x.libraryID) === libNum && x.parentItem === pKey && x.itemType === itemType && !x.trashed
+              );
+            };
+
+            for (const libNum of candidateLibs) {
+              let rawAnns = [];
+              if (zCtx.attachmentOnly) {
+                rawAnns = await getChildren(libNum, zCtx.key, "annotation");
+              } else {
+                let atts = await getChildren(libNum, zCtx.key, "attachment");
+                const pdfAtts = atts.filter((a) => {
+                  const ct = String(a.raw?.data?.contentType || "").toLowerCase();
+                  const fn = String(a.raw?.data?.filename || a.raw?.data?.title || "");
+                  return ct === "application/pdf" || /\.pdf$/i.test(fn);
+                });
+                for (const att of pdfAtts) {
+                  rawAnns.push(...(await getChildren(libNum, att.key, "annotation")));
+                }
+                if (!rawAnns.length) {
+                  rawAnns = await getChildren(libNum, zCtx.key, "annotation");
+                }
+              }
+              if (rawAnns.length) {
+                done(rawAnns);
+                return;
+              }
+            }
+            done([]);
+          })().catch(() => done([]));
+        } catch (_) {
+          done([]);
+        }
+      };
+    });
+  }
+
+  async readZoteroLocalApiAnnotations(zCtx) {
+    if (!zCtx || !zCtx.key) return [];
+    const base =
+      zCtx.libraryID && zCtx.libraryID !== "1" && zCtx.libraryID !== this.getDefaultZoteroLibraryId()
+        ? `http://localhost:23119/api/groups/${encodeURIComponent(zCtx.libraryID)}`
+        : "http://localhost:23119/api/users/0";
+    const getJson = async (url) => {
+      try {
+        const res = await httpObsidian({ url, method: "GET" });
+        return res.status >= 200 && res.status < 300 ? res.json : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    if (zCtx.attachmentOnly) {
+      const anns = await getJson(`${base}/items/${encodeURIComponent(zCtx.key)}/children?itemType=annotation&limit=100`);
+      return Array.isArray(anns) ? anns : [];
+    }
+    const atts = await getJson(`${base}/items/${encodeURIComponent(zCtx.key)}/children?itemType=attachment&limit=50`);
+    const pdfs = Array.isArray(atts)
+      ? atts.filter((a) => {
+          const ct = String(a?.data?.contentType || "").toLowerCase();
+          const fn = String(a?.data?.filename || a?.data?.title || "");
+          return ct === "application/pdf" || /\.pdf$/i.test(fn);
+        })
+      : [];
+    const out = [];
+    for (const att of pdfs) {
+      if (!att?.key) continue;
+      const anns = await getJson(`${base}/items/${encodeURIComponent(att.key)}/children?itemType=annotation&limit=100`);
+      if (Array.isArray(anns)) out.push(...anns);
+    }
+    if (!out.length) {
+      const direct = await getJson(`${base}/items/${encodeURIComponent(zCtx.key)}/children?itemType=annotation&limit=100`);
+      if (Array.isArray(direct)) out.push(...direct);
+    }
+    return out;
+  }
+
+  convertZoteroAnnotationsToGroups(rawAnns, taxonomy, { libraryID = "", isLocalApi = false, zLibPath = "library" } = {}) {
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
+    const sorted = (rawAnns || [])
+      .filter((rec) => rec && !rec.trashed)
+      .slice()
+      .sort((a, b) => {
+        const da = a.raw?.data || a.data || a;
+        const db = b.raw?.data || b.data || b;
+        return String(da.annotationSortIndex || "").localeCompare(String(db.annotationSortIndex || ""));
+      });
+
+    const groupsMap = new Map();
+    for (const rec of sorted) {
+      const d = rec.raw?.data || rec.data || rec;
+      const text = String(d.annotationText || "").replace(/\s+/g, " ").trim();
+      const comment = String(d.annotationComment || "").replace(/\s+/g, " ").trim();
+      const finalText = text || comment;
+      if (!finalText) continue;
+      const reason = text ? comment : "";
+
+      let pageIndex = 0;
+      try {
+        const pos = typeof d.annotationPosition === "string" ? JSON.parse(d.annotationPosition) : d.annotationPosition;
+        if (pos && Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0) pageIndex = pos.pageIndex;
+      } catch (_) {}
+      const pageLabel = String(d.annotationPageLabel || "").trim() || String(pageIndex + 1);
+      const hex = VisualBookCore.parseColorHexLoose(d.annotationColor || "") || "#64748B";
+      const slot = VisualBookCore.matchHexToActiveSlot(hex, "", slots) || {
+        num: "custom",
+        hex,
+        name: hex,
+        label: "Manual Highlight",
+        emoji: "🎨",
+      };
+
+      const annKey = rec.key || d.key || "";
+      const attKey = rec.parentItem || d.parentItem || "";
+      const libNum = rec.libraryID || libraryID;
+      let linkUrl = "";
+      if (!isLocalApi && libNum && annKey) {
+        linkUrl = `obsidian://zotflow?type=open-annotation&libraryID=${encodeURIComponent(String(libNum))}&key=${encodeURIComponent(String(annKey))}`;
+      } else if (attKey) {
+        linkUrl = annKey
+          ? `zotero://open-pdf/${zLibPath}/items/${attKey}?page=${pageIndex + 1}&annotation=${annKey}`
+          : `zotero://open-pdf/${zLibPath}/items/${attKey}?page=${pageIndex + 1}`;
+      }
+
+      const gKey = String(slot.num || slot.hex);
+      if (!groupsMap.has(gKey)) {
+        groupsMap.set(gKey, {
+          slot: { num: slot.num, hex: slot.hex, name: slot.name, label: slot.label, emoji: slot.emoji },
+          takeaways: [],
+          quotes: [],
+        });
+      }
+      groupsMap.get(gKey).quotes.push({ text: finalText, reason, pageLabel, linkUrl });
+    }
+
+    const order = slots.map((s) => String(s.num));
+    return [...groupsMap.values()].sort((a, b) => {
+      const ia = order.indexOf(String(a.slot.num));
+      const ib = order.indexOf(String(b.slot.num));
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return String(a.slot.name).localeCompare(String(b.slot.name));
+    });
+  }
+
+  async buildOfflineVisualBook({ zCtx = null, preferredNote = null } = {}) {
+    const taxonomy = this.resolveActiveTaxonomy();
+    const activeNote = this.getActiveMarkdownFile(preferredNote);
+    const resolvedZCtx = zCtx || this.resolveZoteroContext();
+
+    let noteGroups = [];
+    if (activeNote instanceof TFile && !zCtx) {
+      const content = await this.app.vault.cachedRead(activeNote);
+      noteGroups = VisualBookCore.extractMarkdownHighlightsForOfflineBook(content, taxonomy, {
+        fallbackLinkUrl: `[[${activeNote.path}]]`,
+      });
+    }
+
+    let zGroups = [];
+    let sourceLabel = "";
+    if (resolvedZCtx) {
+      const zfAnns = await this.readZotFlowAnnotationsFromIndexedDB(resolvedZCtx);
+      if (zfAnns.length) {
+        zGroups = this.convertZoteroAnnotationsToGroups(zfAnns, taxonomy, {
+          libraryID: resolvedZCtx.libraryID || this.getDefaultZoteroLibraryId(),
+          isLocalApi: false,
+        });
+        sourceLabel = "ZotFlow PDF Annotations";
+      } else {
+        const localAnns = await this.readZoteroLocalApiAnnotations(resolvedZCtx);
+        if (localAnns.length) {
+          zGroups = this.convertZoteroAnnotationsToGroups(localAnns, taxonomy, {
+            isLocalApi: true,
+          });
+          sourceLabel = "Zotero Local API Annotations";
+        }
+      }
+    }
+
+    const groups = noteGroups.length ? noteGroups : zGroups;
+    if (noteGroups.length && zGroups.length) {
+      sourceLabel = "Active Note Highlights";
+    } else if (noteGroups.length) {
+      sourceLabel = "Active Note Highlights";
+    }
+
+    if (!groups.length) {
+      new Notice(
+        "No existing color-coded highlights found in the active note, ZotFlow cache, or Zotero Local API."
+      );
+      return;
+    }
+
+    const noteMeta = this.extractMetadataFromNote(activeNote, resolvedZCtx?.title || activeNote?.basename || "Document");
+    const totalQuotes = groups.reduce((acc, g) => acc + g.quotes.length, 0);
+
+    new OfflineVisualBookModal(this.app, {
+      title: noteMeta.title,
+      groups,
+      sourceSummary: sourceLabel,
+      defaultLayout: this.settings.visualBookLayout,
+      defaultTheme: this.settings.visualBookTheme,
+      onConfirm: async ({ layout, theme }) => {
+        this.settings.visualBookLayout = layout;
+        this.settings.visualBookTheme = theme;
+        await this.saveSettings();
+
+        const linkedPdf = activeNote ? this.findLinkedPdfInMarkdown(activeNote) : null;
+        const vbInput = {
+          title: noteMeta.title,
+          subtitle: noteMeta.subtitle,
+          citekey: noteMeta.citekey,
+          citation: noteMeta.citation,
+          sourceNotePath: activeNote ? activeNote.path : "",
+          pdfPath: linkedPdf ? linkedPdf.path : "",
+          zoteroParentKey: noteMeta.zoteroKey || (resolvedZCtx && !resolvedZCtx.attachmentOnly ? resolvedZCtx.key : ""),
+          zoteroLibPath: "library",
+          thesis: "",
+          modelLabel: "",
+          dateISO: new Date().toISOString().slice(0, 10),
+          stats: { verified: totalQuotes, skipped: 0, pagesScanned: 0, mode: "offline" },
+          groups,
+        };
+        await this.generateAndSaveVisualBook({
+          vbInput,
+          layout,
+          theme,
+          sourceNote: activeNote,
+          zCtx: resolvedZCtx,
+          titleMeta: noteMeta,
+        });
+      },
+    }).open();
+  }
+
+  findExistingVisualBookByZoteroKey(zoteroKey) {
+    const target = String(zoteroKey || "").trim().toUpperCase();
+    if (!target) return null;
+    const files = this.app.vault.getFiles ? this.app.vault.getFiles() : [];
+    for (const f of files) {
+      if (!f || !String(f.path || "").toLowerCase().endsWith(".excalidraw.md")) continue;
+      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter;
+      const zk = fm && String(fm.zotero_key || fm["zotero-key"] || "").trim().toUpperCase();
+      if (zk && zk === target) return f;
+    }
+    return null;
+  }
+
+  async handleProtocolAction(params) {
+    const p = params && typeof params === "object" ? params : {};
+    const action = String(p.action || "").trim().toLowerCase();
+    if (action !== "visual-book") {
+      new Notice(`Taxonomy PDF Triage: unsupported URI action "${action || "(none)"}".`);
+      return;
+    }
+    const rawKey = String(p.key || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{8}$/.test(rawKey)) {
+      new Notice("Taxonomy PDF Triage: valid Zotero item key is required.");
+      return;
+    }
+    const openExisting = String(p.openExisting || "").trim().toLowerCase();
+    if (openExisting === "1" || openExisting === "true") {
+      const existing = this.findExistingVisualBookByZoteroKey(rawKey);
+      if (existing) {
+        await this.openVisualBookFile(existing);
+        new Notice(`🎨 Opened Visual Book: ${existing.basename}`);
+        return;
+      }
+    }
+
+    const libID = String(p.libraryID || "").trim();
+    const mode = String(p.mode || "ai").trim().toLowerCase();
+    const zCtx = this.buildZoteroContextFromKey(rawKey, libID, null, false, rawKey);
+    if (mode === "offline") {
+      await this.buildOfflineVisualBook({ zCtx });
+    } else {
+      await this.analyzeZoteroPdf(zCtx, { forceVisualBook: true });
+    }
   }
 }
 

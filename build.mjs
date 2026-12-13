@@ -2,20 +2,24 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
 execFileSync(process.execPath, ["--check", "src/core/triage-core.js"], { stdio: "inherit" });
+execFileSync(process.execPath, ["--check", "src/core/visual-book-core.js"], { stdio: "inherit" });
 execFileSync(process.execPath, ["--check", "src/main.js"], { stdio: "inherit" });
 
 const coreSrc = fs.readFileSync("src/core/triage-core.js", "utf8");
+const vbSrc = fs.readFileSync("src/core/visual-book-core.js", "utf8");
 const mainSrc = fs.readFileSync("src/main.js", "utf8");
 
-const banner = [
+const bundled = [
   "/* Taxonomy PDF Triage for Obsidian (MIT) — bundled build */",
   "const TriageCore = (() => {",
   "  const module = { exports: {} };",
-].join("\n");
-
-const bundled = [
-  banner,
   coreSrc,
+  "  return module.exports;",
+  "})();",
+  "",
+  "const VisualBookCore = (() => {",
+  "  const module = { exports: {} };",
+  vbSrc,
   "  return module.exports;",
   "})();",
   "",
