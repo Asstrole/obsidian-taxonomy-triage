@@ -238,7 +238,8 @@ const TriageCore = (() => {
       if (seen.has(id)) continue;
       seen.add(id);
       const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
-      const enabled = p.enabled !== false;
+      const archived = Boolean(p.archived);
+      const enabled = archived ? false : p.enabled !== false;
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
@@ -247,7 +248,7 @@ const TriageCore = (() => {
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({ id, name, enabled, color, objective, contextBrief, sources, lensEntries, lenses });
+      out.push({ id, name, enabled, archived, color, objective, contextBrief, sources, lensEntries, lenses });
     }
     return out;
   }
@@ -1547,8 +1548,11 @@ const TriageCore = (() => {
     const skipped = [];
     const verifiedById = new Map();
     const keptRangesByPage = new Map(); // pageIndex -> [{ start, end, order }]
+    const keptTextKeys = new Set(); // intra-document exact quote dedup across pages
     const takeawaysBySlot = new Map();
     let droppedTakeaways = 0;
+    let autoHealedChunks = 0;
+    const enableAutoHeal = opts.autoHealThinChunks !== false;
 
     for (let k = 0; k < chunks.length; k++) {
       if (typeof isCancelled === "function" && isCancelled()) {
@@ -1558,124 +1562,168 @@ const TriageCore = (() => {
         onProgress({ chunkIndex: k, totalChunks: chunks.length, pagesScanned: pageList.length });
       }
       const chunk = chunks[k];
-      const prompt = buildPrompt(chunk, taxonomy, {
+      const basePrompt = buildPrompt(chunk, taxonomy, {
         maxPerPage: opts.maxPerPage,
         activeProfiles: opts.activeProfiles || null,
       });
-      let parsed = null;
-      for (let parseTry = 0; parseTry < 2; parseTry++) {
-        if (typeof isCancelled === "function" && isCancelled()) {
-          throw new Error("Triage cancelled");
-        }
-        const raw = await llm(prompt, chunk);
-        try {
-          parsed = parseLLMJson(raw);
-          break;
-        } catch (parseErr) {
-          if (parseTry === 1) {
-            throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+      const chunkBodyChars = (Array.isArray(chunk.texts) ? chunk.texts : []).reduce(
+        (sum, t) => sum + String(t || "").trim().length,
+        0
+      );
+
+      const processChunkPass = async (promptObj, passSuffix) => {
+        let parsed = null;
+        for (let parseTry = 0; parseTry < 2; parseTry++) {
+          if (typeof isCancelled === "function" && isCancelled()) {
+            throw new Error("Triage cancelled");
           }
-        }
-      }
-
-      const idMap = new Map();
-      const chunkPageSet = new Set(chunk.pages);
-
-      for (const h of parsed.highlights) {
-        if (!h || typeof h !== "object") continue;
-        const slotNum = String(h.slot || "").trim();
-        const quote = String(h.quote || "").trim();
-        const claimedPageNum = Number(h.page) || 0;
-        const rawId = String(h.id || "");
-        const prefixedId = `c${k}_${rawId || String(highlights.length + skipped.length + 1)}`;
-
-        if (!activeSlotMap.has(slotNum)) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "disabled-or-unknown-slot" });
-          continue;
-        }
-        if (normalizeKey(quote).length < MIN_KEY_LEN) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "too-short" });
-          continue;
-        }
-        const noiseReason = isNoiseHighlight(quote);
-        if (noiseReason) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: noiseReason });
-          continue;
-        }
-
-        const searchOrder = [];
-        const claimedPage = pageByNum.get(claimedPageNum);
-        if (claimedPage) searchOrder.push(claimedPage);
-        for (const cp of chunk.pages) {
-          if (cp !== claimedPage) searchOrder.push(cp);
-        }
-        for (const ap of pageList) {
-          if (!chunkPageSet.has(ap) && ap !== claimedPage) searchOrder.push(ap);
-        }
-
-        let matched = null;
-        let matchedPage = null;
-        for (const candidate of searchOrder) {
-          const m = matchQuote(candidate, quote);
-          if (m) {
-            matched = m;
-            matchedPage = candidate;
+          const raw = await llm(promptObj, chunk);
+          try {
+            parsed = parseLLMJson(raw);
             break;
+          } catch (parseErr) {
+            if (parseTry === 1) {
+              throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+            }
           }
         }
 
-        if (!matched || !matchedPage) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "not-verbatim" });
-          continue;
+        const idMap = new Map();
+        const chunkPageSet = new Set(chunk.pages);
+        const passVerified = [];
+        const passSkipped = [];
+
+        for (const h of parsed.highlights) {
+          if (!h || typeof h !== "object") continue;
+          const slotNum = String(h.slot || "").trim();
+          const quote = String(h.quote || "").trim();
+          const claimedPageNum = Number(h.page) || 0;
+          const rawId = String(h.id || "");
+          const prefixedId = `c${k}${passSuffix}_${rawId || String(highlights.length + passVerified.length + skipped.length + passSkipped.length + 1)}`;
+
+          if (!activeSlotMap.has(slotNum)) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "disabled-or-unknown-slot" });
+            continue;
+          }
+          const qNormKey = normalizeKey(quote);
+          if (qNormKey.length < MIN_KEY_LEN) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "too-short" });
+            continue;
+          }
+          const noiseReason = isNoiseHighlight(quote);
+          if (noiseReason) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: noiseReason });
+            continue;
+          }
+          if (keptTextKeys.has(qNormKey)) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "duplicate" });
+            continue;
+          }
+
+          const searchOrder = [];
+          const claimedPage = pageByNum.get(claimedPageNum);
+          if (claimedPage) searchOrder.push(claimedPage);
+          for (const cp of chunk.pages) {
+            if (cp !== claimedPage) searchOrder.push(cp);
+          }
+          for (const ap of pageList) {
+            if (!chunkPageSet.has(ap) && ap !== claimedPage) searchOrder.push(ap);
+          }
+
+          let matched = null;
+          let matchedPage = null;
+          for (const candidate of searchOrder) {
+            const m = matchQuote(candidate, quote);
+            if (m) {
+              matched = m;
+              matchedPage = candidate;
+              break;
+            }
+          }
+
+          if (!matched || !matchedPage) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "not-verbatim" });
+            continue;
+          }
+
+          const existingRanges = keptRangesByPage.get(matchedPage.pageIndex) || [];
+          const isDup = existingRanges.some(
+            (r) => r.order === matched.order && rangeOverlapRatio(r.start, r.end, matched.start, matched.end) >= 0.5
+          );
+          if (isDup) {
+            passSkipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "duplicate" });
+            continue;
+          }
+
+          const rects = rectsForItems(matchedPage.items, matched.itemIdxs);
+          if (!rects.length) {
+            passSkipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "not-verbatim" });
+            continue;
+          }
+
+          const text = textForItems(matchedPage.items, matched.itemIdxs);
+          const firstItem = matchedPage.items[matched.itemIdxs[0]];
+          const offset = firstItem && typeof firstItem.offset === "number" ? firstItem.offset : matched.itemIdxs[0];
+          const sortIndex = sortIndexFor(matchedPage.pageIndex, offset, rects, matchedPage.view);
+          const pageLabel = matchedPage.label != null && String(matchedPage.label).trim() !== ""
+            ? String(matchedPage.label)
+            : String(matchedPage.pageIndex + 1);
+          const actualPageNum = matchedPage.pageIndex + 1;
+          const relocatedFrom = claimedPageNum && claimedPageNum !== actualPageNum ? claimedPageNum : null;
+
+          existingRanges.push({ start: matched.start, end: matched.end, order: matched.order });
+          keptRangesByPage.set(matchedPage.pageIndex, existingRanges);
+          keptTextKeys.add(qNormKey);
+
+          const rec = {
+            id: prefixedId,
+            pageIndex: matchedPage.pageIndex,
+            pageLabel,
+            slot: slotNum,
+            quote,
+            text,
+            rects,
+            sortIndex,
+            reason: String(h.reason || "").trim(),
+            order: matched.order,
+            relocatedFrom,
+          };
+          passVerified.push(rec);
+          verifiedById.set(prefixedId, rec);
+          if (rawId) idMap.set(rawId, prefixedId);
         }
 
-        const existingRanges = keptRangesByPage.get(matchedPage.pageIndex) || [];
-        const isDup = existingRanges.some(
-          (r) => r.order === matched.order && rangeOverlapRatio(r.start, r.end, matched.start, matched.end) >= 0.5
-        );
-        if (isDup) {
-          skipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "duplicate" });
-          continue;
+        return { parsed, idMap, passVerified, passSkipped };
+      };
+
+      let passRes = await processChunkPass(basePrompt, "");
+      const notVerbatimCount = passRes.passSkipped.filter((s) => s.reason === "not-verbatim").length;
+      if (
+        enableAutoHeal &&
+        chunkBodyChars >= 1800 &&
+        passRes.passVerified.length === 0 &&
+        (passRes.parsed.highlights.length === 0 || notVerbatimCount >= 2)
+      ) {
+        const healPrompt = Object.assign({}, basePrompt, {
+          system:
+            basePrompt.system +
+            "\n\nSELF-CORRECTION: Your previous pass over this substantive chunk yielded 0 exact verbatim matches (quotes were either missing or paraphrased). Copy 2 to 6 exact, unmodified complete sentences character-for-character verbatim from the page text below (zero paraphrasing, zero ellipses).",
+        });
+        try {
+          const retryRes = await processChunkPass(healPrompt, "r");
+          if (retryRes.passVerified.length > 0) {
+            autoHealedChunks++;
+            passRes = retryRes;
+          }
+        } catch (_) {
+          // Keep original pass result if heal pass errors
         }
-
-        const rects = rectsForItems(matchedPage.items, matched.itemIdxs);
-        if (!rects.length) {
-          skipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "not-verbatim" });
-          continue;
-        }
-
-        const text = textForItems(matchedPage.items, matched.itemIdxs);
-        const firstItem = matchedPage.items[matched.itemIdxs[0]];
-        const offset = firstItem && typeof firstItem.offset === "number" ? firstItem.offset : matched.itemIdxs[0];
-        const sortIndex = sortIndexFor(matchedPage.pageIndex, offset, rects, matchedPage.view);
-        const pageLabel = matchedPage.label != null && String(matchedPage.label).trim() !== ""
-          ? String(matchedPage.label)
-          : String(matchedPage.pageIndex + 1);
-        const actualPageNum = matchedPage.pageIndex + 1;
-        const relocatedFrom = claimedPageNum && claimedPageNum !== actualPageNum ? claimedPageNum : null;
-
-        existingRanges.push({ start: matched.start, end: matched.end, order: matched.order });
-        keptRangesByPage.set(matchedPage.pageIndex, existingRanges);
-
-        const rec = {
-          id: prefixedId,
-          pageIndex: matchedPage.pageIndex,
-          pageLabel,
-          slot: slotNum,
-          quote,
-          text,
-          rects,
-          sortIndex,
-          reason: String(h.reason || "").trim(),
-          order: matched.order,
-          relocatedFrom,
-        };
-        highlights.push(rec);
-        verifiedById.set(prefixedId, rec);
-        if (rawId) idMap.set(rawId, prefixedId);
       }
 
-      for (const tw of parsed.takeaways) {
+      highlights.push(...passRes.passVerified);
+      skipped.push(...passRes.passSkipped);
+
+      for (const tw of passRes.parsed.takeaways) {
         if (!tw || typeof tw !== "object") continue;
         const slotNum = String(tw.slot || "").trim();
         const twText = String(tw.text || "").trim();
@@ -1686,7 +1734,10 @@ const TriageCore = (() => {
         const refs = Array.isArray(tw.highlightIds) ? tw.highlightIds : [];
         const validRefs = [];
         for (const r of refs) {
-          const mapped = idMap.get(String(r)) || (verifiedById.has(`c${k}_${r}`) ? `c${k}_${r}` : null);
+          const mapped =
+            passRes.idMap.get(String(r)) ||
+            (verifiedById.has(`c${k}_${r}`) ? `c${k}_${r}` : null) ||
+            (verifiedById.has(`c${k}r_${r}`) ? `c${k}r_${r}` : null);
           if (mapped && !validRefs.includes(mapped)) {
             validRefs.push(mapped);
           }
@@ -1714,8 +1765,11 @@ const TriageCore = (() => {
       bySlot[h.slot] = (bySlot[h.slot] || 0) + 1;
     }
 
+    const bodyPagesCount = new Set(chunks.flatMap((c) => c.pages.map((p) => p.pageIndex))).size;
+
     return {
       pagesScanned: pageList.length,
+      bodyPagesScanned: bodyPagesCount,
       chunks: chunks.length,
       highlights,
       skipped,
@@ -1725,7 +1779,209 @@ const TriageCore = (() => {
         skipped: skipped.length,
         bySlot,
         droppedTakeaways,
+        autoHealedChunks,
       },
+    };
+  }
+
+  // ── Lightweight On-the-Fly Self-Auditor (Zero Extra LLM Cost) ─────────────
+
+  function auditTriagePlan(plan, { pages = null, taxonomy = null, synthesis = null, activeProfiles = null } = {}) {
+    const hl = Array.isArray(plan && plan.highlights) ? plan.highlights : [];
+    const sk = Array.isArray(plan && plan.skipped) ? plan.skipped : [];
+    const verified = hl.length;
+    const skipped = sk.length;
+    const precisionPct = verified + skipped > 0 ? Math.round((1000 * verified) / (verified + skipped)) / 10 : 100;
+
+    // Identify substantive body pages
+    let bodyPageIndices = [];
+    if (Array.isArray(pages) && pages.length) {
+      let seenRefs = false;
+      for (let idx = 0; idx < pages.length; idx++) {
+        const raw = pageDisplayText(pages[idx]);
+        let disp = sanitizePromptPageText(raw);
+        const trimmed = trimReferencesTail(disp, { pageIndex: idx, totalPages: pages.length });
+        if (trimmed.trimmed) {
+          seenRefs = true;
+          disp = trimmed.text;
+          if (disp.length >= 45) bodyPageIndices.push(pages[idx].pageIndex);
+          continue;
+        }
+        if (isBibliographyPageText(disp, { pageIndex: idx, totalPages: pages.length, seenReferences: seenRefs })) {
+          seenRefs = true;
+          continue;
+        }
+        if (disp.length >= 300) bodyPageIndices.push(pages[idx].pageIndex);
+      }
+      if (!bodyPageIndices.length) bodyPageIndices = pages.map((p) => p.pageIndex);
+    } else {
+      const total = Math.max(1, Number((plan && (plan.bodyPagesScanned || plan.pagesScanned)) || 0));
+      for (let i = 0; i < total; i++) bodyPageIndices.push(i);
+    }
+
+    const coveredSet = new Set(hl.map((h) => Number(h.pageIndex)));
+    const bodyPages = bodyPageIndices.length;
+    const bodyCovered = bodyPageIndices.filter((pi) => coveredSet.has(pi)).length;
+    const bodyCoveragePct = bodyPages > 0 ? Math.round((1000 * bodyCovered) / bodyPages) / 10 : 100;
+
+    // Longest consecutive unhighlighted body-page gap
+    let maxGap = 0;
+    let maxGapRange = null;
+    let runStart = null;
+    let runLen = 0;
+    for (let i = 0; i < bodyPageIndices.length; i++) {
+      const pi = bodyPageIndices[i];
+      if (!coveredSet.has(pi)) {
+        if (runLen === 0) runStart = pi + 1;
+        runLen++;
+        if (runLen > maxGap) {
+          maxGap = runLen;
+          maxGapRange = [runStart, pi + 1];
+        }
+      } else {
+        runLen = 0;
+      }
+    }
+
+    // Slot balance & gap-slot drift heuristic
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false
+    );
+    const slotByNum = new Map(activeSlots.map((s) => [String(s.num), s]));
+    const bySlot = {};
+    let suspectedGapDriftCount = 0;
+    const gapCueRe = /\b(?:future|further|gap|gaps|remain|remains|unclear|unknown|unexplored|limit|limitation|limitations|challenge|challenges|hurdle|unresolved|open\s+question|warrant|merit|need\s+(?:for|to)|caveat|shortcoming|debate|question|tension|paradox|lack(?:s|ing)?)\b/i;
+
+    for (const h of hl) {
+      const k = String(h.slot);
+      bySlot[k] = (bySlot[k] || 0) + 1;
+      const slotMeta = slotByNum.get(k);
+      if (slotMeta && /\b(?:gap|further\s+research|future)\b/i.test(String(slotMeta.label || ""))) {
+        if (!gapCueRe.test(String(h.text || ""))) {
+          suspectedGapDriftCount++;
+        }
+      }
+    }
+    const slotsUsed = Object.keys(bySlot).length;
+    let dominantSlot = null;
+    let dominantCount = 0;
+    for (const [k, v] of Object.entries(bySlot)) {
+      if (v > dominantCount) {
+        dominantCount = v;
+        dominantSlot = k;
+      }
+    }
+    const dominantPct = verified > 0 ? Math.round((1000 * dominantCount) / verified) / 10 : 0;
+
+    // Pass 2 lens grounding & identical anchor-set check
+    const profiles = resolveActiveProfilesArg(null, activeProfiles);
+    const connList = Array.isArray(synthesis && synthesis.projectConnectionsList)
+      ? synthesis.projectConnectionsList
+      : Array.isArray(plan && plan.projectConnectionsList)
+      ? plan.projectConnectionsList
+      : [];
+    const expectedLenses = profiles.reduce((sum, p) => sum + (p.lenses ? p.lenses.length : 0), 0);
+    const groundedLenses = connList.reduce((sum, blk) => sum + (Array.isArray(blk.items) ? blk.items.length : 0), 0);
+    let identicalAnchorSets = 0;
+    for (const blk of connList) {
+      const items = Array.isArray(blk.items) ? blk.items : [];
+      if (items.length >= 3) {
+        const sigs = items.map((it) => (Array.isArray(it.highlightIds) ? [...it.highlightIds].sort().join(",") : ""));
+        if (sigs[0] && sigs.every((sg) => sg === sigs[0])) {
+          identicalAnchorSets++;
+        }
+      }
+    }
+
+    const warnings = [];
+    if (verified === 0) {
+      warnings.push({ code: "zero-highlights", severity: "warn", message: "0 verified highlights produced." });
+    } else {
+      if (verified + skipped >= 5 && precisionPct < 60) {
+        warnings.push({
+          code: "low-precision",
+          severity: "warn",
+          message: `Low verbatim precision (${precisionPct}% — ${skipped} candidates dropped). Consider a stronger model or cleaner OCR.`,
+        });
+      }
+      if (bodyPages >= 6 && bodyCoveragePct < 55) {
+        warnings.push({
+          code: "low-coverage",
+          severity: "warn",
+          message: `Low body-page coverage (${bodyCovered}/${bodyPages} pages, ${bodyCoveragePct}%).`,
+        });
+      }
+      if (maxGap >= 4 && maxGapRange) {
+        warnings.push({
+          code: "page-gap",
+          severity: "warn",
+          message: `${maxGap} consecutive unhighlighted body pages (pp. ${maxGapRange[0]}–${maxGapRange[1]}).`,
+        });
+      }
+      if (bodyPages >= 6 && verified / bodyPages < 0.45) {
+        warnings.push({
+          code: "low-yield",
+          severity: "warn",
+          message: `Thin highlight density (${verified} highlights across ${bodyPages} body pages).`,
+        });
+      }
+      if (verified >= 10 && activeSlots.length >= 4 && dominantPct >= 50) {
+        const domName = (slotByNum.get(dominantSlot) && slotByNum.get(dominantSlot).name) || `Slot ${dominantSlot}`;
+        warnings.push({
+          code: "slot-skew",
+          severity: "warn",
+          message: `Heavy category skew: ${dominantPct}% of highlights concentrated in ${domName}.`,
+        });
+      }
+      if (suspectedGapDriftCount >= 3) {
+        warnings.push({
+          code: "gap-slot-drift",
+          severity: "warn",
+          message: `${suspectedGapDriftCount} Knowledge Gaps highlights lack explicit gap/future-study language — spot-check slot assignment.`,
+        });
+      }
+      if (identicalAnchorSets > 0) {
+        warnings.push({
+          code: "identical-lens-anchors",
+          severity: "info",
+          message: "All lenses in a Why It Matters block cited the exact same passage set — verify lens specificity.",
+        });
+      }
+    }
+
+    const autoHealed = Number((plan && plan.stats && plan.stats.autoHealedChunks) || 0);
+    const warnCount = warnings.filter((w) => w.severity === "warn").length;
+    const status = warnCount > 0 ? "warn" : "healthy";
+    const summaryBadge =
+      status === "healthy"
+        ? `✅ Healthy · ${Math.round(bodyCoveragePct)}% cov · ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}${autoHealed ? ` · ${autoHealed} healed` : ""}`
+        : `⚠️ ${warnCount} check${warnCount === 1 ? "" : "s"} · ${Math.round(bodyCoveragePct)}% cov · ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}`;
+
+    return {
+      status,
+      verified,
+      skipped,
+      precisionPct,
+      bodyPages,
+      bodyCovered,
+      bodyCoveragePct,
+      maxGap,
+      maxGapRange,
+      slotsUsed,
+      activeSlotCount: activeSlots.length,
+      bySlot,
+      dominantSlot,
+      dominantPct,
+      suspectedGapDriftCount,
+      lensStats: {
+        expectedLenses,
+        groundedLenses,
+        droppedConnections: Number((synthesis && synthesis.droppedConnections) || 0),
+        identicalAnchorSets,
+      },
+      autoHealedChunks: autoHealed,
+      warnings,
+      summaryBadge,
     };
   }
 
@@ -2070,7 +2326,131 @@ const TriageCore = (() => {
     return s ? `${block}\n\n${s}` : `${block}\n`;
   }
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
+  function dedupeHighlightsByPage(highlights) {
+    const out = [];
+    const seen = new Set();
+    for (const h of Array.isArray(highlights) ? highlights : []) {
+      if (!h) continue;
+      const key = String(h.pageLabel != null && String(h.pageLabel).trim() !== "" ? h.pageLabel : (h.pageIndex || 0) + 1);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(h);
+    }
+    return out;
+  }
+
+  function buildObsidianTaxonomyKeyBlock(taxonomy, includeSet = null) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+    if (!slots.length) return "";
+    const lines = [
+      "> [!info]- 🎨 Color Taxonomy Key",
+      "> | Slot | Color | Meaning |",
+      "> | :---: | :--- | :--- |",
+    ];
+    for (const s of slots) {
+      const hex = validHex(s.hex, "#888888");
+      const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
+      const label = String(s.label || "").replace(/\|/g, "/");
+      lines.push(`> | \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** (\`${hex}\`) | ${label} |`);
+    }
+    return lines.join("\n");
+  }
+
+  function buildObsidianObjectiveBriefBlocks(profiles) {
+    const list = normalizeResearchProfiles(profiles).filter(
+      (p) => p.enabled !== false && !p.archived && (p.objective || p.contextBrief || p.lensEntries.length)
+    );
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const calloutType = i === 0 ? "tnt-objective" : `tnt-objective-${i + 1}`;
+      const lines = [`> [!${calloutType}]- 📋 Research Objective Brief — ${p.name}`];
+      if (p.objective) lines.push(`> **Overarching Framework / Goal:** ${p.objective}`);
+      if (p.contextBrief) {
+        lines.push(">", `> **Primed Framework Brief:** ${p.contextBrief.replace(/\r?\n+/g, " ")}`);
+      }
+      if (p.lensEntries.length) {
+        lines.push(">", "> **Analytical Lenses:**");
+        for (const l of p.lensEntries) {
+          lines.push(l.description ? `> - **${l.name}:** ${l.description}` : `> - **${l.name}**`);
+        }
+      }
+      if (p.sources.length) {
+        const srcNames = p.sources.map((s) => s.title || s.path || s.key).filter(Boolean);
+        if (srcNames.length) lines.push(">", `> **Context Sources:** ${srcNames.join(" · ")}`);
+      }
+      out.push(lines.join("\n"));
+    }
+    return out;
+  }
+
+  function buildZoteroTaxonomyKeyHTML(taxonomy, includeSet = null) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+    if (!slots.length) return "";
+    const rows = slots.map((s) => {
+      const hex = validHex(s.hex, "#888888");
+      const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+      const name = s.name || `Slot ${s.num}`;
+      const meaning = s.label ? ` — ${escapeHtml(s.label)}` : "";
+      return `<li><p><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(s.emoji || "🏷️")} ${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
+    });
+    return `<blockquote><h2>🎨 Color Taxonomy Key</h2><ul>${rows.join("")}</ul></blockquote>`;
+  }
+
+  function buildZoteroObjectiveBriefHTML(profiles) {
+    const list = normalizeResearchProfiles(profiles).filter(
+      (p) => p.enabled !== false && !p.archived && (p.objective || p.contextBrief || p.lensEntries.length)
+    );
+    const blocks = [];
+    for (const p of list) {
+      const hex = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
+      const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+      const inner = [
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}">📋 Research Objective Brief — ${escapeHtml(p.name)}</span></span></h2>`,
+      ];
+      if (p.objective) inner.push(`<p><strong>Overarching Framework / Goal:</strong> ${escapeHtml(p.objective)}</p>`);
+      if (p.contextBrief) inner.push(`<p><strong>Primed Framework Brief:</strong> ${escapeHtml(p.contextBrief)}</p>`);
+      if (p.lensEntries.length) {
+        const lRows = p.lensEntries.map((l) =>
+          l.description
+            ? `<li><p><strong>${escapeHtml(l.name)}:</strong> ${escapeHtml(l.description)}</p></li>`
+            : `<li><p><strong>${escapeHtml(l.name)}</strong></p></li>`
+        );
+        inner.push(`<p><strong>Analytical Lenses:</strong></p><ul>${lRows.join("")}</ul>`);
+      }
+      if (p.sources.length) {
+        const srcNames = p.sources.map((s) => s.title || s.path || s.key).filter(Boolean);
+        if (srcNames.length) inner.push(`<p><strong>Context Sources:</strong> ${escapeHtml(srcNames.join(" · "))}</p>`);
+      }
+      inner.push("</blockquote>");
+      blocks.push(inner.join(""));
+    }
+    return blocks.join("");
+  }
+
+  function formatObsidianSummary(
+    plan,
+    taxonomy,
+    {
+      title = "Document",
+      linkFor = null,
+      provider = "",
+      model = "",
+      dateISO = "",
+      includeSlots = null,
+      projectConnections = null,
+      projectConnectionsList = null,
+      visualLinks = null,
+      includeTaxonomyKey = "off",
+      includeObjectiveBrief = "off",
+      activeProfiles = null,
+      audit = null,
+    } = {}
+  ) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -2090,6 +2470,7 @@ const TriageCore = (() => {
     metaParts.push(dateStr);
     metaParts.push(`${filteredHighlights.length} verified`);
     metaParts.push(`${(plan.skipped || []).length} skipped`);
+    if (audit && audit.summaryBadge) metaParts.push(audit.summaryBadge);
     metaParts.push("AI first pass: verify before citing");
 
     const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
@@ -2112,10 +2493,17 @@ const TriageCore = (() => {
       headerLines.push(`> **Visual Outputs:** ${validVisualLinks.join(" · ")}`);
     }
 
+    const keyPos = String(includeTaxonomyKey || "off").toLowerCase();
+    const briefPos = String(includeObjectiveBrief || "off").toLowerCase();
+    const taxKeyBlock = keyPos === "top" || keyPos === "bottom" ? buildObsidianTaxonomyKeyBlock(taxonomy, includeSet) : "";
+    const briefBlocks = briefPos === "top" || briefPos === "bottom" ? buildObsidianObjectiveBriefBlocks(activeProfiles) : [];
+
     const blocks = [
       SUMMARY_START,
       headerLines.join("\n"),
     ];
+    if (keyPos === "top" && taxKeyBlock) blocks.push(taxKeyBlock);
+    if (briefPos === "top" && briefBlocks.length) blocks.push(...briefBlocks);
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -2135,10 +2523,8 @@ const TriageCore = (() => {
       if (slotTw.length) {
         lines.push("> **Takeaways**");
         for (const tw of slotTw) {
-          const links = (tw.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => mkLink(h));
+          const uniqHl = dedupeHighlightsByPage((tw.highlightIds || []).map((id) => byId.get(id)).filter(Boolean));
+          const links = uniqHl.map((h) => mkLink(h));
           const suffix = links.length ? ` (${links.join(", ")})` : "";
           lines.push(`> - ${tw.text}${suffix}`);
         }
@@ -2170,10 +2556,10 @@ const TriageCore = (() => {
       if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
-          const validLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => mkLink(h));
+          const uniqHl = dedupeHighlightsByPage(
+            (Array.isArray(it.highlightIds) ? it.highlightIds : []).map((id) => byId.get(id)).filter(Boolean)
+          );
+          const validLinks = uniqHl.map((h) => mkLink(h));
           if (!validLinks.length) return null;
           return { lens: it.lens || "Project Lens", text: it.text, links: validLinks };
         })
@@ -2189,6 +2575,9 @@ const TriageCore = (() => {
       }
     }
 
+    if (briefPos === "bottom" && briefBlocks.length) blocks.push(...briefBlocks);
+    if (keyPos === "bottom" && taxKeyBlock) blocks.push(taxKeyBlock);
+
     blocks.push(SUMMARY_END);
     return blocks.join("\n\n");
   }
@@ -2203,7 +2592,25 @@ const TriageCore = (() => {
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
+  function formatZoteroSummaryHTML(
+    plan,
+    taxonomy,
+    {
+      title = "Document",
+      linkFor = null,
+      provider = "",
+      model = "",
+      dateISO = "",
+      includeSlots = null,
+      projectConnections = null,
+      projectConnectionsList = null,
+      visualLinks = null,
+      includeTaxonomyKey = "off",
+      includeObjectiveBrief = "off",
+      activeProfiles = null,
+      audit = null,
+    } = {}
+  ) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -2220,6 +2627,7 @@ const TriageCore = (() => {
     metaParts.push(dateStr);
     metaParts.push(`${filteredHighlights.length} verified`);
     metaParts.push(`${(plan.skipped || []).length} skipped`);
+    if (audit && audit.summaryBadge) metaParts.push(audit.summaryBadge);
     metaParts.push("AI first pass: verify before citing");
 
     const parts = [
@@ -2238,6 +2646,14 @@ const TriageCore = (() => {
     if (validVisualLinks.length) {
       parts.push(`<p><strong>🎨 Visual Outputs:</strong> ${validVisualLinks.join(" · ")}</p>`);
     }
+
+    const keyPos = String(includeTaxonomyKey || "off").toLowerCase();
+    const briefPos = String(includeObjectiveBrief || "off").toLowerCase();
+    const taxKeyHtml = keyPos === "top" || keyPos === "bottom" ? buildZoteroTaxonomyKeyHTML(taxonomy, includeSet) : "";
+    const briefHtml = briefPos === "top" || briefPos === "bottom" ? buildZoteroObjectiveBriefHTML(activeProfiles) : "";
+
+    if (keyPos === "top" && taxKeyHtml) parts.push(taxKeyHtml);
+    if (briefPos === "top" && briefHtml) parts.push(briefHtml);
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -2260,14 +2676,12 @@ const TriageCore = (() => {
       if (slotTw.length) {
         parts.push("<ul>");
         for (const tw of slotTw) {
-          const refLinks = (tw.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => {
-              const href = mkHref(h);
-              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
-              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
-            });
+          const uniqHl = dedupeHighlightsByPage((tw.highlightIds || []).map((id) => byId.get(id)).filter(Boolean));
+          const refLinks = uniqHl.map((h) => {
+            const href = mkHref(h);
+            const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+            return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+          });
           const suffix = refLinks.length ? ` ${refLinks.join(" ")}` : "";
           parts.push(`<li><p><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</p></li>`);
         }
@@ -2299,14 +2713,14 @@ const TriageCore = (() => {
       if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
-          const refLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => {
-              const href = mkHref(h);
-              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
-              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
-            });
+          const uniqHl = dedupeHighlightsByPage(
+            (Array.isArray(it.highlightIds) ? it.highlightIds : []).map((id) => byId.get(id)).filter(Boolean)
+          );
+          const refLinks = uniqHl.map((h) => {
+            const href = mkHref(h);
+            const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+            return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+          });
           if (!refLinks.length) return null;
           return { lens: it.lens || "Project Lens", text: it.text, refLinks };
         })
@@ -2328,6 +2742,716 @@ const TriageCore = (() => {
       }
     }
 
+    if (briefPos === "bottom" && briefHtml) parts.push(briefHtml);
+    if (keyPos === "bottom" && taxKeyHtml) parts.push(taxKeyHtml);
+
+    parts.push("</div>");
+    return parts.join("");
+  }
+
+  // ── Round-Trippable Codebooks, Research Objectives, Methodology Packs & Reports ─
+
+  function unescapeHtmlLoose(s) {
+    return String(s || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h[1-6]|pre|code)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+  }
+
+  function extractTaggedJsonBlock(rawText, tagNames) {
+    const raw = String(rawText || "");
+    const candidates = [raw];
+    if (/<[a-z][^>]*>/i.test(raw)) {
+      candidates.push(unescapeHtmlLoose(raw));
+    }
+    const tags = Array.isArray(tagNames) ? tagNames : [tagNames];
+    for (const text of candidates) {
+      for (const tag of tags) {
+        const escTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // 1. HTML comment marker <!-- TAG_START --> ... <!-- TAG_END -->
+        const cmRe = new RegExp(`<!--\\s*${escTag}\\s*-->([\\s\\S]*?)<!--\\s*\\/${escTag}\\s*-->`, "i");
+        const cm = cmRe.exec(text);
+        if (cm) {
+          const inner = cm[1].replace(/^[\s\S]*?```(?:json)?\s*/i, "").replace(/\s*```[\s\S]*$/, "").trim();
+          try {
+            return JSON.parse(inner);
+          } catch (_) {}
+        }
+        // 2. Fenced code block right after tag label (e.g. inside <details><summary>...tag...</summary>)
+        const detRe = new RegExp(`${escTag}[\\s\\S]{0,160}?\`\`\`(?:json)?\\s*([\\s\\S]*?)\\s*\`\`\``, "i");
+        const dm = detRe.exec(text);
+        if (dm) {
+          try {
+            return JSON.parse(dm[1].trim());
+          } catch (_) {}
+        }
+      }
+      // 3. Any fenced json block whose parsed object carries a matching schema field
+      const fenceRe = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/gi;
+      let fm;
+      while ((fm = fenceRe.exec(text)) !== null) {
+        try {
+          const obj = JSON.parse(fm[1]);
+          if (obj && typeof obj === "object") {
+            const sch = String(obj.schema || obj.tpt_schema || "").toLowerCase();
+            if (!tags.length || tags.some((t) => sch === t.toLowerCase()) || obj.palette || obj.slots || obj.objectives || obj.objective) {
+              return obj;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  function formatTaxonomyCodebookMD(taxonomy, { title = "Semantic Color Taxonomy Codebook", dateISO = "", softSlot = null } = {}) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : Array.isArray(taxonomy) ? taxonomy : DEFAULT_SLOTS);
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const payload = buildPaletteJSON(slots);
+    payload.schema = "tnt-palette-v1";
+    // Include enabled flags cleanly for Note-Taker 1.4+ compatibility
+    for (const s of slots) {
+      if (payload.slots[String(s.num)]) {
+        payload.slots[String(s.num)].enabled = s.enabled !== false;
+      }
+    }
+    if (softSlot && typeof softSlot === "object" && validHex(softSlot.hex, "")) {
+      payload.softSlot = {
+        hex: validHex(softSlot.hex, "#8E939A"),
+        name: String(softSlot.name || "Soft Gray").trim(),
+        label: String(softSlot.label || "Subtle / Default Gray").trim(),
+        enabled: softSlot.enabled !== false,
+      };
+    }
+
+    const lines = [
+      "---",
+      'tpt_schema: "tnt-palette-v1"',
+      `title: "${String(title).replace(/"/g, '\\"')}"`,
+      `updated: "${dateStr}"`,
+      "tags:",
+      "  - taxonomy-codebook",
+      "  - taxonomy-notetaker",
+      "---",
+      "",
+      `# 🎨 ${title}`,
+      "",
+      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian or Zotero).`,
+      "",
+      "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
+      "| :---: | :--- | :---: | :--- | :---: |",
+    ];
+    for (const s of slots) {
+      if (!s || !/^[1-9]$/.test(String(s.num))) continue;
+      const hex = validHex(s.hex, "#888888");
+      const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
+      const label = String(s.label || "").replace(/\|/g, "/");
+      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
+    }
+    if (payload.softSlot) {
+      lines.push(
+        `| \`soft\` | ▫️ **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
+      );
+    }
+    lines.push(
+      "",
+      "<details>",
+      "<summary>Machine-Readable Palette (tnt-palette-v1 — do not delete if re-importing)</summary>",
+      "",
+      "```json",
+      JSON.stringify(payload, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function paletteObjToSlotsArray(palObj) {
+    const map = parsePaletteJSON(palObj);
+    const src = palObj && palObj.slots && typeof palObj.slots === "object" ? palObj.slots : palObj;
+    const arr = [];
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      if (!map[k]) continue;
+      const rawEntry = Array.isArray(src) ? src.find((x) => x && String(x.num) === k) : src && src[k];
+      const enabled = rawEntry && typeof rawEntry.enabled === "boolean" ? rawEntry.enabled : true;
+      arr.push({
+        num: k,
+        hex: map[k].hex,
+        name: map[k].name,
+        label: map[k].label,
+        emoji: nearestEmoji(map[k].hex),
+        enabled,
+      });
+    }
+    return { slots: arr, slotsMap: map, raw: palObj };
+  }
+
+  function parseTaxonomyCodebookMD(rawText) {
+    const s = String(rawText || "").trim();
+    if (!s) throw new Error("Empty taxonomy input");
+
+    // 1. Direct JSON object
+    if (s.startsWith("{")) {
+      const obj = JSON.parse(s);
+      const pal = obj.palette && obj.palette.slots ? obj.palette : obj;
+      return paletteObjToSlotsArray(pal);
+    }
+
+    // 2. Embedded machine-readable JSON block inside Markdown / Methodology Pack / Report / HTML note
+    const embedded = extractTaggedJsonBlock(s, ["tnt-palette-v1", "tpt-methodology-pack-v1"]);
+    if (embedded) {
+      const palObj = embedded.palette && embedded.palette.slots ? embedded.palette : embedded;
+      if (palObj && palObj.slots) {
+        return paletteObjToSlotsArray(palObj);
+      }
+    }
+
+    // 3. Fallback: parse human-readable Markdown legend table rows containing hex codes
+    const plain = /<[a-z][^>]*>/i.test(s) ? unescapeHtmlLoose(s) : s;
+    const rows = [];
+    for (const line of plain.split(/\r?\n/)) {
+      if (!line.trim().startsWith("|")) continue;
+      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+      if (cells.length < 3) continue;
+      const numMatch = /^`?([1-9])`?$/.exec(cells[0]);
+      if (!numMatch) continue;
+      const hexMatch = /#[0-9a-f]{6}/i.exec(cells.join(" "));
+      if (!hexMatch) continue;
+      const num = numMatch[1];
+      const hex = validHex(hexMatch[0], "");
+      const nameCell = cells[1].replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "").replace(/\*\*/g, "").replace(/^[^\w]+/, "").trim();
+      const meaningCell = (cells.length >= 4 && !/^`?#[0-9a-f]{6}`?$/i.test(cells[3]) ? cells[3] : cells[2] || "")
+        .replace(/`#[0-9a-f]{6}`/gi, "")
+        .trim();
+      const activeCell = cells[cells.length - 1] || "";
+      const enabled = !/^(?:⬜|no|false|off|disabled)$/i.test(activeCell);
+      rows.push({ num, hex, name: nameCell || `Slot ${num}`, label: meaningCell, emoji: nearestEmoji(hex), enabled });
+    }
+    if (rows.length) {
+      return { slots: rows, raw: buildPaletteJSON(rows) };
+    }
+    throw new Error("No valid Taxonomy Palette JSON or Markdown codebook table found");
+  }
+
+  function formatResearchObjectiveMD(profile, { dateISO = "" } = {}) {
+    const norm = normalizeResearchProfiles([profile])[0];
+    if (!norm) throw new Error("Invalid research objective profile");
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: norm.id,
+        name: norm.name,
+        enabled: norm.enabled,
+        archived: norm.archived,
+        color: norm.color,
+        objective: norm.objective,
+        contextBrief: norm.contextBrief,
+        lensEntries: norm.lensEntries,
+        lenses: norm.lenses,
+        sources: norm.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+
+    const lines = [
+      "---",
+      'tpt_schema: "research-objective-v1"',
+      `id: "${norm.id.replace(/"/g, '\\"')}"`,
+      `name: "${norm.name.replace(/"/g, '\\"')}"`,
+      `color: "${norm.color}"`,
+      `updated: "${dateStr}"`,
+      "tags:",
+      "  - research-objective",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 🎯 Research Objective — ${norm.name}`,
+      "",
+      `> **Color:** \`${norm.color}\` · **Lenses:** ${norm.lensEntries.length} · **Updated:** ${dateStr}`,
+      "",
+    ];
+    if (norm.objective) {
+      lines.push("## Overarching Framework / Goal", "", norm.objective, "");
+    }
+    if (norm.lensEntries.length) {
+      lines.push("## Analytical Lenses", "");
+      for (const l of norm.lensEntries) {
+        lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+      }
+      lines.push("");
+    }
+    if (norm.contextBrief) {
+      lines.push("## Primed Framework Brief", "", norm.contextBrief, "");
+    }
+    if (norm.sources.length) {
+      lines.push("## Context Sources", "");
+      for (const s of norm.sources) {
+        lines.push(`- ${s.title || s.path || s.key}${s.kind ? ` *(${s.kind})*` : ""}`);
+      }
+      lines.push("");
+    }
+    lines.push(
+      "<details>",
+      "<summary>Machine-Readable Objective (research-objective-v1 — reloadable in Obsidian & Zotero)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function formatResearchObjectiveHTML(profile, { dateISO = "" } = {}) {
+    const norm = normalizeResearchProfiles([profile])[0];
+    if (!norm) throw new Error("Invalid research objective profile");
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const hex = validHex(norm.color, DEFAULT_OBJECTIVE_COLOR);
+    const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: norm.id,
+        name: norm.name,
+        enabled: norm.enabled,
+        archived: norm.archived,
+        color: norm.color,
+        objective: norm.objective,
+        contextBrief: norm.contextBrief,
+        lensEntries: norm.lensEntries,
+        lenses: norm.lenses,
+        sources: norm.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+    const parts = [
+      `<div data-schema-version="9">`,
+      `<h1><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}">🎯 Research Objective — ${escapeHtml(norm.name)}</span></span></h1>`,
+      `<p><strong>Color:</strong> <code>${escapeHtml(hex)}</code> · <strong>Lenses:</strong> ${norm.lensEntries.length} · <strong>Updated:</strong> ${escapeHtml(dateStr)}</p>`,
+    ];
+    if (norm.objective) parts.push(`<h2>Overarching Framework / Goal</h2><p>${escapeHtml(norm.objective)}</p>`);
+    if (norm.lensEntries.length) {
+      const lis = norm.lensEntries.map((l) =>
+        l.description
+          ? `<li><p><strong>${escapeHtml(l.name)}:</strong> ${escapeHtml(l.description)}</p></li>`
+          : `<li><p><strong>${escapeHtml(l.name)}</strong></p></li>`
+      );
+      parts.push(`<h2>Analytical Lenses</h2><ul>${lis.join("")}</ul>`);
+    }
+    if (norm.contextBrief) parts.push(`<h2>Primed Framework Brief</h2><p>${escapeHtml(norm.contextBrief)}</p>`);
+    if (norm.sources.length) {
+      const slis = norm.sources.map((s) => `<li><p>${escapeHtml(s.title || s.path || s.key)}</p></li>`);
+      parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);
+    }
+    parts.push(
+      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy PDF Triage Import):</em></p>`,
+      `<pre><code>${escapeHtml(JSON.stringify(machine, null, 2))}</code></pre>`,
+      `</div>`
+    );
+    return parts.join("");
+  }
+
+  function parseResearchObjectiveMD(rawText) {
+    const pack = parseMethodologyPack(rawText);
+    if (!pack.objectives || !pack.objectives.length) {
+      throw new Error("No Research Objective found in input");
+    }
+    return pack.objectives;
+  }
+
+  function formatMethodologyPackMD({ taxonomy = null, profiles = [], title = "Research Methodology Pack (Taxonomy & Objectives)", dateISO = "" } = {}) {
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const normSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : Array.isArray(taxonomy) ? taxonomy : DEFAULT_SLOTS);
+    const normProfs = normalizeResearchProfiles(profiles);
+    const palPayload = buildPaletteJSON(normSlots);
+    for (const s of normSlots) {
+      if (palPayload.slots[String(s.num)]) {
+        palPayload.slots[String(s.num)].enabled = s.enabled !== false;
+      }
+    }
+    const machine = {
+      schema: "tpt-methodology-pack-v1",
+      version: 1,
+      title,
+      updated: dateStr,
+      palette: palPayload,
+      objectives: normProfs.map((p) => ({
+        id: p.id,
+        name: p.name,
+        enabled: p.enabled,
+        archived: p.archived,
+        color: p.color,
+        objective: p.objective,
+        contextBrief: p.contextBrief,
+        lensEntries: p.lensEntries,
+        lenses: p.lenses,
+        sources: p.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      })),
+    };
+
+    const lines = [
+      "---",
+      'tpt_schema: "tpt-methodology-pack-v1"',
+      `title: "${String(title).replace(/"/g, '\\"')}"`,
+      `updated: "${dateStr}"`,
+      `objectives_count: ${normProfs.length}`,
+      "tags:",
+      "  - methodology-pack",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📦 ${title}`,
+      "",
+      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy PDF Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
+      "",
+      "## 1. Color Taxonomy Codebook",
+      "",
+      "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
+      "| :---: | :--- | :---: | :--- | :---: |",
+    ];
+    for (const s of normSlots) {
+      if (!s || !/^[1-9]$/.test(String(s.num))) continue;
+      const hex = validHex(s.hex, "#888888");
+      lines.push(
+        `| \`${s.num}\` | ${s.emoji || "🏷️"} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
+      );
+    }
+
+    lines.push("", "## 2. Research Objectives & Analytical Lenses", "");
+    if (!normProfs.length) {
+      lines.push("*(No research objectives included.)*", "");
+    } else {
+      for (const p of normProfs) {
+        lines.push(`### 🎯 ${p.name} (\`${p.color}\`${p.enabled ? "" : ", inactive"})`, "");
+        if (p.objective) lines.push(`**Overarching Framework / Goal:** ${p.objective}`, "");
+        if (p.lensEntries.length) {
+          lines.push("**Analytical Lenses:**");
+          for (const l of p.lensEntries) {
+            lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+          }
+          lines.push("");
+        }
+        if (p.contextBrief) lines.push("**Primed Framework Brief:**", "", p.contextBrief, "");
+        if (p.sources.length) {
+          lines.push(`**Context Sources:** ${p.sources.map((s) => s.title || s.path || s.key).filter(Boolean).join(" · ")}`, "");
+        }
+      }
+    }
+
+    lines.push(
+      "<details>",
+      "<summary>Machine-Readable Methodology Pack (tpt-methodology-pack-v1 — reloadable)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function parseMethodologyPack(rawText) {
+    const s = String(rawText || "").trim();
+    if (!s) throw new Error("Empty import input");
+
+    const parseJsonCandidate = (obj) => {
+      if (!obj || typeof obj !== "object") return null;
+      let palette = null;
+      let objectives = [];
+      let kind = "unknown";
+
+      if (Array.isArray(obj)) {
+        objectives = normalizeResearchProfiles(obj);
+        kind = "objectives";
+      } else {
+        if (obj.palette && obj.palette.slots) {
+          palette = paletteObjToSlotsArray(obj.palette);
+        } else if (obj.slots && typeof obj.slots === "object") {
+          palette = paletteObjToSlotsArray(obj);
+        }
+        if (Array.isArray(obj.objectives) && obj.objectives.length) {
+          objectives = normalizeResearchProfiles(obj.objectives);
+        } else if (Array.isArray(obj.researchProfiles) && obj.researchProfiles.length) {
+          objectives = normalizeResearchProfiles(obj.researchProfiles);
+        } else if (obj.objective && typeof obj.objective === "object" && (obj.objective.name || obj.objective.objective || obj.objective.contextBrief)) {
+          objectives = normalizeResearchProfiles([obj.objective]);
+        } else if (obj.name && (obj.objective || obj.contextBrief || Array.isArray(obj.lenses) || Array.isArray(obj.lensEntries))) {
+          objectives = normalizeResearchProfiles([obj]);
+        }
+        if (palette && objectives.length) kind = "methodology-pack";
+        else if (objectives.length) kind = "objectives";
+        else if (palette) kind = "palette";
+      }
+
+      if (!palette && !objectives.length) return null;
+      return { kind, palette, objectives, title: String(obj.title || (objectives[0] && objectives[0].name) || "").trim() };
+    };
+
+    // 1. Direct JSON
+    if (s.startsWith("{") || s.startsWith("[")) {
+      try {
+        const res = parseJsonCandidate(JSON.parse(s));
+        if (res) return res;
+      } catch (_) {}
+    }
+
+    // 2. Embedded JSON block inside Markdown / HTML Zotero Note / Triage Report
+    const plain = /<[a-z][^>]*>/i.test(s) ? unescapeHtmlLoose(s) : s;
+    const embedded = extractTaggedJsonBlock(s, ["tpt-methodology-pack-v1", "research-objective-v1", "tnt-palette-v1"]);
+    if (embedded) {
+      const res = parseJsonCandidate(embedded);
+      if (res) return res;
+    }
+
+    // 3. Also inspect any <pre><code>{...}</code></pre> block (Zotero HTML notes)
+    const preRe = /<pre[^>]*>\s*<code[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi;
+    let pm;
+    while ((pm = preRe.exec(s)) !== null) {
+      try {
+        const res = parseJsonCandidate(JSON.parse(unescapeHtmlLoose(pm[1]).trim()));
+        if (res) return res;
+      } catch (_) {}
+    }
+
+    // 4. Fallback: parse human-authored Markdown Research Objective with YAML frontmatter + ## headings
+    const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(plain);
+    if (fmMatch || /^#\s+.*Research Objective/im.test(plain)) {
+      const fm = fmMatch ? fmMatch[1] : "";
+      const getFm = (k) => {
+        const m = new RegExp(`^${k}:\\s*["']?([^"'\\r\\n]+)["']?\\s*$`, "im").exec(fm);
+        return m ? m[1].trim() : "";
+      };
+      const nameFromH1 = /^#\s+(?:🎯\s*)?(?:Research Objective\s*[—-]\s*)?(.+)$/im.exec(plain);
+      const name = getFm("name") || (nameFromH1 ? nameFromH1[1].trim() : "");
+      const color = validHex(getFm("color"), DEFAULT_OBJECTIVE_COLOR);
+      const id = getFm("id") || `prof_${Date.now().toString(36)}`;
+      const section = (headingRe) => {
+        const m = new RegExp(`^##\\s+${headingRe}[^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n##\\s+|\\r?\\n<details|$(?![\\r\\n]))`, "im").exec(plain);
+        return m ? m[1].trim() : "";
+      };
+      const objective = section("(?:Overarching|Research Goal|Framework)");
+      const contextBrief = section("(?:Primed Framework Brief|Framework Brief|Context Brief)");
+      const lensSec = section("(?:Analytical Lenses|Lenses)");
+      const lensLines = lensSec
+        .split(/\r?\n/)
+        .map((ln) => ln.replace(/^\s*[-*]\s+/, "").replace(/\*\*/g, "").trim())
+        .filter(Boolean);
+      const lensEntries = parseLensLines(lensLines);
+      if (name && (objective || contextBrief || lensEntries.length)) {
+        const prof = normalizeResearchProfiles([
+          { id, name, enabled: true, color, objective, contextBrief, lensEntries, lenses: lensEntries.map((l) => l.name) },
+        ]);
+        return { kind: "objectives", palette: null, objectives: prof, title: name };
+      }
+    }
+
+    // 5. Fallback: Markdown Taxonomy legend table
+    try {
+      const pal = parseTaxonomyCodebookMD(s);
+      if (pal && pal.slots && pal.slots.length) {
+        return { kind: "palette", palette: pal, objectives: [], title: "Taxonomy Codebook" };
+      }
+    } catch (_) {}
+
+    throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
+  }
+
+  function formatBatchTriageReportMD(report = {}) {
+    const dateStr = report.dateISO || new Date().toISOString().slice(0, 10);
+    const timeStr = report.timestamp || new Date().toISOString().replace("T", " ").slice(0, 19);
+    const scopeName = String(report.scopeName || "Batch Run").trim();
+    const items = Array.isArray(report.items) ? report.items : [];
+    const taxonomy = report.taxonomy || resolveTaxonomy();
+    const activeProfiles = normalizeResearchProfiles(report.activeProfiles || []);
+
+    let totVer = 0;
+    let totSkip = 0;
+    let totNotes = 0;
+    let totVisuals = 0;
+    let totErr = 0;
+    const aggSlots = {};
+    for (const it of items) {
+      totVer += Number(it.verified || 0);
+      totSkip += Number(it.skipped || 0);
+      if (it.noteCreated) totNotes++;
+      totVisuals += Number(it.visualsCreated || 0);
+      if (it.status === "error") totErr++;
+      if (it.bySlot && typeof it.bySlot === "object") {
+        for (const [k, v] of Object.entries(it.bySlot)) {
+          aggSlots[k] = (aggSlots[k] || 0) + Number(v || 0);
+        }
+      }
+    }
+    const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+
+    const lines = [
+      "---",
+      'tpt_schema: "tpt-batch-report-v1"',
+      `scope: "${scopeName.replace(/"/g, '\\"')}"`,
+      `date: "${dateStr}"`,
+      `provider: "${String(report.provider || "").replace(/"/g, '\\"')}"`,
+      `model: "${String(report.model || "").replace(/"/g, '\\"')}"`,
+      `plugin_version: "${String(report.pluginVersion || "").replace(/"/g, '\\"')}"`,
+      "tags:",
+      "  - triage-report",
+      "  - methodology-pack",
+      "---",
+      "",
+      `# 📊 Full Triage Run Report — ${scopeName}`,
+      "",
+      "## 1. Run Configuration & Technical Metadata",
+      "",
+      "| Parameter | Value |",
+      "| :--- | :--- |",
+      `| **Timestamp** | ${timeStr} |`,
+      `| **Host / Version** | ${report.host || "Taxonomy PDF Triage"} ${report.pluginVersion || ""} |`,
+      `| **Provider & Model** | \`${report.provider || "unknown"} · ${report.model || "unknown"}\` |`,
+      `| **Mode** | ${report.mode || "highlights+summary"} |`,
+      `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
+      `| **Elapsed Time** | ${report.elapsed || "—"} |`,
+      `| **Totals** | ${items.length} PDFs · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} notes · ${totVisuals} visuals · ${totErr} errors |`,
+      "",
+      "## 2. Per-PDF Self-Audit & Coverage Summary",
+      "",
+      "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+    ];
+
+    const allWarnings = [];
+    for (const it of items) {
+      const a = it.audit || {};
+      const statusStr =
+        it.status === "error"
+          ? `⚠️ Error: ${String(it.error || "failed").slice(0, 80)}`
+          : it.status === "skipped"
+          ? `⏭ Skipped (${it.skipReason || "already triaged"})`
+          : a.summaryBadge || "✅ Done";
+      const ver = it.verified != null ? it.verified : a.verified || 0;
+      const skp = it.skipped != null ? it.skipped : a.skipped || 0;
+      const prec = ver + skp > 0 ? `${Math.round((1000 * ver) / (ver + skp)) / 10}%` : "—";
+      const cov = a.bodyPages ? `${a.bodyCovered}/${a.bodyPages} (${a.bodyCoveragePct}%)` : "—";
+      const sl = a.slotsUsed != null ? `${a.slotsUsed}/${a.activeSlotCount || 9}` : "—";
+      const ln = a.lensStats && a.lensStats.expectedLenses ? `${a.lensStats.groundedLenses}/${a.lensStats.expectedLenses}` : "—";
+      lines.push(
+        `| ${String(it.title || "Untitled").replace(/\|/g, "/")} | ${it.pagesScanned || "—"} | ${ver} / ${skp} (${prec}) | ${cov} | ${sl} | ${ln} | ${statusStr.replace(/\|/g, "/")} |`
+      );
+      if (Array.isArray(a.warnings) && a.warnings.length) {
+        for (const w of a.warnings) {
+          allWarnings.push(`- **${it.title || "Untitled"}** [${w.code}]: ${w.message}`);
+        }
+      }
+    }
+
+    if (allWarnings.length) {
+      lines.push("", "### ⚠️ Self-Audit Checkpoints", "", ...allWarnings);
+    }
+
+    // Aggregate slot breakdown
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS);
+    lines.push("", "## 3. Aggregate Taxonomy Slot Distribution", "", "| Slot | Color | Highlights | Share |", "| :---: | :--- | :---: | :---: |");
+    for (const s of activeSlots) {
+      const cnt = aggSlots[String(s.num)] || 0;
+      if (!cnt && s.enabled === false) continue;
+      const pct = totVer > 0 ? `${Math.round((1000 * cnt) / totVer) / 10}%` : "0%";
+      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+    }
+
+    // Embed full reloadable Research Methodology Pack
+    const packMd = formatMethodologyPackMD({
+      taxonomy,
+      profiles: activeProfiles,
+      title: `Embedded Research Methodology Pack — ${scopeName}`,
+      dateISO: dateStr,
+    });
+    const packBody = packMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+    lines.push("", "---", "", packBody, "");
+    return lines.join("\n");
+  }
+
+  function formatBatchTriageReportHTML(report = {}) {
+    const md = formatBatchTriageReportMD(report);
+    const dateStr = report.dateISO || new Date().toISOString().slice(0, 10);
+    const scopeName = String(report.scopeName || "Batch Run").trim();
+    const items = Array.isArray(report.items) ? report.items : [];
+    const taxonomy = report.taxonomy || resolveTaxonomy();
+    const activeProfiles = normalizeResearchProfiles(report.activeProfiles || []);
+
+    let totVer = 0;
+    let totSkip = 0;
+    for (const it of items) {
+      totVer += Number(it.verified || 0);
+      totSkip += Number(it.skipped || 0);
+    }
+    const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+
+    const parts = [
+      `<div data-schema-version="9">`,
+      `<h1>📊 Full Triage Run Report — ${escapeHtml(scopeName)}</h1>`,
+      `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(report.elapsed || "—")}</p>`,
+      `<p><strong>Totals:</strong> ${items.length} PDFs · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
+      `<h2>Per-PDF Self-Audit &amp; Coverage</h2><ul>`,
+    ];
+
+    for (const it of items) {
+      const a = it.audit || {};
+      const badge =
+        it.status === "error"
+          ? `⚠️ Error: ${it.error || "failed"}`
+          : it.status === "skipped"
+          ? `⏭ Skipped (${it.skipReason || "already triaged"})`
+          : a.summaryBadge || "✅ Done";
+      const cov = a.bodyPages ? `${a.bodyCovered}/${a.bodyPages} pp (${a.bodyCoveragePct}%)` : "";
+      const warnLis =
+        Array.isArray(a.warnings) && a.warnings.length
+          ? `<ul>${a.warnings.map((w) => `<li><p><em>[${escapeHtml(w.code)}]</em> ${escapeHtml(w.message)}</p></li>`).join("")}</ul>`
+          : "";
+      parts.push(
+        `<li><p><strong>${escapeHtml(it.title || "Untitled")}</strong> — ${it.verified || 0} ver / ${it.skipped || 0} drop${cov ? ` · ${escapeHtml(cov)}` : ""} · ${escapeHtml(badge)}</p>${warnLis}</li>`
+      );
+    }
+    parts.push("</ul>");
+    parts.push(buildZoteroTaxonomyKeyHTML(taxonomy));
+    if (activeProfiles.length) parts.push(buildZoteroObjectiveBriefHTML(activeProfiles));
+
+    // Extract machine-readable methodology pack JSON from md so the Zotero report note is 100% reloadable!
+    const packObj = extractTaggedJsonBlock(md, ["tpt-methodology-pack-v1"]);
+    if (packObj) {
+      parts.push(
+        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy PDF Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
+        `<pre><code>${escapeHtml(JSON.stringify(packObj, null, 2))}</code></pre>`
+      );
+    }
     parts.push("</div>");
     return parts.join("");
   }
@@ -2660,6 +3784,7 @@ const TriageCore = (() => {
     callLLM,
     parseLLMJson,
     runTriage,
+    auditTriagePlan,
     escapeHtml,
     escapeMd,
     sanitizeFileName,
@@ -2671,6 +3796,15 @@ const TriageCore = (() => {
     formatObsidianSummary,
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
+    formatTaxonomyCodebookMD,
+    parseTaxonomyCodebookMD,
+    formatResearchObjectiveMD,
+    formatResearchObjectiveHTML,
+    parseResearchObjectiveMD,
+    formatMethodologyPackMD,
+    parseMethodologyPack,
+    formatBatchTriageReportMD,
+    formatBatchTriageReportHTML,
     buildWebAnnotation,
     buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,
@@ -4468,6 +5602,234 @@ const VisualBookCore = (() => {
     return { rect: cardRect, height: totalH };
   }
 
+  function buildTaxonomyKeyCard(builder, slots, x, y, width) {
+    const list = (Array.isArray(slots) ? slots : []).filter((s) => s && s.enabled !== false && (s.name || s.label));
+    if (!list.length) return null;
+    const T = builder.theme;
+    const gid = builder.ids.id("grp");
+    const padX = 24;
+    const padTop = 16;
+    const padBottom = 18;
+    const innerW = width - padX * 2;
+
+    const headText = "🎨 Color Taxonomy Key";
+    const headLines = wrapTextToWidth(headText, innerW, 16);
+    const headBlk = measureTextBlock(headLines, 16, 1.25);
+
+    const cols = width >= 1500 ? 3 : width >= 960 ? 2 : 1;
+    const gapX = 14;
+    const gapY = 10;
+    const itemW = Math.floor((innerW - (cols - 1) * gapX) / cols);
+    const itemPadX = 12;
+    const itemPadY = 8;
+
+    const specs = list.map((s) => {
+      const hex = validHex(s.hex, "#64748B");
+      const pal = computeSlotPalette(hex, T.theme);
+      const titleLine = `${s.emoji ? s.emoji + " " : ""}${String(s.name || "Slot " + s.num).trim()} (${hex})`;
+      const fullTxt = s.label ? `${titleLine}\n${String(s.label).trim()}` : titleLine;
+      const lines = wrapTextToWidth(fullTxt, itemW - itemPadX * 2 - 14, 12.5);
+      const blk = measureTextBlock(lines, 12.5, 1.28);
+      return { slot: s, hex, pal, lines, blk, h: Math.max(42, blk.height + itemPadY * 2) };
+    });
+
+    const rows = [];
+    for (let i = 0; i < specs.length; i += cols) {
+      rows.push(specs.slice(i, i + cols));
+    }
+    const rowHs = rows.map((r) => Math.max(...r.map((it) => it.h)));
+    const gridH = rowHs.reduce((a, b) => a + b, 0) + Math.max(0, rows.length - 1) * gapY;
+    const totalH = padTop + headBlk.height + 12 + gridH + padBottom;
+
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.diagramBg,
+      strokeWidth: 1.5,
+      groupIds: [gid],
+      topCardKind: "taxonomy-key",
+    });
+
+    builder.addText({
+      x: x + padX,
+      y: y + padTop,
+      width: Math.min(headBlk.width, innerW),
+      height: headBlk.height,
+      text: headLines.join("\n"),
+      fontSize: 16,
+      lineHeight: 1.25,
+      strokeColor: T.diagramTitle,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold", tptSwatchColor: T.heroAccent },
+    });
+
+    let curY = y + padTop + headBlk.height + 12;
+    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+      const row = rows[rIdx];
+      const rh = rowHs[rIdx];
+      for (let cIdx = 0; cIdx < row.length; cIdx++) {
+        const it = row[cIdx];
+        const ix = x + padX + cIdx * (itemW + gapX);
+        const pillRect = builder.addRect({
+          x: ix,
+          y: curY,
+          width: itemW,
+          height: rh,
+          strokeColor: it.pal.border,
+          backgroundColor: it.pal.cardBg,
+          strokeWidth: 1.2,
+          groupIds: [gid],
+          customData: { tptParentCardId: cardRect.id, tptSubCard: "key-item" },
+        });
+        builder.addText({
+          x: pillRect.x + itemPadX,
+          y: pillRect.y + itemPadY,
+          width: Math.min(it.blk.width, itemW - itemPadX * 2),
+          height: it.blk.height,
+          text: it.lines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.28,
+          strokeColor: it.pal.bodyText,
+          groupIds: [gid],
+          customData: {
+            tptParentCardId: cardRect.id,
+            tptFirstLineBold: true,
+            tptSwatchColor: it.hex,
+            tptSwatchRing: it.pal.border,
+          },
+        });
+      }
+      curY += rh + gapY;
+    }
+    return { rect: cardRect, height: totalH };
+  }
+
+  function buildObjectiveBriefCard(builder, profile, x, y, width) {
+    if (!profile || typeof profile !== "object") return null;
+    const goal = String(profile.objective || "").trim();
+    const brief = String(profile.contextBrief || "").trim();
+    const lensEntries = Array.isArray(profile.lensEntries) && profile.lensEntries.length
+      ? profile.lensEntries
+      : (Array.isArray(profile.lenses) ? profile.lenses.map((n) => ({ name: String(n), description: "" })) : []);
+    if (!goal && !brief && !lensEntries.length) return null;
+
+    const T = builder.theme;
+    const hex = validHex(profile.color, "#FFD400");
+    const pal = computeSlotPalette(hex, T.theme);
+    const gid = builder.ids.id("grp");
+    const padLeft = 28;
+    const padRight = 24;
+    const innerW = width - padLeft - padRight;
+
+    const titleText = `📋 Research Objective Brief — ${String(profile.name || "Research Objective").trim()}`;
+    const titleLines = wrapTextToWidth(titleText, innerW, 18);
+    const titleBlk = measureTextBlock(titleLines, 18, 1.25);
+    const headerH = 16 + titleBlk.height + 14;
+
+    const sections = [];
+    if (goal) {
+      const gl = wrapTextToWidth(`Goal: ${goal}`, innerW, 14);
+      sections.push({ lines: gl, blk: measureTextBlock(gl, 14, 1.32), fontSize: 14, color: pal.headerText, boldFirst: true });
+    }
+    if (brief) {
+      const bl = wrapTextToWidth(brief.replace(/\r?\n+/g, " "), innerW, 13.5);
+      sections.push({ lines: bl, blk: measureTextBlock(bl, 13.5, 1.34), fontSize: 13.5, color: pal.bodyText, boldFirst: false });
+    }
+    if (lensEntries.length) {
+      const lensText = lensEntries
+        .map((l) => (l.description ? `• ${l.name}: ${l.description}` : `• ${l.name}`))
+        .join("\n");
+      const ll = wrapTextToWidth(lensText, innerW, 13, "  ");
+      sections.push({ lines: ll, blk: measureTextBlock(ll, 13, 1.32), fontSize: 13, color: pal.mutedText, boldFirst: false });
+    }
+    const sources = Array.isArray(profile.sources) ? profile.sources.map((s) => s && (s.title || s.path || s.key)).filter(Boolean) : [];
+    if (sources.length) {
+      const sl = wrapTextToWidth(`Context Sources: ${sources.join(" · ")}`, innerW, 12);
+      sections.push({ lines: sl, blk: measureTextBlock(sl, 12, 1.28), fontSize: 12, color: pal.mutedText, boldFirst: false });
+    }
+
+    const bodyH = sections.reduce((sum, s, i) => sum + s.blk.height + (i > 0 ? 10 : 0), 0);
+    const totalH = headerH + 14 + bodyH + 20;
+
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 2,
+      groupIds: [gid],
+      topCardKind: "objective-brief",
+    });
+
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: width - 4,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 6,
+      height: totalH - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addText({
+      x: x + padLeft,
+      y: y + 16,
+      width: Math.min(titleBlk.width, innerW),
+      height: titleBlk.height,
+      text: titleLines.join("\n"),
+      fontSize: 18,
+      lineHeight: 1.25,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: {
+        tptParentCardId: cardRect.id,
+        tptFontWeight: "bold",
+        tptSwatchColor: hex,
+        tptSwatchRing: pal.headerText,
+      },
+    });
+
+    let curY = y + headerH + 14;
+    for (const sec of sections) {
+      builder.addText({
+        x: x + padLeft,
+        y: curY,
+        width: Math.min(sec.blk.width, innerW),
+        height: sec.blk.height,
+        text: sec.lines.join("\n"),
+        fontSize: sec.fontSize,
+        lineHeight: 1.32,
+        strokeColor: sec.color,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptFirstLineBold: sec.boldFirst },
+      });
+      curY += sec.blk.height + 10;
+    }
+
+    return { rect: cardRect, height: totalH };
+  }
+
   function buildFooterCard(builder, input, x, y, width) {
     const T = builder.theme;
     const gid = builder.ids.id("grp");
@@ -4584,6 +5946,21 @@ const VisualBookCore = (() => {
       if (obj) curY += obj.height + G;
     }
 
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, W);
+        if (ob) curY += ob.height + G;
+      }
+    }
+
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, W);
+      if (tk) curY += tk.height + G;
+    }
+
     const footer = buildFooterCard(builder, input, 0, curY, W);
     curY += footer.height;
     return { width: W, height: curY };
@@ -4685,6 +6062,19 @@ const VisualBookCore = (() => {
       const obj = buildProjectConnectionsCard(builder, pc, 0, curY, totalW);
       if (obj) curY += obj.height + 32;
     }
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, totalW);
+        if (ob) curY += ob.height + 32;
+      }
+    }
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, totalW);
+      if (tk) curY += tk.height + 32;
+    }
     const footer = buildFooterCard(builder, input, 0, curY, totalW);
     curY += footer.height;
     return { width: totalW, height: curY };
@@ -4754,6 +6144,21 @@ const VisualBookCore = (() => {
       if (obj) curY += obj.height + G;
     }
 
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, totalW);
+        if (ob) curY += ob.height + G;
+      }
+    }
+
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, totalW);
+      if (tk) curY += tk.height + G;
+    }
+
     const footer = buildFooterCard(builder, input, 0, curY, totalW);
     curY += footer.height;
     return { width: totalW, height: curY };
@@ -4786,7 +6191,11 @@ const VisualBookCore = (() => {
         : parseInt(computeContentHash(`${safeInput.title || ""}|${layout}|${themeName}`).slice(0, 8), 16);
 
     const builder = createCanvasBuilder(themeName, seedBase);
-    const layoutOpts = { maxQuotesPerCard };
+    const layoutOpts = {
+      maxQuotesPerCard,
+      includeTaxonomyKey: opts.includeTaxonomyKey != null ? Boolean(opts.includeTaxonomyKey) : Boolean(safeInput.includeTaxonomyKey),
+      includeObjectiveBrief: opts.includeObjectiveBrief != null ? Boolean(opts.includeObjectiveBrief) : Boolean(safeInput.includeObjectiveBrief),
+    };
 
     let bounds;
     if (layout === "radial") {
@@ -5657,6 +7066,9 @@ const VisualBookCore = (() => {
     projectConnections = null,
     projectConnectionsList = null,
     includeSlots = null,
+    activeProfiles = null,
+    includeTaxonomyKey = false,
+    includeObjectiveBrief = false,
   } = {}) {
     const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
@@ -5666,6 +7078,19 @@ const VisualBookCore = (() => {
     const resolveUrl = (h) => {
       if (typeof linkFor === "function") return linkFor(h);
       return h.linkUrl || "";
+    };
+
+    const dedupeLinksByLabel = (links) => {
+      const out = [];
+      const seen = new Set();
+      for (const ln of Array.isArray(links) ? links : []) {
+        if (!ln || !ln.label) continue;
+        const k = String(ln.label).trim().toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(ln);
+      }
+      return out;
     };
 
     const groups = [];
@@ -5678,10 +7103,12 @@ const VisualBookCore = (() => {
         .filter((t) => String(t.slot) === String(s.num) && (t.highlightIds || []).some((id) => byId.has(id)))
         .map((t) => ({
           text: t.text,
-          links: (t.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => ({ label: `p. ${h.pageLabel}`, url: resolveUrl(h) })),
+          links: dedupeLinksByLabel(
+            (t.highlightIds || [])
+              .map((id) => byId.get(id))
+              .filter(Boolean)
+              .map((h) => ({ label: `p. ${h.pageLabel}`, url: resolveUrl(h) }))
+          ),
         }));
 
       groups.push({
@@ -5712,12 +7139,14 @@ const VisualBookCore = (() => {
         .map((it) => {
           const validIds = (Array.isArray(it.highlightIds) ? it.highlightIds : []).filter((id) => byId.has(id));
           if (!validIds.length && (!Array.isArray(it.links) || !it.links.length)) return null;
-          const links = validIds.length
-            ? validIds.map((id) => {
-                const h = byId.get(id);
-                return { label: `p. ${h.pageLabel}`, url: resolveUrl(h) };
-              })
-            : it.links;
+          const links = dedupeLinksByLabel(
+            validIds.length
+              ? validIds.map((id) => {
+                  const h = byId.get(id);
+                  return { label: `p. ${h.pageLabel}`, url: resolveUrl(h) };
+                })
+              : it.links
+          );
           return {
             lens: it.lens || "Project Lens",
             text: it.text,
@@ -5737,6 +7166,11 @@ const VisualBookCore = (() => {
       }
     }
     const resolvedConnections = resolvedConnectionsList[0] || null;
+
+    const taxonomyKeySlots = slots.filter((s) => s && s.enabled !== false && (!includeSet || includeSet.has(String(s.num))));
+    const objectiveBriefs = Array.isArray(activeProfiles)
+      ? activeProfiles.filter((p) => p && p.enabled !== false && !p.archived && (p.objective || p.contextBrief || (p.lensEntries && p.lensEntries.length) || (p.lenses && p.lenses.length)))
+      : [];
 
     return {
       title,
@@ -5760,6 +7194,10 @@ const VisualBookCore = (() => {
       diagram: diagram || plan?.diagram || null,
       projectConnections: resolvedConnections,
       projectConnectionsList: resolvedConnectionsList,
+      taxonomyKeySlots,
+      objectiveBriefs,
+      includeTaxonomyKey: Boolean(includeTaxonomyKey),
+      includeObjectiveBrief: Boolean(includeObjectiveBrief),
     };
   }
 
@@ -6132,6 +7570,14 @@ const DEFAULT_SETTINGS = {
   visualBookZoteroTag: "🎨 Visual Book",
   visualBookInsertLinkInNote: true,
   openVisualBookAfterGenerate: true,
+  visualBookIncludeTaxonomyKey: false,
+  visualBookIncludeObjectiveBrief: false,
+  // Summary Documentation & Batch Reports (v1.6.0)
+  noteIncludeTaxonomyKey: "off",      // "off" | "top" | "bottom"
+  noteIncludeObjectiveBrief: "off",   // "off" | "top" | "bottom"
+  objectivesFolder: "_Research_Objectives",
+  triageReportsFolder: "_Triage_Reports",
+  saveBatchReportMd: true,
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
@@ -6314,6 +7760,139 @@ class ConfirmModal extends Modal {
   }
 }
 
+class AuditDetailsModal extends Modal {
+  constructor(app, title, audit) {
+    super(app);
+    this.docTitle = title;
+    this.audit = audit;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    const a = this.audit || {};
+    contentEl.createEl("h3", { text: `Self-Audit Health — ${this.docTitle}` });
+    const lines = [
+      `Status: ${a.summaryBadge || (a.ok ? "✅ Healthy" : "⚠️ Checks flagged")}`,
+      `Verified: ${a.verified || 0} · Skipped: ${a.skipped || 0} · Verbatim Precision: ${a.precisionPct != null ? a.precisionPct + "%" : "n/a"}`,
+    ];
+    if (a.bodyPages > 0) {
+      lines.push(`Body Page Coverage: ${a.coveredBodyPages || 0}/${a.bodyPages} (${a.coveragePct}%) · Longest Gap: ${a.longestGapPages || 0} page(s)`);
+    }
+    if (a.topSlot && a.topSlotPct != null) {
+      lines.push(`Top Slot Share: ${a.topSlot} (${a.topSlotPct}%)`);
+    }
+    if (a.autoHealedChunks > 0) {
+      lines.push(`Auto-Healed Thin Chunks: ${a.autoHealedChunks}`);
+    }
+    if (Array.isArray(a.warnings) && a.warnings.length) {
+      lines.push("", "Flags:");
+      for (const w of a.warnings) lines.push(`• [${w.severity || "warn"}] ${w.message}`);
+    } else {
+      lines.push("", "All automated quality checks passed with zero flags.");
+    }
+    const text = lines.join("\n");
+    const pre = contentEl.createEl("pre", { cls: "tpt-err-pre", text });
+    pre.setAttribute("tabindex", "0");
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    actions.createEl("button", { text: "Copy Report" }).addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        new Notice("Copied self-audit details to clipboard.");
+      } catch (_) {}
+    });
+    actions.createEl("button", { text: "Close", cls: "mod-cta" }).addEventListener("click", () => this.close());
+  }
+}
+
+class MethodologyImportModal extends Modal {
+  constructor(app, plugin, { defaultScope = "ask", onComplete = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.defaultScope = defaultScope;
+    this.onComplete = typeof onComplete === "function" ? onComplete : null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h3", { text: "📂 Import Research Objective, Taxonomy Codebook, or Methodology Pack" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Load any saved Objective .md note, Taxonomy Codebook .md, Full Research Methodology Pack, Batch Triage Report, or raw JSON — from your vault or pasted below.",
+    });
+
+    const pickRow = contentEl.createDiv({ cls: "tpt-profile-actions" });
+    const pickBtn = pickRow.createEl("button", { text: "📄 Pick Vault .md Note…" });
+    const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
+    ta.placeholder = "Paste Research Objective Markdown, Taxonomy Codebook Markdown, Full Methodology Pack, or JSON — or click '📄 Pick Vault .md Note…' above…";
+
+    const statusEl = contentEl.createDiv({ cls: "tpt-modal-desc" });
+    const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+
+    const renderButtons = () => {
+      actions.empty();
+      actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
+
+      let parsed = null;
+      const raw = ta.value.trim();
+      if (raw) {
+        try {
+          parsed = TriageCore.parseMethodologyPack(raw);
+        } catch (_) {
+          parsed = null;
+        }
+      }
+      const hasObj = Boolean(parsed && parsed.objectives && parsed.objectives.length);
+      const hasPal = Boolean(parsed && parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+
+      if (hasObj && hasPal) {
+        statusEl.setText(
+          `Detected ${parsed.objectives.length} Research Objective(s) AND ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`
+        );
+        const doImp = async (scope) => {
+          try {
+            await this.plugin.importMethodologyText(raw, { scope });
+            if (this.onComplete) this.onComplete();
+            this.close();
+          } catch (e) {
+            new Notice(`Import failed: ${e.message}`);
+          }
+        };
+        actions.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => doImp("palette"));
+        actions.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => doImp("objectives"));
+        actions.createEl("button", { text: "Import Both (Full Pack)", cls: "mod-cta" }).addEventListener("click", () => doImp("both"));
+      } else {
+        if (hasObj) statusEl.setText(`Detected ${parsed.objectives.length} Research Objective(s) (${parsed.kind}).`);
+        else if (hasPal) statusEl.setText(`Detected ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`);
+        else statusEl.setText(raw ? "Unrecognized format — check Markdown block or JSON syntax." : "");
+
+        const impBtn = actions.createEl("button", { text: "Import", cls: "mod-cta" });
+        impBtn.disabled = !raw;
+        impBtn.addEventListener("click", async () => {
+          try {
+            await this.plugin.importMethodologyText(ta.value, { scope: this.defaultScope });
+            if (this.onComplete) this.onComplete();
+            this.close();
+          } catch (e) {
+            new Notice(`Import failed: ${e.message}`);
+          }
+        });
+      }
+    };
+
+    pickBtn.addEventListener("click", () => {
+      const files = this.plugin.listMethodologyVaultNotes();
+      new VaultNotePickerModal(this.app, files, async (file) => {
+        const text = await this.app.vault.cachedRead(file);
+        ta.value = text;
+        renderButtons();
+      }).open();
+    });
+
+    ta.addEventListener("input", renderButtons);
+    renderButtons();
+  }
+}
+
 class PaletteImportModal extends Modal {
   constructor(app, onImport) {
     super(app);
@@ -6428,6 +8007,7 @@ class OfflineVisualBookModal extends Modal {
     defaultTheme,
     defaultExportExcalidraw = true,
     defaultExportPdf = false,
+    defaultIncludeTaxonomyKey = false,
     hasExcalidraw = true,
     onConfirm,
   }) {
@@ -6439,6 +8019,7 @@ class OfflineVisualBookModal extends Modal {
     this.theme = defaultTheme || "auto";
     this.exportExcalidraw = Boolean(defaultExportExcalidraw);
     this.exportPdf = Boolean(defaultExportPdf);
+    this.includeTaxonomyKey = Boolean(defaultIncludeTaxonomyKey);
     this.hasExcalidraw = Boolean(hasExcalidraw);
     this.onConfirm = onConfirm;
   }
@@ -6475,6 +8056,11 @@ class OfflineVisualBookModal extends Modal {
     const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
     pdfCheck.checked = this.exportPdf;
     pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
+
+    const keyRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const keyCheck = keyRow.createEl("input", { type: "checkbox" });
+    keyCheck.checked = this.includeTaxonomyKey;
+    keyRow.createSpan({ text: "🎨 Include Color Taxonomy Key card" });
 
     if (!this.hasExcalidraw) {
       fmtPanel.createDiv({
@@ -6526,6 +8112,7 @@ class OfflineVisualBookModal extends Modal {
         theme: this.theme,
         exportExcalidraw: exCheck.checked,
         exportPdf: pdfCheck.checked,
+        includeTaxonomyKey: keyCheck.checked,
       });
       this.close();
     });
@@ -6542,6 +8129,8 @@ class TriagePreviewModal extends Modal {
     defaultDest,
     visualBookEnabled,
     visualBookAlsoExportPdf = false,
+    visualBookIncludeTaxonomyKey = false,
+    visualBookIncludeObjectiveBrief = false,
     hasExcalidraw = true,
     visualBookLayout,
     visualBookTheme,
@@ -6559,10 +8148,12 @@ class TriagePreviewModal extends Modal {
     this.defaultDest = defaultDest;
     this.visualBookEnabled = visualBookEnabled !== false;
     this.visualBookAlsoExportPdf = Boolean(visualBookAlsoExportPdf);
+    this.visualBookIncludeTaxonomyKey = Boolean(visualBookIncludeTaxonomyKey);
+    this.visualBookIncludeObjectiveBrief = Boolean(visualBookIncludeObjectiveBrief);
     this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
-    this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles);
+    this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles).filter((p) => !p.archived);
     this.activeResearchProfileId = String(activeResearchProfileId || "");
     this.onManageObjectives = typeof onManageObjectives === "function" ? onManageObjectives : null;
     this.selectedProfileIds = new Set(
@@ -6587,6 +8178,14 @@ class TriagePreviewModal extends Modal {
     statsBar.createSpan({ cls: "tpt-stat-pill", text: `Chunks: ${this.plan.chunks}` });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: `Verified: ${this.plan.stats.verified}` });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: `Skipped: ${this.plan.stats.skipped}` });
+    if (this.plan.audit) {
+      const a = this.plan.audit;
+      const aBtn = statsBar.createEl("button", {
+        cls: `tpt-stat-pill tpt-audit-btn ${a.ok ? "tpt-audit-ok" : "tpt-audit-warn"}`,
+        text: a.summaryBadge || (a.ok ? "✅ Healthy" : "⚠️ Checks"),
+      });
+      aBtn.addEventListener("click", () => new AuditDetailsModal(this.app, this.docTitle, a).open());
+    }
 
     const slotsWrap = contentEl.createDiv({ cls: "tpt-preview-slots" });
     for (const s of this.taxonomy.slots || []) {
@@ -6668,7 +8267,7 @@ class TriagePreviewModal extends Modal {
         b.setButtonText("⚙️ Manage / Create…").onClick(() => {
           const prevIds = new Set(this.researchProfiles.map((p) => p.id));
           this.onManageObjectives((updated) => {
-            this.researchProfiles = TriageCore.normalizeResearchProfiles(updated);
+            this.researchProfiles = TriageCore.normalizeResearchProfiles(updated).filter((p) => !p.archived);
             const validIds = new Set(this.researchProfiles.map((p) => p.id));
             for (const id of [...this.selectedProfileIds]) {
               if (!validIds.has(id)) this.selectedProfileIds.delete(id);
@@ -6729,6 +8328,17 @@ class TriagePreviewModal extends Modal {
     pdfCheck.checked = this.visualBookAlsoExportPdf;
     pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
 
+    const docChecksRow = vbPanel.createDiv({ cls: "tpt-vb-controls" });
+    const visKeyLbl = docChecksRow.createEl("label", { cls: "tpt-vb-control-group" });
+    const visKeyCheck = visKeyLbl.createEl("input", { type: "checkbox" });
+    visKeyCheck.checked = this.visualBookIncludeTaxonomyKey;
+    visKeyLbl.createSpan({ text: "🎨 Color Key in Visuals" });
+
+    const visBriefLbl = docChecksRow.createEl("label", { cls: "tpt-vb-control-group" });
+    const visBriefCheck = visBriefLbl.createEl("input", { type: "checkbox" });
+    visBriefCheck.checked = this.visualBookIncludeObjectiveBrief;
+    visBriefLbl.createSpan({ text: "📋 Objective Brief in Visuals" });
+
     if (!this.hasExcalidraw) {
       vbPanel.createDiv({
         cls: "tpt-vb-hint",
@@ -6784,6 +8394,8 @@ class TriagePreviewModal extends Modal {
         includeSlots: [...this.selectedSlots],
         generateVisualBook: genEx,
         generatePdf: genPdf,
+        visualBookIncludeTaxonomyKey: visKeyCheck.checked,
+        visualBookIncludeObjectiveBrief: visBriefCheck.checked,
         visualBookLayout: vbLayout,
         visualBookTheme: vbTheme,
         profileId: chosenProfileIds[0] || "",
@@ -6923,9 +8535,94 @@ class BatchTriageModal extends Modal {
     });
     titleWrap.createDiv({
       cls: "tpt-modal-desc",
-      text: "Sequential 1-by-1 processing with verbatim verification, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving.",
+      text: "Sequential 1-by-1 processing with verbatim verification, self-audit, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving.",
     });
-    head.createSpan({ cls: "tpt-pill tpt-batch-model-pill", text: `${cfg.provider} · ${cfg.model}` });
+
+    // Live Provider & Model Switcher
+    this.fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
+    const swWrap = head.createDiv({ cls: "tpt-batch-switcher" });
+    this.provSel = swWrap.createEl("select");
+    for (const [val, txt] of [
+      ["gemini", "Gemini"],
+      ["anthropic", "Claude"],
+      ["openai", "OpenAI / Local"],
+    ]) {
+      const opt = this.provSel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    this.modelSel = swWrap.createEl("select");
+    this.btnFetchModels = swWrap.createEl("button", { cls: "tpt-mini-btn", text: "↻" });
+    this.btnFetchModels.title = "Fetch live models from active provider";
+
+    this.populateBatchModelSelect = () => {
+      const c = this.plugin.getLlmConfig();
+      const prov = c.provider || "gemini";
+      this.provSel.value = prov;
+      this.modelSel.empty();
+      const seen = new Set();
+      const pushOpt = (id, label) => {
+        const clean = String(id || "").trim();
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        const o = this.modelSel.createEl("option", { text: label || clean });
+        o.value = clean;
+      };
+      pushOpt(c.model, c.model);
+      for (const m of this.fetchedModelsByProvider[prov] || []) pushOpt(m.id, m.label || m.id);
+      if (prov === "gemini") {
+        for (const p of TriageCore.GEMINI_MODEL_PRESETS || []) pushOpt(p.id, p.label);
+      } else if (prov === "anthropic") {
+        for (const p of TriageCore.ANTHROPIC_MODEL_PRESETS || []) pushOpt(p.id, p.label);
+      } else {
+        for (const p of TriageCore.OPENAI_ENDPOINT_PRESETS || []) {
+          if (p.model) pushOpt(p.model, `${p.model} (${p.label})`);
+        }
+      }
+      this.modelSel.value = c.model;
+    };
+    this.populateBatchModelSelect();
+
+    this.provSel.addEventListener("change", async () => {
+      if (this.running) return;
+      this.plugin.settings.provider = this.provSel.value;
+      await this.plugin.saveSettings();
+      this.populateBatchModelSelect();
+      const c = this.plugin.getLlmConfig();
+      if (this.delaySel) this.delaySel.value = TriageCore.isLocalLLM(c) ? "0" : "2000";
+      if (this.statusLineEl) this.statusLineEl.setText(`Switched active provider to ${c.provider} · ${c.model}.`);
+    });
+    this.modelSel.addEventListener("change", async () => {
+      if (this.running) return;
+      const m = this.modelSel.value;
+      const prov = this.plugin.settings.provider || "gemini";
+      if (prov === "gemini") this.plugin.settings.geminiModel = m;
+      else if (prov === "anthropic") this.plugin.settings.anthropicModel = m;
+      else this.plugin.settings.openaiModel = m;
+      await this.plugin.saveSettings();
+      if (this.statusLineEl) this.statusLineEl.setText(`Switched active model to ${prov} · ${m}.`);
+    });
+    this.btnFetchModels.addEventListener("click", async () => {
+      if (this.running) return;
+      this.btnFetchModels.disabled = true;
+      if (this.statusLineEl) this.statusLineEl.setText("Fetching live models from active provider…");
+      try {
+        const list = await this.plugin.fetchLiveModels();
+        const c = this.plugin.getLlmConfig();
+        this.fetchedModelsByProvider[c.provider] = Array.isArray(list) ? list : [];
+        this.populateBatchModelSelect();
+        if (TriageCore.isLocalLLM(c) && list.length <= 1) {
+          this.statusLineEl.setText(
+            `Found ${list.length} local model(s). Local Ollama only lists pulled models — run "ollama pull <model>" in terminal to add more.`
+          );
+        } else {
+          this.statusLineEl.setText(`Loaded ${list.length} live model(s) for ${c.provider}.`);
+        }
+      } catch (e) {
+        if (this.statusLineEl) this.statusLineEl.setText(`Fetch models failed: ${e.message}`);
+      } finally {
+        this.btnFetchModels.disabled = false;
+      }
+    });
 
     // Overall Progress Panel
     const progPanel = contentEl.createDiv({ cls: "tpt-batch-prog-panel" });
@@ -6959,6 +8656,7 @@ class BatchTriageModal extends Modal {
     this.modeSel = modeLbl.createEl("select");
     for (const [val, txt] of [
       ["summary+visuals", "Summary Note + Visual Book(s)"],
+      ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)"],
       ["summary", "Summary Note Only"],
       ["visuals", "Visual Book(s) Only (No Summary Note)"],
     ]) {
@@ -6966,6 +8664,11 @@ class BatchTriageModal extends Modal {
       opt.value = val;
     }
     this.modeSel.value = this.opts.modeHint || "summary+visuals";
+    this.modeSel.addEventListener("change", () => {
+      const isResynth = this.modeSel.value === "resynthesize-objectives";
+      if (this.skipCb && !this.running) this.skipCb.disabled = isResynth;
+      this.updateQueueHeader();
+    });
 
     const delayLbl = row1.createEl("label", { cls: "tpt-batch-field" });
     delayLbl.createSpan({ text: "Pacing: " });
@@ -7023,6 +8726,22 @@ class BatchTriageModal extends Modal {
     }
     this.themeSel.value = this.plugin.settings.visualBookTheme || "auto";
 
+    const rowDocs = this.cfgEl.createDiv({ cls: "tpt-batch-cfg-row" });
+    const visKeyLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    this.visKeyCb = visKeyLbl.createEl("input", { type: "checkbox" });
+    this.visKeyCb.checked = !!this.plugin.settings.visualBookIncludeTaxonomyKey;
+    visKeyLbl.createSpan({ text: "🎨 Color Key in Visuals" });
+
+    const visBriefLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    this.visBriefCb = visBriefLbl.createEl("input", { type: "checkbox" });
+    this.visBriefCb.checked = !!this.plugin.settings.visualBookIncludeObjectiveBrief;
+    visBriefLbl.createSpan({ text: "📋 Objective Brief in Visuals" });
+
+    const repLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    this.saveReportCb = repLbl.createEl("input", { type: "checkbox" });
+    this.saveReportCb.checked = this.plugin.settings.saveBatchReportMd !== false;
+    repLbl.createSpan({ text: "📊 Save Full Triage Report (.md)" });
+
     // Taxonomy Slot Chips
     this.selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
     const slotsSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
@@ -7041,19 +8760,21 @@ class BatchTriageModal extends Modal {
       chip.createSpan({ text: s.name || `Slot ${s.num}` });
     }
 
-    // Multi-Color Research Objectives (always visible + Manage/Create dialog button)
-    this.selectedProfileIds = new Set(profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || "")));
+    // Multi-Color Research Objectives (excluding archived + Manage/Create/Import dialog button)
+    this.selectedProfileIds = new Set(
+      profiles.filter((p) => p && !p.archived && p.enabled !== false).map((p) => String(p.id || ""))
+    );
     const objSub = this.cfgEl.createDiv({ cls: "tpt-batch-sub" });
     const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
     objHead.createSpan({ cls: "tpt-profile-sublabel", text: "🎯 Research Objectives / Project Lenses" });
     const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
-    this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create Objectives…" });
+    this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create / Import Objectives…" });
     const guideBtn = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
     guideBtn.addEventListener("click", () => new ObjectivesGuideModal(this.app).open());
     this.objWrapEl = objSub.createDiv({ cls: "tpt-batch-chips" });
 
     this.renderObjectivesChips = (list, { autoSelectNew = false, prevIds = null } = {}) => {
-      const norm = TriageCore.normalizeResearchProfiles(list);
+      const norm = TriageCore.normalizeResearchProfiles(list).filter((p) => !p.archived);
       const validIds = new Set(norm.map((p) => p.id));
       for (const id of [...this.selectedProfileIds]) {
         if (!validIds.has(id)) this.selectedProfileIds.delete(id);
@@ -7129,6 +8850,8 @@ class BatchTriageModal extends Modal {
         if (t.hasPdfVisual) parts.push("PDF Visual Book");
         badgeEl.title = `Existing: ${parts.join(", ")}`;
       }
+      const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
+      auditBtnEl.hidden = true;
       const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
       const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
       errBtnEl.hidden = true;
@@ -7144,14 +8867,19 @@ class BatchTriageModal extends Modal {
         checked: true,
         state: "queued",
         errorInfo: null,
+        auditInfo: null,
         rowEl,
         cbEl: cb,
         badgeEl,
+        auditBtnEl,
         statusEl,
         errBtnEl,
         progEl,
         detailEl,
       };
+      auditBtnEl.addEventListener("click", () => {
+        if (rec.auditInfo) new AuditDetailsModal(this.app, t.file.basename, rec.auditInfo).open();
+      });
       const showErr = () => {
         if (!rec.errorInfo) return;
         const info = rec.errorInfo;
@@ -7207,6 +8935,14 @@ class BatchTriageModal extends Modal {
     this.btnStop.hidden = true;
     this.btnRetry = leftActs.createEl("button", { text: "↻ Retry Failed" });
     this.btnRetry.hidden = true;
+    this.btnOpenReport = leftActs.createEl("button", { text: "📄 Open Triage Report" });
+    this.btnOpenReport.hidden = true;
+    this.lastSavedReportPath = "";
+    this.btnOpenReport.addEventListener("click", async () => {
+      if (this.lastSavedReportPath) {
+        await this.app.workspace.openLinkText(this.lastSavedReportPath, "", true);
+      }
+    });
 
     const rightActs = footer.createDiv({ cls: "tpt-batch-acts" });
     this.btnClose = rightActs.createEl("button", { text: "Close" });
@@ -7317,7 +9053,12 @@ class BatchTriageModal extends Modal {
   updateQueueHeader() {
     const checked = this.rows.filter((r) => r.checked);
     const triaged = checked.filter((r) => r.target.alreadyTriaged).length;
-    const extra = this.skipCb?.checked && triaged > 0 ? ` (${triaged} already triaged will be skipped)` : "";
+    const isResynth = this.modeSel?.value === "resynthesize-objectives";
+    const extra = isResynth
+      ? " (reusing existing summary highlights — Pass 2 synthesis only)"
+      : this.skipCb?.checked && triaged > 0
+      ? ` (${triaged} already triaged will be skipped)`
+      : "";
     this.queueCountEl.setText(`Queue: ${checked.length} of ${this.rows.length} PDF(s) selected${extra}`);
     if (!this.running) {
       this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
@@ -7328,11 +9069,17 @@ class BatchTriageModal extends Modal {
 
   setControlsDisabled(disabled) {
     for (const el of [
+      this.provSel,
+      this.modelSel,
+      this.btnFetchModels,
       this.modeSel,
       this.delaySel,
       this.skipCb,
       this.excCb,
       this.pdfCb,
+      this.visKeyCb,
+      this.visBriefCb,
+      this.saveReportCb,
       this.layoutSel,
       this.themeSel,
       this.btnManageObj,
@@ -7349,6 +9096,18 @@ class BatchTriageModal extends Modal {
     for (const r of this.rows) {
       if (r.cbEl) r.cbEl.disabled = disabled;
     }
+  }
+
+  setRowAuditBadge(r, audit) {
+    r.auditInfo = audit || null;
+    if (!r.auditBtnEl) return;
+    if (!audit) {
+      r.auditBtnEl.hidden = true;
+      return;
+    }
+    r.auditBtnEl.hidden = false;
+    r.auditBtnEl.setText(audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks"));
+    r.auditBtnEl.className = `tpt-mini-btn tpt-audit-btn ${audit.ok ? "tpt-audit-ok" : "tpt-audit-warn"}`;
   }
 
   setRowState(r, state, statusText, detailText, pct) {
@@ -7395,8 +9154,9 @@ class BatchTriageModal extends Modal {
     }
 
     const mode = this.modeSel.value || "summary+visuals";
+    const isResynth = mode === "resynthesize-objectives";
     const delayMs = Math.max(0, Number(this.delaySel.value || 0) || 0);
-    const skipTriaged = !!this.skipCb.checked;
+    const skipTriaged = !isResynth && !!this.skipCb.checked;
     let genExc = mode !== "summary" && !!this.excCb.checked;
     let genPdf = mode !== "summary" && !!this.pdfCb.checked;
     if (mode === "visuals" && !genExc && !genPdf) {
@@ -7405,6 +9165,9 @@ class BatchTriageModal extends Modal {
     }
     const layout = this.layoutSel.value || "bento";
     const theme = this.themeSel.value || "auto";
+    const includeVisKey = !!this.visKeyCb?.checked;
+    const includeVisBrief = !!this.visBriefCb?.checked;
+    const saveReportMd = !!this.saveReportCb?.checked;
     const includeSlots = [...this.selectedSlots];
     const profileIds = [...this.selectedProfileIds];
     const activeProfiles = this.plugin.getActiveResearchProfiles(profileIds);
@@ -7412,6 +9175,9 @@ class BatchTriageModal extends Modal {
 
     this.plugin.settings.visualBookLayout = layout;
     this.plugin.settings.visualBookTheme = theme;
+    this.plugin.settings.visualBookIncludeTaxonomyKey = includeVisKey;
+    this.plugin.settings.visualBookIncludeObjectiveBrief = includeVisBrief;
+    this.plugin.settings.saveBatchReportMd = saveReportMd;
     if (mode !== "summary") {
       this.plugin.settings.visualBookAlsoExportPdf = !!genPdf;
     }
@@ -7435,8 +9201,16 @@ class BatchTriageModal extends Modal {
       skipped: 0,
       errors: 0,
     };
+    const reportItems = [];
+    const aggregateBySlot = {};
+    let totalVerified = 0;
+    let totalSkippedProposals = 0;
+
     this.updateTotalsUI();
-    for (const r of queue) this.setRowState(r, "queued", "⏳ Queued", "", 0);
+    for (const r of queue) {
+      this.setRowAuditBadge(r, null);
+      this.setRowState(r, "queued", "⏳ Queued", "", 0);
+    }
 
     this.setControlsDisabled(true);
     this.btnStart.disabled = true;
@@ -7444,6 +9218,7 @@ class BatchTriageModal extends Modal {
     this.btnPause.setText("⏸ Pause");
     this.btnStop.hidden = false;
     this.btnRetry.hidden = true;
+    if (this.btnOpenReport) this.btnOpenReport.hidden = true;
     this.progBarEl.value = 0;
 
     try {
@@ -7468,67 +9243,86 @@ class BatchTriageModal extends Modal {
           this.totals.skipped++;
           this.totals.done++;
           this.setRowState(r, "skipped", "⏭ Skipped", "Already triaged (existing summary or Visual Book)", 100);
+          reportItems.push({ title: pdfFile.basename, status: "skipped", error: "Already triaged", pagesScanned: 0, verified: 0, skipped: 0 });
           this.updateTotalsUI();
           this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
           continue;
         }
 
-        this.setRowState(r, "running", "🔄 Extracting…", "Reading PDF text layer via PDF.js", 10);
         try {
-          const buf = await this.app.vault.readBinary(pdfFile);
-          const pages = await this.plugin.extractPagesFromBuffer(buf);
-          const textCheck = TriageCore.hasExtractableText(pages);
-          if (!textCheck.hasText) {
-            this.totals.skipped++;
-            this.totals.done++;
-            this.setRowState(r, "skipped", "⏭ No Text", "No extractable text layer (scanned/image-only PDF — run OCR first)", 100);
-            this.updateTotalsUI();
-            this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
-            continue;
-          }
+          let plan = null;
+          let pages = [];
+          if (isResynth) {
+            this.setRowState(r, "running", "🔄 Reusing…", "Reading existing verified highlights from summary note", 25);
+            plan = await this.plugin.buildPlanFromCompanionNote(pdfFile, taxonomy);
+            if (!plan || !plan.highlights.length) {
+              this.totals.skipped++;
+              this.totals.done++;
+              this.setRowState(r, "skipped", "⏭ Skipped", "No existing companion summary highlights to re-synthesize", 100);
+              reportItems.push({ title: pdfFile.basename, status: "skipped", error: "No existing companion highlights", pagesScanned: 0, verified: 0, skipped: 0 });
+              this.updateTotalsUI();
+              this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+              continue;
+            }
+          } else {
+            this.setRowState(r, "running", "🔄 Extracting…", "Reading PDF text layer via PDF.js", 10);
+            const buf = await this.app.vault.readBinary(pdfFile);
+            pages = await this.plugin.extractPagesFromBuffer(buf);
+            const textCheck = TriageCore.hasExtractableText(pages);
+            if (!textCheck.hasText) {
+              this.totals.skipped++;
+              this.totals.done++;
+              this.setRowState(r, "skipped", "⏭ No Text", "No extractable text layer (scanned/image-only PDF — run OCR first)", 100);
+              reportItems.push({ title: pdfFile.basename, status: "skipped", error: "No text layer", pagesScanned: pages.length, verified: 0, skipped: 0 });
+              this.updateTotalsUI();
+              this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+              continue;
+            }
 
-          const plan = await TriageCore.runTriage({
-            pages,
-            taxonomy,
-            opts: Object.assign(
-              TriageCore.effectiveChunkOpts(cfg, {
-                pagesPerChunk: this.plugin.settings.pagesPerChunk,
-                overlapPages: this.plugin.settings.overlapPages,
-                maxCharsPerChunk: this.plugin.settings.maxCharsPerChunk,
-                maxPerPage: this.plugin.settings.maxPerPage,
-                skipReferences: this.plugin.settings.skipReferences !== false,
-              }),
-              { activeProfiles }
-            ),
-            isCancelled: () => this.cancelled,
-            onProgress: ({ chunkIndex, totalChunks }) => {
-              const pct = 15 + Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 45);
-              this.setRowState(
-                r,
-                "running",
-                `🔄 Chunk ${chunkIndex + 1}/${totalChunks}`,
-                `Verifying verbatim passages (chunk ${chunkIndex + 1}/${totalChunks})`,
-                pct
-              );
-              this.progBarEl.value = Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100));
-            },
-            llm: (prompt) =>
-              TriageCore.callLLM(cfg, prompt, httpObsidian, {
-                isCancelled: () => this.cancelled,
-                onRetry: ({ attempt, maxRetries, delayMs, status }) => {
-                  const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
-                  this.setRowState(r, "running", `⏳ Retry ${attempt}/${maxRetries}`, `HTTP ${status || "net"} — waiting ${sec}s`, 30);
-                },
-              }),
-          });
+            plan = await TriageCore.runTriage({
+              pages,
+              taxonomy,
+              opts: Object.assign(
+                TriageCore.effectiveChunkOpts(cfg, {
+                  pagesPerChunk: this.plugin.settings.pagesPerChunk,
+                  overlapPages: this.plugin.settings.overlapPages,
+                  maxCharsPerChunk: this.plugin.settings.maxCharsPerChunk,
+                  maxPerPage: this.plugin.settings.maxPerPage,
+                  skipReferences: this.plugin.settings.skipReferences !== false,
+                }),
+                { activeProfiles }
+              ),
+              isCancelled: () => this.cancelled,
+              onProgress: ({ chunkIndex, totalChunks }) => {
+                const pct = 15 + Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 45);
+                this.setRowState(
+                  r,
+                  "running",
+                  `🔄 Chunk ${chunkIndex + 1}/${totalChunks}`,
+                  `Verifying verbatim passages (chunk ${chunkIndex + 1}/${totalChunks})`,
+                  pct
+                );
+                this.progBarEl.value = Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100));
+              },
+              llm: (prompt) =>
+                TriageCore.callLLM(cfg, prompt, httpObsidian, {
+                  isCancelled: () => this.cancelled,
+                  onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+                    const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+                    this.setRowState(r, "running", `⏳ Retry ${attempt}/${maxRetries}`, `HTTP ${status || "net"} — waiting ${sec}s`, 30);
+                  },
+                }),
+            });
 
-          if (!plan.highlights || !plan.highlights.length) {
-            this.totals.skipped++;
-            this.totals.done++;
-            this.setRowState(r, "skipped", "⏭ Skipped", "0 passages passed verbatim verification", 100);
-            this.updateTotalsUI();
-            this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
-            continue;
+            if (!plan.highlights || !plan.highlights.length) {
+              this.totals.skipped++;
+              this.totals.done++;
+              this.setRowState(r, "skipped", "⏭ Skipped", "0 passages passed verbatim verification", 100);
+              reportItems.push({ title: pdfFile.basename, status: "skipped", error: "0 verified passages", pagesScanned: pages.length, verified: 0, skipped: plan.skipped?.length || 0 });
+              this.updateTotalsUI();
+              this.progBarEl.value = Math.round(((i + 1) / queue.length) * 100);
+              continue;
+            }
           }
 
           const wantAnyVisual = Boolean(genExc || genPdf);
@@ -7552,6 +9346,10 @@ class BatchTriageModal extends Modal {
               },
             });
           }
+
+          const audit = TriageCore.auditTriagePlan(plan, { pages, taxonomy, synthesis, activeProfiles });
+          plan.audit = audit;
+          this.setRowAuditBadge(r, audit);
 
           this.plugin.syncBodyCssVars(
             synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles
@@ -7579,6 +9377,10 @@ class BatchTriageModal extends Modal {
               diagram: this.plugin.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              taxonomyKeySlots: taxonomy.slots,
+              objectiveBriefs: activeProfiles,
+              includeTaxonomyKey: includeVisKey,
+              includeObjectiveBrief: includeVisBrief,
               includeSlots,
               linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
             });
@@ -7586,6 +9388,8 @@ class BatchTriageModal extends Modal {
               vbInput,
               layout,
               theme,
+              includeTaxonomyKey: includeVisKey,
+              includeObjectiveBrief: includeVisBrief,
               sourceNote: null,
               zCtx: null,
               titleMeta: noteMeta,
@@ -7613,6 +9417,8 @@ class BatchTriageModal extends Modal {
               includeSlots,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              activeProfiles,
+              audit,
               visualLinks,
               openAfter: false,
               quiet: true,
@@ -7621,16 +9427,34 @@ class BatchTriageModal extends Modal {
           }
 
           const keptHl = (plan.highlights || []).filter((h) => includeSlots.includes(String(h.slot))).length;
+          totalVerified += keptHl;
+          totalSkippedProposals += plan.skipped?.length || 0;
+          const bySlot = (plan.stats && plan.stats.bySlot) || audit.bySlot || {};
+          for (const [k, v] of Object.entries(bySlot)) {
+            aggregateBySlot[k] = (aggregateBySlot[k] || 0) + (Number(v) || 0);
+          }
+
           this.totals.done++;
           this.totals.highlights += keptHl;
           if (wroteNote) this.totals.notes++;
           this.totals.visuals += visualCount;
           r.target.alreadyTriaged = true;
 
-          const bits = [`${keptHl} verified quotes`];
+          const bits = [isResynth ? `reused ${keptHl} quotes` : `${keptHl} verified quotes`];
           if (wroteNote) bits.push("note");
           if (visualCount) bits.push(`${visualCount} visual${visualCount === 1 ? "" : "s"}`);
           this.setRowState(r, "done", "✅ Done", bits.join(" · "), 100);
+          reportItems.push({
+            title: pdfFile.basename,
+            status: "done",
+            pagesScanned: plan.pagesScanned || pages.length || 0,
+            verified: keptHl,
+            skipped: plan.skipped?.length || 0,
+            noteCreated: wroteNote,
+            visualsCreated: visualCount,
+            bySlot,
+            audit,
+          });
         } catch (err) {
           if (this.cancelled || /cancelled/i.test(err?.message || "")) {
             this.setRowState(r, "skipped", "⏹ Stopped", "Cancelled", 0);
@@ -7650,6 +9474,7 @@ class BatchTriageModal extends Modal {
             stack: err?.stack ? String(err.stack).slice(0, 900) : "",
           };
           this.setRowState(r, "error", "⚠️ Error", msg, 100);
+          reportItems.push({ title: pdfFile.basename, status: "error", error: msg, pagesScanned: 0, verified: 0, skipped: 0 });
         }
 
         this.updateTotalsUI();
@@ -7661,6 +9486,7 @@ class BatchTriageModal extends Modal {
         }
       }
     } finally {
+      const elapsedMs = this.startTimeMs ? Date.now() - this.startTimeMs : 0;
       this.running = false;
       this.paused = false;
       if (this.timerId) {
@@ -7668,19 +9494,62 @@ class BatchTriageModal extends Modal {
         this.timerId = null;
       }
       if (this.elapsedEl && this.startTimeMs) {
-        this.elapsedEl.setText(this.formatElapsed(Date.now() - this.startTimeMs));
+        this.elapsedEl.setText(this.formatElapsed(elapsedMs));
       }
       this.setControlsDisabled(false);
+      if (this.skipCb) this.skipCb.disabled = this.modeSel?.value === "resynthesize-objectives";
       this.btnPause.hidden = true;
       this.btnStop.hidden = true;
       this.updateQueueHeader();
       const failedCount = this.rows.filter((r) => r.state === "error").length;
       this.btnRetry.hidden = failedCount === 0;
       this.btnRetry.setText(`↻ Retry Failed (${failedCount})`);
+
+      let savedReportFile = null;
+      if (saveReportMd && reportItems.length > 0) {
+        try {
+          savedReportFile = await this.plugin.saveBatchTriageReportMarkdown({
+            scopeName: String(this.opts.title || "Batch Triage").replace(/^🧠\s*Batch\s+Analyze\s*/i, "").trim(),
+            dateISO: new Date().toISOString().slice(0, 10),
+            timestampISO: new Date().toISOString(),
+            pluginVersion: this.plugin.manifest?.version || "1.6.0",
+            provider: cfg.provider,
+            model: cfg.model,
+            mode,
+            layout,
+            theme,
+            elapsedMs,
+            cancelled: this.cancelled,
+            totals: {
+              done: this.totals.done,
+              total: this.totals.total,
+              highlights: this.totals.highlights,
+              verified: totalVerified,
+              skippedProposals: totalSkippedProposals,
+              notes: this.totals.notes,
+              visuals: this.totals.visuals,
+              skipped: this.totals.skipped,
+              errors: this.totals.errors,
+            },
+            aggregateBySlot,
+            items: reportItems,
+            taxonomy,
+            activeProfiles,
+          });
+          if (savedReportFile && this.btnOpenReport) {
+            this.lastSavedReportPath = savedReportFile.path;
+            this.btnOpenReport.hidden = false;
+          }
+        } catch (e) {
+          console.warn("[Taxonomy PDF Triage] Failed saving batch report:", e);
+        }
+      }
+
+      const rptNote = savedReportFile ? ` · Saved report: ${savedReportFile.path}` : "";
       this.statusLineEl.setText(
         this.cancelled
-          ? `Stopped after ${this.totals.done}/${this.totals.total} PDF(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.`
-          : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.`
+          ? `Stopped after ${this.totals.done}/${this.totals.total} PDF(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.${rptNote}`
+          : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.${rptNote}`
       );
     }
   }
@@ -7923,9 +9792,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             b.setDisabled(true);
             try {
               const list = await this.plugin.fetchLiveModels();
+              const cfg = this.plugin.getLlmConfig();
+              const localHint =
+                TriageCore.isLocalLLM(cfg) && list.length <= 1
+                  ? " Local Ollama only lists models pulled on this machine — run 'ollama pull qwen2.5:14b' in terminal to add more."
+                  : "";
               if (!list.length) {
-                new Notice("No models returned by endpoint.");
+                new Notice("No models returned by endpoint." + localHint, 6000);
               } else {
+                if (localHint) new Notice(`Found ${list.length} local model(s).${localHint}`, 6000);
                 new SimpleItemPickerModal(
                   this.app,
                   list.map((m) => ({ id: m.id, label: m.label || m.id })),
@@ -8060,18 +9935,23 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     }
 
     new Setting(containerEl)
-      .setName("Palette JSON sync")
-      .setDesc("Compatible with Taxonomy Note-Taker { version: 1, slots: { ... } } JSON.")
+      .setName("Palette sync & shareable codebook")
+      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md) or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, or JSON.")
+      .addButton((b) =>
+        b.setButtonText("📄 Export codebook (.md)").onClick(async () => {
+          await this.plugin.exportPaletteCodebookMarkdown();
+        })
+      )
       .addButton((b) =>
         b.setButtonText("Copy palette JSON").onClick(async () => {
           await this.plugin.copyPaletteJson();
         })
       )
       .addButton((b) =>
-        b.setButtonText("Import palette JSON…").onClick(() => {
-          new PaletteImportModal(this.app, async (obj) => {
-            await this.plugin.importPaletteJson(obj);
-            this.display();
+        b.setButtonText("📂 Import (.md / Pack / JSON)…").onClick(() => {
+          new MethodologyImportModal(this.app, this.plugin, {
+            defaultScope: "ask",
+            onComplete: () => this.display(),
           }).open();
         })
       )
@@ -8185,6 +10065,71 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.summaryNameTemplate)
           .onChange(async (v) => {
             this.plugin.settings.summaryNameTemplate = v.trim() || "{{basename}} AI Taxonomy Summary";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Color Taxonomy Key in summary notes")
+      .setDesc("Optionally include a collapsible Color Taxonomy Key legend callout in generated Markdown summaries.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("off", "Off")
+          .addOption("top", "Top of summary")
+          .addOption("bottom", "Bottom of summary")
+          .setValue(this.plugin.settings.noteIncludeTaxonomyKey || "off")
+          .onChange(async (v) => {
+            this.plugin.settings.noteIncludeTaxonomyKey = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Research Objective Brief in summary notes")
+      .setDesc("Optionally embed the active Research Objective(s) and primed brief inside generated summaries for methodological transparency.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("off", "Off")
+          .addOption("top", "Top of summary")
+          .addOption("bottom", "Bottom of summary")
+          .setValue(this.plugin.settings.noteIncludeObjectiveBrief || "off")
+          .onChange(async (v) => {
+            this.plugin.settings.noteIncludeObjectiveBrief = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Saved Research Objectives folder")
+      .setDesc("Vault folder for reloadable Research Objective (.md) notes and exported Methodology Packs.")
+      .addText((t) =>
+        t
+          .setPlaceholder("_Research_Objectives")
+          .setValue(this.plugin.settings.objectivesFolder || "_Research_Objectives")
+          .onChange(async (v) => {
+            this.plugin.settings.objectivesFolder = v.trim() || "_Research_Objectives";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-save Full Batch Triage Reports (.md)")
+      .setDesc("Saves a complete Markdown Run Report (LLM model, per-PDF self-audit table, and embedded reloadable Methodology Pack) after every batch run.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.saveBatchReportMd !== false).onChange(async (v) => {
+          this.plugin.settings.saveBatchReportMd = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Batch Triage Reports folder")
+      .addText((t) =>
+        t
+          .setPlaceholder("_Triage_Reports")
+          .setValue(this.plugin.settings.triageReportsFolder || "_Triage_Reports")
+          .onChange(async (v) => {
+            this.plugin.settings.triageReportsFolder = v.trim() || "_Triage_Reports";
             await this.plugin.saveSettings();
           })
       );
@@ -8332,6 +10277,26 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.visualBookGenerateDiagram).onChange(async (v) => {
           this.plugin.settings.visualBookGenerateDiagram = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include Color Taxonomy Key card in Visual Books")
+      .setDesc("Adds a compact museum-style Color Taxonomy Key pill strip to Excalidraw & PDF Visual Books.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.visualBookIncludeTaxonomyKey).onChange(async (v) => {
+          this.plugin.settings.visualBookIncludeTaxonomyKey = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Include Research Objective Brief card in Visual Books")
+      .setDesc("Adds a color-accented Research Objective Context card documenting the active goal, framework brief, and lenses inside Visual Books.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.visualBookIncludeObjectiveBrief).onChange(async (v) => {
+          this.plugin.settings.visualBookIncludeObjectiveBrief = v;
           await this.plugin.saveSettings();
         })
       );
@@ -8490,10 +10455,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     this.addCommand({
       id: "import-palette-json",
-      name: "Import taxonomy palette JSON…",
+      name: "📂 Import Research Objective, Taxonomy Codebook, or Methodology Pack…",
       callback: () => {
-        new PaletteImportModal(this.app, (obj) => this.importPaletteJson(obj)).open();
+        new MethodologyImportModal(this.app, this, { defaultScope: "ask" }).open();
       },
+    });
+
+    this.addCommand({
+      id: "export-methodology-pack",
+      name: "📦 Export Full Research Methodology Pack (.md)",
+      callback: () =>
+        this.exportMethodologyPackMarkdown().catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Export failed: ${e.message}`);
+        }),
+    });
+
+    this.addCommand({
+      id: "manage-research-objectives",
+      name: "🎯 Manage Research Objectives / Project Lenses…",
+      callback: () => this.openResearchObjectivesModal(),
     });
 
     this.registerEvent(
@@ -8863,69 +10844,282 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return modal;
   }
 
+  listMethodologyVaultNotes() {
+    const files = this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    const objFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
+    const rptFolder = normalizePath(String(this.settings.triageReportsFolder || "_Triage_Reports").trim());
+    const scored = [];
+    for (const f of files) {
+      if (f.path.endsWith(".excalidraw.md")) continue;
+      let score = 0;
+      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter;
+      if (fm && typeof fm.tpt_schema === "string") score += 100;
+      if (objFolder && (f.path === objFolder || f.path.startsWith(`${objFolder}/`))) score += 50;
+      if (rptFolder && (f.path === rptFolder || f.path.startsWith(`${rptFolder}/`))) score += 40;
+      if (/objective|methodology|codebook|triage report/i.test(f.basename)) score += 20;
+      scored.push({ file: f, score });
+    }
+    scored.sort((a, b) => b.score - a.score || a.file.path.localeCompare(b.file.path));
+    return scored.map((s) => s.file);
+  }
+
+  async writeVaultMarkdownFile(folder, filename, content, { openAfter = false } = {}) {
+    const normFolder = normalizePath(String(folder || "").trim());
+    await this.ensureFolder(normFolder);
+    const cleanName = TriageCore.sanitizeFileName(String(filename || "Export").replace(/\.md$/i, "")) + ".md";
+    const fullPath = normalizePath(normFolder ? `${normFolder}/${cleanName}` : cleanName);
+    const existing = this.app.vault.getAbstractFileByPath(fullPath);
+    let file;
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, content);
+      file = existing;
+    } else {
+      file = await this.app.vault.create(fullPath, content);
+    }
+    if (openAfter && file) {
+      await this.app.workspace.openLinkText(file.path, "", true);
+    }
+    return file;
+  }
+
+  async saveObjectiveMarkdown(prof, { openAfter = true } = {}) {
+    const md = TriageCore.formatResearchObjectiveMD(prof);
+    const file = await this.writeVaultMarkdownFile(
+      this.settings.objectivesFolder || "_Research_Objectives",
+      `Objective — ${prof.name || "Research Objective"}`,
+      md,
+      { openAfter }
+    );
+    new Notice(`Saved reloadable Research Objective: ${file.path}`);
+    return file;
+  }
+
+  async exportPaletteCodebookMarkdown({ openAfter = true } = {}) {
+    const tax = this.resolveActiveTaxonomy();
+    const md = TriageCore.formatTaxonomyCodebookMD(tax.slots, {
+      title: "Semantic Highlighting Taxonomy Codebook",
+    });
+    const file = await this.writeVaultMarkdownFile(
+      this.settings.objectivesFolder || "_Research_Objectives",
+      "Taxonomy Codebook",
+      md,
+      { openAfter }
+    );
+    new Notice(`Exported Taxonomy Codebook: ${file.path}`);
+    return file;
+  }
+
+  async exportMethodologyPackMarkdown({ openAfter = true } = {}) {
+    const tax = this.resolveActiveTaxonomy();
+    const profiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles).filter((p) => !p.archived);
+    const md = TriageCore.formatMethodologyPackMD({
+      title: "Research Methodology Pack",
+      taxonomy: tax,
+      profiles,
+    });
+    const file = await this.writeVaultMarkdownFile(
+      this.settings.objectivesFolder || "_Research_Objectives",
+      `Methodology Pack (${new Date().toISOString().slice(0, 10)})`,
+      md,
+      { openAfter }
+    );
+    new Notice(`Exported Full Methodology Pack (${tax.slots.length} slots + ${profiles.length} objectives): ${file.path}`);
+    return file;
+  }
+
+  async saveBatchTriageReportMarkdown(reportData) {
+    const md = TriageCore.formatBatchTriageReportMD(reportData);
+    const dateISO = reportData.dateISO || new Date().toISOString().slice(0, 10);
+    const stamp = new Date().toISOString().slice(11, 16).replace(":", "");
+    const fname = `Triage Report — ${reportData.scopeName || "Batch"} (${dateISO} ${stamp})`;
+    return this.writeVaultMarkdownFile(
+      this.settings.triageReportsFolder || "_Triage_Reports",
+      fname,
+      md,
+      { openAfter: false }
+    );
+  }
+
+  async importMethodologyText(rawText, { scope = "both" } = {}) {
+    const parsed = TriageCore.parseMethodologyPack(rawText);
+    const hasPal = Boolean(parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+    const hasObj = Boolean(parsed.objectives && parsed.objectives.length);
+    const importPal = hasPal && scope !== "objectives";
+    const importObj = hasObj && scope !== "palette";
+
+    let importedObjectives = 0;
+    let importedSlots = 0;
+    if (importObj) {
+      const existing = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+      const merged = existing.slice();
+      for (const inc of parsed.objectives) {
+        const clean = Object.assign({}, inc, { archived: false });
+        const idx = merged.findIndex((p) => p.id === clean.id);
+        if (idx >= 0) merged[idx] = clean;
+        else merged.push(clean);
+        importedObjectives++;
+      }
+      this.settings.researchProfiles = merged;
+      if (parsed.objectives[0]?.id && !this.settings.activeResearchProfileId) {
+        this.settings.activeResearchProfileId = parsed.objectives[0].id;
+      }
+    }
+    if (importPal) {
+      const palPayload =
+        parsed.palette.raw && parsed.palette.raw.slots
+          ? parsed.palette.raw
+          : TriageCore.buildPaletteJSON(parsed.palette.slots);
+      const parsedMap = TriageCore.parsePaletteJSON(palPayload);
+      this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((def) => {
+        const inc = parsedMap[def.num];
+        if (!inc) return Object.assign({}, def);
+        return Object.assign({}, def, {
+          hex: inc.hex,
+          name: inc.name || def.name,
+          label: inc.label,
+          emoji: TriageCore.nearestEmoji(inc.hex),
+        });
+      });
+      this.settings.paletteSource = "own";
+      importedSlots = parsed.palette.slots.length;
+    }
+    await this.saveSettings();
+    const parts = [];
+    if (importedObjectives) parts.push(`${importedObjectives} research objective(s)`);
+    if (importedSlots) parts.push(`${importedSlots} taxonomy slot(s)`);
+    new Notice(`Imported ${parts.join(" and ") || "0 items"} (from ${parsed.kind}).`);
+    return { kind: parsed.kind, importedObjectives, importedSlots };
+  }
+
+  async buildPlanFromCompanionNote(pdfFile, taxonomy) {
+    const compPath = this.resolveVaultCompanionPath(pdfFile);
+    const compFile = this.app.vault.getAbstractFileByPath(compPath);
+    if (!(compFile instanceof TFile)) return null;
+    const content = await this.app.vault.cachedRead(compFile);
+    const groups = VisualBookCore.extractMarkdownHighlightsForOfflineBook(content, taxonomy, {
+      fallbackLinkUrl: `[[${pdfFile.path}]]`,
+    });
+    const highlights = [];
+    const bySlot = {};
+    let idx = 0;
+    for (const g of groups) {
+      const slotNum = String(g.slot?.num || "1");
+      if (!/^[1-9]$/.test(slotNum)) continue;
+      for (const q of g.quotes || []) {
+        const pageNum = Math.max(1, parseInt(String(q.pageLabel || "1").replace(/[^\d]/g, ""), 10) || 1);
+        idx++;
+        highlights.push({
+          id: `reuse_${idx}`,
+          slot: slotNum,
+          pageIndex: pageNum - 1,
+          pageLabel: q.pageLabel || String(pageNum),
+          text: q.text,
+          reason: q.reason || "",
+          rects: [],
+          sortIndex: "",
+        });
+        bySlot[slotNum] = (bySlot[slotNum] || 0) + 1;
+      }
+    }
+    const maxPage = highlights.reduce((m, h) => Math.max(m, (h.pageIndex || 0) + 1), 0);
+    return {
+      pagesScanned: maxPage,
+      chunks: 0,
+      highlights,
+      skipped: [],
+      takeaways: [],
+      reusedExisting: true,
+      stats: { verified: highlights.length, skipped: 0, bySlot, droppedTakeaways: 0, autoHealedChunks: 0 },
+    };
+  }
+
   renderResearchObjectivesEditor(containerEl, onRefresh) {
     const refresh = typeof onRefresh === "function" ? onRefresh : () => {};
+    if (!this._expandedObjectiveIds) this._expandedObjectiveIds = new Set();
+    if (typeof this._showArchivedObjectives !== "boolean") this._showArchivedObjectives = false;
+
     containerEl.createDiv({
       cls: "tpt-modal-desc",
-      text: "Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective inside its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF).",
+      text: "Define reusable research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block. Save any objective as a reloadable Markdown note, archive past objectives, or export a full Research Methodology Pack.",
     });
 
     const profiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
     this.settings.researchProfiles = profiles;
+    const archivedCount = profiles.filter((p) => p.archived).length;
 
-    new Setting(containerEl)
-      .setName("Manage research objectives")
-      .setDesc("Attach vault notes or Zotero items to prime frameworks, assign a distinct color per objective, and sync via JSON.")
-      .addButton((b) =>
-        b.setButtonText("? Guide & Example").onClick(() => {
-          new ObjectivesGuideModal(this.app).open();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("+ Add objective").onClick(async () => {
-          const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
-          const nextId = `prof_${Date.now().toString(36)}`;
-          const newProf = {
-            id: nextId,
-            name: `Research Objective ${profiles.length + 1}`,
-            enabled: true,
-            color: palette[profiles.length % palette.length],
-            objective: "",
-            contextBrief: "",
-            sources: [],
-            lensEntries: [],
-            lenses: [],
-          };
-          this.settings.researchProfiles.push(newProf);
-          if (!this.settings.activeResearchProfileId) {
-            this.settings.activeResearchProfileId = nextId;
-          }
-          await this.saveSettings();
-          refresh();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Copy objectives JSON").onClick(async () => {
-          await this.copyObjectivesJson();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Import objectives JSON…").onClick(() => {
-          new ObjectivesImportModal(this.app, async (obj) => {
-            await this.importObjectivesJson(obj);
-            refresh();
-          }).open();
-        })
-      );
+    const toolbar = containerEl.createDiv({ cls: "tpt-profile-actions" });
+    toolbar.createEl("button", { text: "? Guide & Example" }).addEventListener("click", () => {
+      new ObjectivesGuideModal(this.app).open();
+    });
+    const addBtn = toolbar.createEl("button", { cls: "mod-cta", text: "+ Add Objective" });
+    addBtn.addEventListener("click", async () => {
+      const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
+      const nextId = `prof_${Date.now().toString(36)}`;
+      this.settings.researchProfiles.push({
+        id: nextId,
+        name: `Research Objective ${profiles.length + 1}`,
+        enabled: true,
+        archived: false,
+        color: palette[profiles.length % palette.length],
+        objective: "",
+        contextBrief: "",
+        sources: [],
+        lensEntries: [],
+        lenses: [],
+      });
+      if (!this.settings.activeResearchProfileId) this.settings.activeResearchProfileId = nextId;
+      await this.saveSettings();
+      refresh();
+    });
+    toolbar.createEl("button", { text: "📂 Import (.md / Note / Pack / JSON)…" }).addEventListener("click", () => {
+      new MethodologyImportModal(this.app, this, {
+        defaultScope: "ask",
+        onComplete: () => refresh(),
+      }).open();
+    });
+    toolbar.createEl("button", { text: "📦 Export Methodology Pack (.md)" }).addEventListener("click", async () => {
+      await this.exportMethodologyPackMarkdown();
+    });
+    toolbar.createEl("button", { text: "Copy JSON" }).addEventListener("click", async () => {
+      await this.copyObjectivesJson();
+    });
 
-    for (let idx = 0; idx < profiles.length; idx++) {
-      const prof = profiles[idx];
-      const card = containerEl.createDiv({ cls: "tpt-profile-card" });
+    if (archivedCount > 0 || this._showArchivedObjectives) {
+      const archLbl = toolbar.createEl("label", { cls: "tpt-archived-toggle" });
+      const archCb = archLbl.createEl("input", { type: "checkbox" });
+      archCb.checked = this._showArchivedObjectives;
+      archCb.addEventListener("change", () => {
+        this._showArchivedObjectives = archCb.checked;
+        refresh();
+      });
+      archLbl.createSpan({ text: `Show Archived (${archivedCount})` });
+    }
+
+    const visibleEntries = profiles
+      .map((prof, idx) => ({ prof, idx }))
+      .filter(({ prof }) => this._showArchivedObjectives || !prof.archived);
+
+    if (!visibleEntries.length) {
+      containerEl.createDiv({
+        cls: "tpt-privacy-box",
+        text: profiles.length
+          ? "All saved objectives are archived. Toggle “Show Archived” above to restore one, or click “+ Add Objective”."
+          : "No Research Objectives configured yet. Click “+ Add Objective” or “📂 Import (.md / Note / Pack / JSON)…” to load a saved objective.",
+      });
+      return;
+    }
+
+    for (const { prof, idx } of visibleEntries) {
+      const isExpanded = this._expandedObjectiveIds.has(prof.id);
+      const card = containerEl.createDiv({
+        cls: `tpt-profile-card${prof.archived ? " is-archived" : ""}${isExpanded ? " is-expanded" : ""}`,
+      });
       const head = card.createDiv({ cls: "tpt-profile-head" });
 
       const enCb = head.createEl("input", { type: "checkbox" });
-      enCb.checked = prof.enabled !== false;
-      enCb.title = "Include this objective during triage & synthesis";
+      enCb.checked = !prof.archived && prof.enabled !== false;
+      enCb.disabled = Boolean(prof.archived);
+      enCb.title = prof.archived ? "Restore before enabling" : "Include this objective during triage & synthesis";
       enCb.addEventListener("change", async () => {
         prof.enabled = enCb.checked;
         await this.saveSettings();
@@ -8950,7 +11144,39 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         await this.saveSettings();
       });
 
-      const delBtn = head.createEl("button", { text: "Delete" });
+      if (prof.archived) {
+        head.createSpan({ cls: "tpt-archived-pill", text: "Archived" });
+      }
+
+      const expBtn = head.createEl("button", { cls: "tpt-mini-btn", text: isExpanded ? "⤡ Compact" : "⤢ Expand" });
+      expBtn.addEventListener("click", () => {
+        if (this._expandedObjectiveIds.has(prof.id)) this._expandedObjectiveIds.delete(prof.id);
+        else this._expandedObjectiveIds.add(prof.id);
+        refresh();
+      });
+
+      const dupBtn = head.createEl("button", { cls: "tpt-mini-btn", text: "📋 Duplicate" });
+      dupBtn.addEventListener("click", async () => {
+        const clone = JSON.parse(JSON.stringify(prof));
+        clone.id = `prof_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
+        clone.name = `${prof.name || "Objective"} (Copy)`;
+        clone.archived = false;
+        clone.enabled = true;
+        this.settings.researchProfiles.splice(idx + 1, 0, clone);
+        await this.saveSettings();
+        refresh();
+      });
+
+      const archBtn = head.createEl("button", { cls: "tpt-mini-btn", text: prof.archived ? "♻️ Restore" : "📦 Archive" });
+      archBtn.addEventListener("click", async () => {
+        const nextArch = !prof.archived;
+        prof.archived = nextArch;
+        prof.enabled = !nextArch;
+        await this.saveSettings();
+        refresh();
+      });
+
+      const delBtn = head.createEl("button", { cls: "tpt-mini-btn", text: "Delete" });
       delBtn.addEventListener("click", async () => {
         this.settings.researchProfiles.splice(idx, 1);
         if (this.settings.activeResearchProfileId === prof.id) {
@@ -9068,16 +11294,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       card.createDiv({
         cls: "tpt-profile-sublabel",
-        text: "Primed Framework Brief (editable — sent directly to synthesis on every triage)",
+        text: "Primed Framework Brief (editable — sent directly to synthesis on every triage; drag corner or click ⤢ Expand)",
       });
       const briefArea = card.createEl("textarea", {
-        cls: "tpt-profile-textarea",
+        cls: "tpt-profile-brief-input",
         placeholder: "Attach source notes/articles and click '✨ Distill Sources into Framework Brief', or paste a concise 200-350 word definition of your framework and working constructs here…",
       });
       briefArea.value = prof.contextBrief || "";
       briefArea.addEventListener("change", async () => {
         prof.contextBrief = briefArea.value.trim();
         await this.saveSettings();
+      });
+
+      const docRow = card.createDiv({ cls: "tpt-profile-doc-actions" });
+      docRow.createEl("button", { cls: "tpt-mini-btn", text: "📄 Save Objective (.md)" }).addEventListener("click", async () => {
+        await this.saveObjectiveMarkdown(prof, { openAfter: true });
+      });
+      docRow.createEl("button", { cls: "tpt-mini-btn", text: "📋 Copy Objective (.md)" }).addEventListener("click", async () => {
+        try {
+          const md = TriageCore.formatResearchObjectiveMD(prof);
+          await navigator.clipboard.writeText(md);
+          new Notice(`Copied "${prof.name}" Markdown to clipboard.`);
+        } catch (e) {
+          new Notice(`Copy failed: ${e.message}`);
+        }
       });
     }
   }
@@ -9086,7 +11326,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const id = String(profileId || "").trim();
     if (!id) return null;
     const list = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
-    const found = list.find((p) => p && p.id === id);
+    const found = list.find((p) => p && p.id === id && !p.archived);
     if (!found) return null;
     if (!found.objective && !found.contextBrief && !found.lensEntries.length && !found.sources.length) {
       return null;
@@ -9098,6 +11338,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const list = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
     const idSet = Array.isArray(selectedIds) ? new Set(selectedIds.map(String)) : null;
     return list.filter((p) => {
+      if (p.archived) return false;
       const active = idSet ? idSet.has(p.id) : p.enabled !== false;
       return active && (p.objective || p.contextBrief || p.lensEntries.length || p.sources.length);
     });
@@ -9889,6 +12130,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       progress.close();
       if (cancelled) return;
+      plan.audit = TriageCore.auditTriagePlan(plan, { pages, taxonomy });
 
       const activeNote = this.getActiveMarkdownFile(preferredNote);
       const zCtx = activeNote ? this.resolveZoteroContext() : null;
@@ -9902,6 +12144,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         defaultDest: this.settings.destination,
         visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
+        visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
@@ -9914,6 +12158,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           generateVisualBook,
           generatePdf,
+          visualBookIncludeTaxonomyKey,
+          visualBookIncludeObjectiveBrief,
           visualBookLayout,
           visualBookTheme,
           profileIds,
@@ -9924,6 +12170,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
+          this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
+          this.settings.visualBookIncludeObjectiveBrief = !!visualBookIncludeObjectiveBrief;
           await this.saveSettings();
 
           const wantAnyVisual = Boolean(generateVisualBook || generatePdf);
@@ -9941,6 +12189,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
 
+          const finalAudit = TriageCore.auditTriagePlan(plan, { pages, taxonomy, synthesis, activeProfiles });
           this.syncBodyCssVars(synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles);
 
           let visualLinks = [];
@@ -9963,6 +12212,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              taxonomyKeySlots: taxonomy.slots,
+              objectiveBriefs: activeProfiles,
+              includeTaxonomyKey: !!visualBookIncludeTaxonomyKey,
+              includeObjectiveBrief: !!visualBookIncludeObjectiveBrief,
               includeSlots,
               linkFor: (h) => `[[${pdfFile.path}#page=${h.pageIndex + 1}]]`,
             });
@@ -9970,6 +12223,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
+              includeTaxonomyKey: !!visualBookIncludeTaxonomyKey,
+              includeObjectiveBrief: !!visualBookIncludeObjectiveBrief,
               sourceNote: activeNote,
               zCtx,
               titleMeta: noteMeta,
@@ -9990,6 +12245,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               includeSlots,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              activeProfiles,
+              audit: finalAudit,
               visualLinks,
             });
           }
@@ -10118,6 +12375,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       progress.close();
       if (cancelled) return;
+      plan.audit = TriageCore.auditTriagePlan(plan, { pages, taxonomy });
 
       const activeNote = this.getActiveMarkdownFile(zCtx.sourceNoteFile);
       const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
@@ -10130,6 +12388,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         defaultDest: this.settings.destination,
         visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
+        visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
@@ -10142,6 +12402,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           generateVisualBook,
           generatePdf,
+          visualBookIncludeTaxonomyKey,
+          visualBookIncludeObjectiveBrief,
           visualBookLayout,
           visualBookTheme,
           profileIds,
@@ -10152,6 +12414,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
+          this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
+          this.settings.visualBookIncludeObjectiveBrief = !!visualBookIncludeObjectiveBrief;
           await this.saveSettings();
 
           let annKeyMap = new Map();
@@ -10186,6 +12450,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               })
             : { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
 
+          const finalAudit = TriageCore.auditTriagePlan(plan, { pages, taxonomy, synthesis, activeProfiles });
           this.syncBodyCssVars(synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles);
 
           let visualLinks = [];
@@ -10210,6 +12475,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              taxonomyKeySlots: taxonomy.slots,
+              objectiveBriefs: activeProfiles,
+              includeTaxonomyKey: !!visualBookIncludeTaxonomyKey,
+              includeObjectiveBrief: !!visualBookIncludeObjectiveBrief,
               includeSlots,
               linkFor: (h) => {
                 const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
@@ -10222,6 +12491,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               vbInput,
               layout: visualBookLayout,
               theme: visualBookTheme,
+              includeTaxonomyKey: !!visualBookIncludeTaxonomyKey,
+              includeObjectiveBrief: !!visualBookIncludeObjectiveBrief,
               sourceNote: activeNote,
               zCtx: Object.assign({}, zCtx, { parentKey: parentKey || zCtx.parentKey || "" }),
               libPrefixOverride: libPrefix,
@@ -10248,6 +12519,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               withAnnLinks: action === "apply" && canPushHighlights,
               projectConnections: synthesis.projectConnections,
               projectConnectionsList: synthesis.projectConnectionsList,
+              activeProfiles,
+              audit: finalAudit,
               visualLinks,
             });
             if (action === "apply" && canPushHighlights) {
@@ -10462,7 +12735,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!quiet) new Notice(`Created companion summary note: ${created.basename}`);
   }
 
-  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, visualLinks = null, openAfter = true, quiet = false }) {
+  async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, activeProfiles = null, audit = null, visualLinks = null, openAfter = true, quiet = false }) {
     const companionPath = this.resolveVaultCompanionPath(pdfFile);
 
     await this.writeSummaryToDestination({
@@ -10481,6 +12754,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           projectConnections,
           projectConnectionsList,
+          activeProfiles,
+          audit,
+          includeTaxonomyKey: this.settings.noteIncludeTaxonomyKey || "off",
+          includeObjectiveBrief: this.settings.noteIncludeObjectiveBrief || "off",
           visualLinks,
           linkFor: (h) =>
             this.app.fileManager.generateMarkdownLink(
@@ -10493,7 +12770,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
-  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, projectConnectionsList = null, visualLinks = null }) {
+  async emitZoteroSummary({ zCtx, attKey, libPrefix, docTitle, activeNote, plan, taxonomy, cfg, destination, includeSlots, annKeyMap, withAnnLinks, projectConnections = null, projectConnectionsList = null, activeProfiles = null, audit = null, visualLinks = null }) {
     const folder = this.resolveSummaryFolder("");
     const baseName = TriageCore.sanitizeFileName(
       (this.settings.summaryNameTemplate || "{{basename}} AI Taxonomy Summary").replace(/\{\{basename\}\}/g, docTitle)
@@ -10515,6 +12792,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           projectConnections,
           projectConnectionsList,
+          activeProfiles,
+          audit,
+          includeTaxonomyKey: this.settings.noteIncludeTaxonomyKey || "off",
+          includeObjectiveBrief: this.settings.noteIncludeObjectiveBrief || "off",
           visualLinks,
           linkFor: (h) => {
             const annKey = withAnnLinks ? annKeyMap.get(h.id) : null;
@@ -10833,6 +13114,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     vbInput,
     layout,
     theme,
+    includeTaxonomyKey = null,
+    includeObjectiveBrief = null,
     sourceNote = null,
     zCtx = null,
     libPrefixOverride = "",
@@ -10848,6 +13131,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
     const effTheme = this.resolveEffectiveVisualBookTheme(theme);
     const effLayout = layout || this.settings.visualBookLayout || "bento";
+    const effKey = includeTaxonomyKey !== null ? !!includeTaxonomyKey : Boolean(vbInput && vbInput.includeTaxonomyKey);
+    const effBrief = includeObjectiveBrief !== null ? !!includeObjectiveBrief : Boolean(vbInput && vbInput.includeObjectiveBrief);
 
     const { fullPath, shortTitle } = this.resolveVisualBookPath({
       title: titleMeta.title || vbInput.title,
@@ -10861,6 +13146,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const rendered = VisualBookCore.renderVisualBookFile(vbInput, {
         layout: effLayout,
         theme: effTheme,
+        includeTaxonomyKey: effKey,
+        includeObjectiveBrief: effBrief,
       });
       const writeRes = await this.writeVisualBookSafely(fullPath, rendered.markdown, { nonInteractive });
       if (writeRes.file) {
@@ -10879,6 +13166,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, {
         layout: effLayout,
         theme: effTheme,
+        includeTaxonomyKey: effKey,
+        includeObjectiveBrief: effBrief,
         obsidianVaultName: this.app.vault.getName?.() || "",
       });
       const pdfWrite = await this.writeVisualBookPdfSafely(pdfTargetPath, pdfRes.bytes);
@@ -11215,11 +13504,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       defaultTheme: this.settings.visualBookTheme,
       defaultExportExcalidraw: hasExcalidraw,
       defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+      defaultIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
       hasExcalidraw,
-      onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf }) => {
+      onConfirm: async ({ layout, theme, exportExcalidraw, exportPdf, includeTaxonomyKey }) => {
         this.settings.visualBookLayout = layout;
         this.settings.visualBookTheme = theme;
         this.settings.visualBookAlsoExportPdf = !!exportPdf;
+        this.settings.visualBookIncludeTaxonomyKey = !!includeTaxonomyKey;
         await this.saveSettings();
 
         const linkedPdf = activeNote ? this.findLinkedPdfInMarkdown(activeNote) : null;
@@ -11237,11 +13528,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           dateISO: new Date().toISOString().slice(0, 10),
           stats: { verified: totalQuotes, skipped: 0, pagesScanned: 0, mode: "offline" },
           groups,
+          taxonomyKeySlots: taxonomy.slots,
+          includeTaxonomyKey: !!includeTaxonomyKey,
         };
         await this.generateAndSaveVisualBook({
           vbInput,
           layout,
           theme,
+          includeTaxonomyKey: !!includeTaxonomyKey,
           sourceNote: activeNote,
           zCtx: resolvedZCtx,
           titleMeta: noteMeta,

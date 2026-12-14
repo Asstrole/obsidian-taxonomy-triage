@@ -96,6 +96,21 @@
   font-size: var(--font-ui-small);
 }
 
+.tpt-audit-btn {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.tpt-audit-ok {
+  color: var(--color-green);
+  border-color: var(--color-green);
+}
+
+.tpt-audit-warn {
+  color: var(--color-orange);
+  border-color: var(--color-orange);
+}
+
 .tpt-preview-slots {
   display: flex;
   flex-direction: column;
@@ -251,36 +266,83 @@
 .tpt-profile-card {
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
   background: var(--background-secondary);
+}
+
+.tpt-profile-card.is-archived {
+  opacity: 0.72;
+  border-style: dashed;
 }
 
 .tpt-profile-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
 .tpt-profile-name-input {
-  flex: 1;
+  flex: 1 1 200px;
   font-weight: 600;
 }
 
 .tpt-profile-textarea {
   width: 100%;
-  min-height: 64px;
+  min-height: 78px;
   margin-bottom: 6px;
   font-size: var(--font-ui-small);
+  resize: vertical;
 }
 
 .tpt-profile-lenses-input {
   width: 100%;
-  min-height: 76px;
+  min-height: 120px;
   margin-bottom: 6px;
   font-size: var(--font-ui-small);
+  resize: vertical;
+}
+
+.tpt-profile-brief-input {
+  width: 100%;
+  min-height: 185px;
+  margin-bottom: 6px;
+  font-size: var(--font-ui-small);
+  resize: vertical;
+}
+
+.tpt-profile-card.is-expanded .tpt-profile-textarea {
+  min-height: 125px;
+}
+
+.tpt-profile-card.is-expanded .tpt-profile-lenses-input {
+  min-height: 205px;
+}
+
+.tpt-profile-card.is-expanded .tpt-profile-brief-input {
+  min-height: 340px;
+}
+
+.tpt-archived-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.tpt-profile-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--background-modifier-border);
 }
 
 .tpt-profile-color-input {
@@ -378,11 +440,32 @@
 /* ── Batch Triage Modal ─────────────────────────────────────────────────── */
 
 .tpt-batch-modal {
-  width: min(860px, 92vw);
+  width: min(920px, 94vw);
 }
 
 .tpt-obj-modal {
-  width: min(720px, 90vw);
+  width: min(860px, 94vw);
+}
+
+.tpt-batch-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tpt-batch-switcher select {
+  max-width: 210px;
+}
+
+.tpt-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  cursor: pointer;
 }
 
 .tpt-batch-head {

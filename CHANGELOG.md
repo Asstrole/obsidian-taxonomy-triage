@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0 — 2026-12-14
+
+- **Self-Documenting, Round-Trippable Research Objectives & Methodology Packs:**
+  - Upgraded `ResearchObjectivesModal` and Settings with taller `resize: vertical` textareas for Goal, Analytical Lenses, and Primed Framework Brief plus a per-card **`⤢ Expand` / `⤡ Compact`** toggle.
+  - Added a reusable **Saved Objectives Preset Library** with **`📋 Duplicate`**, **`📦 Archive` / `♻️ Restore`**, and **`Show Archived (N)`** so archived frameworks remain stored without cluttering active Batch & Preview checklists.
+  - Added per-objective **`📄 Save Objective (.md)`** (writes `<objectivesFolder>/Objective — <Name>.md`) and **`📋 Copy Objective (.md)`**, **`📦 Export Methodology Pack (.md)`** (Taxonomy + Objectives), **`📄 Export Codebook (.md)`**, and a universal **`📂 Import (.md / Note / Pack / JSON)…`** modal with vault note picker (auto-prioritizing schema notes) and selective import (**Import Both**, **Objectives Only**, or **Taxonomy Only**).
+- **Full Batch Triage Run Report + Embedded Reloadable Methodology Pack:**
+  - Added opt-in **`📊 Save Full Triage Report (.md)`** in `BatchTriageModal` (writes to `<triageReportsFolder>`, default `_Triage_Reports`) with a 1-click **`📄 Open Triage Report`** footer button. Logs timestamp, plugin version, provider/model, mode, elapsed time, per-PDF Self-Audit table, aggregate slot distribution, AND the complete reloadable Methodology Pack (`tpt-methodology-pack-v1`).
+- **Live Provider / Model Switcher & Re-Synthesize Mode in Batch Queue:**
+  - Added a live **Provider & Model Switcher** (with `↻` Fetch Models and local Ollama `ollama pull` hint) right inside `BatchTriageModal`'s header, automatically updating local (`0s`) vs. cloud (`2s`) pacing.
+  - Added **`🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)`** mode in `BatchTriageModal` so you can re-evaluate already-triaged PDFs against new Research Objectives in seconds without re-running Pass 1.
+- **Opt-In Color Taxonomy Key & Research Objective Brief in Notes & Visual Books:**
+  - Added opt-in **Color Taxonomy Key** and **Research Objective Brief** callouts (`Off` | `Top` | `Bottom`) in Markdown summary notes, PLUS opt-in **Color Taxonomy Key** and **Research Objective Brief** context cards in Excalidraw & Shareable PDF Visual Books across all 3 topologies (`Bento`, `Radial`, `Flow`).
+- **On-the-Fly Self-Audit & Thin-Chunk Auto-Heal (`triage-core.js`):**
+  - Added a millisecond deterministic self-auditor (`auditTriagePlan`) surfacing clickable health pills (`✅ Healthy` / `⚠️ N checks`) in `BatchTriageModal` rows and `TriagePreviewModal`, plus 1-shot **Thin-Chunk Auto-Heal** inside `runTriage()` and deduplicated `(p. X)` page links on takeaway and `Why It Matters` bullets.
+
 ## 1.5.1 — 2026-12-14
 
 - **Multi-Style Bibliography & Mid-Page Reference Trimming (`triage-core.js`):** Extended bibliography detection beyond APA `(YYYY)` / `Last, F.` formats to recognize **Chicago, MDPI, Taylor & Francis, and Economics/AER** (`Last, First. YYYY.`, `[CrossRef]`, `Available online:`) reference lists while preserving 100% of Law Review body pages containing dense footnote URLs. When a `References` / `Bibliography` heading starts mid-page, concluding body prose above the heading is preserved while trailing citations are trimmed.
