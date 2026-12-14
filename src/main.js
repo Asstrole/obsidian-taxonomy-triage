@@ -329,11 +329,22 @@ class QuickStartModal extends Modal {
         "4. Reusable Research Objectives & Methodology Packs",
         "Click '⚙️ Manage / Create / Import Objectives…' to define custom lenses, attach vault notes or Zotero articles, distill a Framework Brief, and export/import portable Markdown Methodology Packs shared seamlessly between Obsidian and Zotero.",
       ],
+      [
+        "5. Try-It-Out Starter Pack (CC-BY 4.0) & Walkthrough Video",
+        "Want a 2-minute sandbox? Download the free open-access CC-BY 4.0 Starter Pack (3 peer-reviewed PDFs + pre-primed dual-objective Methodology Pack) and watch the 60-second walkthrough on the Releases page.",
+      ],
     ];
     for (const [heading, body] of sections) {
       contentEl.createEl("h4", { text: heading });
       contentEl.createDiv({ cls: "tpt-modal-desc tpt-preline", text: body });
     }
+    const linkRow = contentEl.createDiv({ cls: "tpt-modal-desc" });
+    const relLink = linkRow.createEl("a", {
+      text: "📦 Open Starter Pack & Walkthrough Video (GitHub Releases)",
+      href: "https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest",
+    });
+    relLink.setAttribute("target", "_blank");
+    relLink.setAttribute("rel", "noopener noreferrer");
     const acts = contentEl.createDiv({ cls: "tpt-modal-actions" });
     acts.createEl("button", { cls: "mod-cta", text: "Got It" }).addEventListener("click", () => this.close());
   }

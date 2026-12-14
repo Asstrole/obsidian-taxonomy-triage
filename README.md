@@ -7,6 +7,12 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 > - **[Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — identical verbatim-grounded AI triage engine (`triage-core.js`) inside Zotero 7 Desktop.
 > - **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 
+![60-Second Walkthrough Preview](docs/walkthrough-preview.gif)
+
+> **Watch & Try It Out in 2 Minutes:**
+> - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/walkthrough-demo.mp4)** — 50-second end-to-end visual tour of Research Objectives, Layout Previews, Batch Self-Audit, and Vector Visual Books.
+> - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** — 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack so you can test every feature immediately.
+
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
 ---
@@ -19,7 +25,7 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 | **3 Selectable Visual Book Topologies** | Switch anytime between **Scholarly Bento Dashboard** (balanced 2-column masonry), **Concept-Flow Hub** (central thesis hub with curved arrows to left/right wings), and **Research Arc Storyboard** (horizontal reading-progression lanes) across both Excalidraw and PDF outputs. |
 | **100% Offline / Zero-AI Visual Books & Digest Handoff** | Run **🎨 Build Visual Book from Existing Highlights (Offline / No AI)** — or click **🎨 Export as Visual Book** inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) `1.4.0+`**'s Digest Modal — to turn existing coded passages or Zotero/ZotFlow PDF annotations into Excalidraw and/or PDF Visual Books with zero LLM calls. |
 | **Source-Primed, Self-Documenting Research Objectives & Methodology Packs** | Optional single-pass synthesis generates a **Core Thesis** ribbon, a 3–5 pill **Conceptual Synthesis** flow diagram, and color-coded **🎯 Why It Matters** panels mapped to reusable Research Objectives (with `⤢ Expand / ⤡ Compact`, `📋 Duplicate`, `📦 Archive / ♻️ Restore`). Save any objective as a reloadable `.md` note (`_Research_Objectives`), export a full **Research Methodology Pack (`.md`)** (Taxonomy + Objectives), or import any `.md` / Pack / Triage Report / JSON with selective scope (**Import Both**, **Objectives Only**, **Taxonomy Only**). |
-| **Full Batch Triage Reports, Live Model Switcher, Re-Synthesize & Self-Audit** | Right-click any folder or multi-select `2+` PDFs → **🧠 Batch Analyze…** to run a stay-open queue featuring a **live Provider / Model Switcher** in the header, **`🎯 Re-Synthesize Objectives & Visuals Only`** (reuses existing companion summary highlights to test new objectives in seconds), clickable per-row **Self-Audit Health Badges** (`✅ Healthy` / `⚠️ N checks`), 1-shot **Thin-Chunk Auto-Heal**, opt-in **Color Key** & **Objective Brief** cards in Notes and Visual Books, and auto-saved **Full Batch Triage Reports** (`_Triage_Reports`) embedding the complete reloadable Methodology Pack. |
+| **Unified Frosted-Glass Batch Workspace, Layout Preview, Re-Synthesize & Self-Audit** | Right-click any folder or multi-select `2+` PDFs → **🧠 Batch Analyze…** to open a stay-open frosted-glass workspace featuring a **live Provider / Model Switcher** (with auto-fetched local Ollama models), a **`? Quick Start`** guide, a hover/click **3-Card SVG Layout Preview Popover** (`Scholarly Bento`, `Concept Hub`, `Research Flow`), an emerald **`✔ COMPLETE`** completion banner, a promoted gold **`🎯 Re-Synthesize`** button (reuses existing companion summary highlights to test new objectives in seconds), clickable per-row **Self-Audit Health Badges** (`✅ Healthy` / `⚠️ N checks`), 1-shot **Thin-Chunk Auto-Heal**, opt-in **Color Key** & **Objective Brief** cards, and auto-saved **Full Batch Triage Reports** (`_Triage_Reports`). |
 | **Automatic Idempotent Zotero Linking** | When Zotero integration is enabled, automatically attaches (or updates via `PATCH`) a clickable **`🎨 Visual Book (Excalidraw)`** `linked_url` (`obsidian://open?...`) child attachment on the parent Zotero item and triggers ZotFlow sync — zero duplicates across Zotero Desktop, Zotero Web, ZotLit, and ZotFlow. |
 | **Manual-Edit Safety Guard** | Stores a deterministic `tpt_generated_hash` in frontmatter: untouched generated Visual Books update cleanly in place, while hand-edited canvases prompt before writing (**Overwrite Existing**, **Save as Versioned Copy `(2)`**, or **Cancel**). |
 | **100% Pure Obsidian & Web APIs** | Uses Obsidian's built-in `loadPdfJs()` and `requestUrl()` (`isDesktopOnly: false`). Zero Python, zero native binaries, zero `fs` or `child_process`. Works on desktop and mobile. |
@@ -31,6 +37,20 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 ![Obsidian AI Visual Summary Cards](docs/summary-cards.svg)
 
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
+
+---
+
+## 🎁 Try-It-Out Starter Pack (2-Minute CC-BY 4.0 Sandbox)
+
+Want to test your provider setup (Gemini, Claude, OpenAI, or local Ollama) and preview Excalidraw + Shareable PDF Visual Books in under 2 minutes? Download the copyright-safe **[`Taxonomy-Triage-Starter-Pack.zip`](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** (3.3 MB):
+
+- **3 Open-Access CC-BY 4.0 Peer-Reviewed PDFs** (*Human-AI Trust & Decision-Making*): `01_Framework_Li_et_al_2024_Trustworthy_AI.pdf` (*Frontiers in Psychology*), `02_Target_Kozak_Fel_2024_Trust_AI.pdf` (*Scientific Reports*), and `03_Target_Lacroux_2022_AI_Recruiting_Trust.pdf` (*Frontiers in Psychology*).
+- **`methodology/Starter_Methodology_Pack.md`** — 1-click importable 9-color palette + **2 pre-primed, color-coded Research Objectives** (Gold *Trustworthy AI Triad* + Sky Blue *Decision Reliance, Bias & Governance*), plus standalone objective `.md` files and `START_HERE.md`.
+
+**3-Step Quick Test:**
+1. Copy the `pdfs/` folder into a temporary folder inside your Obsidian vault (e.g., `Triage Starter Pack/`).
+2. Right-click that folder in File Explorer → **🧠 Batch Analyze PDFs in Folder…** → click **`⚙️ Manage / Create / Import Objectives…`** → **`📂 Import (.md / Note / Pack / JSON)…`** → pick `Starter_Methodology_Pack.md`.
+3. Hover the **👁 Layout Preview** icon to pick `Scholarly Bento`, `Concept Hub`, or `Research Flow`, toggle Excalidraw and/or `.pdf` Visual Book output, and click **▶ Start Batch**!
 
 ---
 

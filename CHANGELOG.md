@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1 — 2026-12-14
+
+- **Audit Hardening (`triage-core.js`, byte-identical with Zotero `v1.7.1`):**
+  - Tightened Pass 1 Rule 3 to curb local-model Slot-7 (`Knowledge Gaps`) drift (keeping hypotheses being tested, power/sample-size calculations, replications, and empirical p-values in **Methods** / **Results**).
+  - Added ResearchGate cover-sheet and legal/data-restriction boilerplate filters to `sanitizePromptPageText()` and `isNoiseHighlight()`.
+  - Fixed `Elapsed Time` formatting in Full Batch Triage Reports so `elapsedMs` renders cleanly as human-readable duration (`2m 14s`, `1h 18m 28s`).
+- **Onboarding — CC-BY 4.0 Try-It-Out Starter Pack & 60-Second Walkthrough:**
+  - Bundled a 100% open-access **CC-BY 4.0 Try-It-Out Starter Pack** (`Taxonomy-Triage-Starter-Pack.zip`: 3 verified CC-BY 4.0 PDFs + pre-primed dual-objective `Starter_Methodology_Pack.md`) and a **60-second walkthrough demo** (`walkthrough-demo.mp4` + auto-playing README GIF), linked directly from the README and in-app **`? Quick Start`** modal.
+
 ## 1.7.0 — 2026-12-14
 
 - **Reorganized Unified Frosted-Glass Triage Workspace (Single PDF, Multi-Select & Folders):**
