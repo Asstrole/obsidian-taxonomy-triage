@@ -96,7 +96,7 @@ Process multiple PDFs sequentially in a stay-open **Batch Triage Queue** modal w
    Relational Trust: Day-to-day interpersonal reciprocity built through routine contact
    Civic-Digital Stewardship: Hybrid construct describing how online coordination supports physical shared care
    ```
-3. Attach **Vault Notes** (`+ Attach Vault Note…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item…` via Zotero Local API) as Context Sources, then click **`✨ Distill Sources into Framework Brief`** to build an editable ~250–350 word primer stored on the profile.
+3. Attach **Vault Notes** (`+ Attach Vault Note(s)…`, `🔎 Auto-Find Notes`) and/or **Zotero Library Items** (`+ Attach Zotero Item(s)…` via Zotero Local API) using the expandable **Live Search & Multi-Select Source Picker** (`Ctrl/Cmd+Click`, `Shift+Click`, stay-open **`+ Add Selected`**), then click **`✨ Distill Sources into Framework Brief`** to build an editable ~250–350 word primer stored on the profile.
 4. Check one or more objectives in Settings, Preview, or Batch Queue (and optionally enable **Color Taxonomy Key** and **Research Objective Brief** in Settings → Summary Output / Visual Books).
 5. **Save, Archive, Share & Reload (`1.6.0`):** Use **`⤢ Expand`**, **`📋 Duplicate`**, **`📦 Archive` / `♻️ Restore`**, **`📄 Save Objective (.md)`**, **`📦 Export Methodology Pack (.md)`**, and **`📂 Import (.md / Note / Pack / JSON)…`** (auto-prioritizing schema vault notes) to preserve, share, and reload objectives and full methodology packs cleanly across Obsidian and Zotero 7.
 

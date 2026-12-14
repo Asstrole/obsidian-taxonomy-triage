@@ -149,6 +149,262 @@ class PdfPickerModal extends FuzzySuggestModal {
   }
 }
 
+class MultiSelectContextSourceModal extends Modal {
+  constructor(
+    app,
+    {
+      title = "Select Context Sources",
+      objectiveName = "",
+      placeholder = "Type to search…",
+      existingIds = [],
+      initialQuery = "",
+      onSearch,
+      onAttachItems,
+    } = {}
+  ) {
+    super(app);
+    this.modalTitle = title;
+    this.objectiveName = objectiveName;
+    this.placeholder = placeholder;
+    this.attachedIds = new Set(Array.isArray(existingIds) ? existingIds.filter(Boolean) : []);
+    this.initialQuery = String(initialQuery || "");
+    this.onSearch = onSearch;
+    this.onAttachItems = onAttachItems;
+    this.selectedIds = new Set();
+    this.itemById = new Map();
+    this.visibleItems = [];
+    this.lastAnchorIdx = -1;
+    this.debounceId = null;
+    this.searchSeq = 0;
+    this.busy = false;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tpt-source-picker-modal");
+
+    const head = contentEl.createDiv({ cls: "tpt-picker-head" });
+    head.createEl("h3", { text: this.modalTitle });
+    if (this.objectiveName) {
+      head.createSpan({ cls: "tpt-picker-obj-badge", text: `Objective: ${this.objectiveName}` });
+    }
+    contentEl.createDiv({
+      cls: "tpt-picker-sub",
+      text: "Search live below. Click, Ctrl/Cmd+Click, or Shift+Click multiple items, then click + Add Selected to attach without closing.",
+    });
+
+    const bar = contentEl.createDiv({ cls: "tpt-picker-bar" });
+    this.queryInput = bar.createEl("input", {
+      type: "text",
+      cls: "tpt-picker-input",
+      placeholder: this.placeholder,
+    });
+    this.queryInput.value = this.initialQuery;
+    const clearBtn = bar.createEl("button", { text: "✕", cls: "tpt-mini-btn" });
+    clearBtn.title = "Clear search";
+    const searchBtn = bar.createEl("button", { text: "🔍 Search", cls: "tpt-mini-btn" });
+    searchBtn.title = "Run search immediately";
+
+    const tools = contentEl.createDiv({ cls: "tpt-picker-tools" });
+    this.countEl = tools.createSpan({ cls: "tpt-picker-count", text: "Loading…" });
+    const rightTools = tools.createDiv({ cls: "tpt-picker-tool-btns" });
+    const selAllBtn = rightTools.createEl("button", { text: "Select All", cls: "tpt-mini-btn" });
+    const selNoneBtn = rightTools.createEl("button", { text: "Clear", cls: "tpt-mini-btn" });
+
+    this.statusEl = contentEl.createDiv({ cls: "tpt-picker-status" });
+    this.statusEl.hidden = true;
+
+    this.listEl = contentEl.createDiv({ cls: "tpt-picker-list" });
+
+    const foot = contentEl.createDiv({ cls: "tpt-picker-footer" });
+    foot.createSpan({
+      cls: "tpt-picker-hint",
+      text: "Drag bottom-right corner of list to expand · Double-click to attach immediately",
+    });
+    const acts = foot.createDiv({ cls: "tpt-picker-actions" });
+    this.addBtn = acts.createEl("button", { text: "+ Add Selected", cls: "mod-cta" });
+    this.addBtn.disabled = true;
+    this.addCloseBtn = acts.createEl("button", { text: "Add & Close" });
+    this.addCloseBtn.disabled = true;
+    const doneBtn = acts.createEl("button", { text: "Done" });
+
+    this.queryInput.addEventListener("input", () => {
+      if (this.debounceId) window.clearTimeout(this.debounceId);
+      this.debounceId = window.setTimeout(() => this.runSearch(this.queryInput.value), 180);
+    });
+    this.queryInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        if (this.debounceId) window.clearTimeout(this.debounceId);
+        this.runSearch(this.queryInput.value);
+      }
+    });
+    clearBtn.addEventListener("click", () => {
+      this.queryInput.value = "";
+      this.queryInput.focus();
+      this.runSearch("");
+    });
+    searchBtn.addEventListener("click", () => {
+      if (this.debounceId) window.clearTimeout(this.debounceId);
+      this.runSearch(this.queryInput.value);
+    });
+    selAllBtn.addEventListener("click", () => {
+      for (const it of this.visibleItems) {
+        if (!this.attachedIds.has(it.id)) this.selectedIds.add(it.id);
+      }
+      this.renderList();
+    });
+    selNoneBtn.addEventListener("click", () => {
+      this.selectedIds.clear();
+      this.renderList();
+    });
+    this.addBtn.addEventListener("click", () => this.commitAttach([...this.selectedIds], false));
+    this.addCloseBtn.addEventListener("click", () => this.commitAttach([...this.selectedIds], true));
+    doneBtn.addEventListener("click", () => this.close());
+
+    this.runSearch(this.initialQuery);
+    window.setTimeout(() => {
+      try {
+        this.queryInput?.focus();
+      } catch (_) {}
+    }, 40);
+  }
+
+  setStatus(msg, isError = false) {
+    if (!this.statusEl) return;
+    this.statusEl.hidden = !msg;
+    this.statusEl.setText(msg || "");
+    this.statusEl.toggleClass("is-error", Boolean(isError));
+  }
+
+  updateFooter() {
+    const n = this.selectedIds.size;
+    if (this.addBtn) {
+      this.addBtn.disabled = this.busy || n === 0;
+      this.addBtn.setText(this.busy ? "Attaching…" : n > 0 ? `+ Add Selected (${n})` : "+ Add Selected");
+    }
+    if (this.addCloseBtn) {
+      this.addCloseBtn.disabled = this.busy || n === 0;
+      this.addCloseBtn.setText(n > 0 ? `Add (${n}) & Close` : "Add & Close");
+    }
+    if (this.countEl) {
+      const selBit = n > 0 ? ` · ${n} selected` : "";
+      const attBit = this.attachedIds.size > 0 ? ` · ${this.attachedIds.size} attached` : "";
+      this.countEl.setText(`${this.visibleItems.length} result${this.visibleItems.length === 1 ? "" : "s"}${selBit}${attBit}`);
+    }
+  }
+
+  async runSearch(q) {
+    if (typeof this.onSearch !== "function") return;
+    const seq = ++this.searchSeq;
+    if (this.countEl) this.countEl.setText("Searching…");
+    try {
+      const items = await this.onSearch(String(q || "").trim());
+      if (seq !== this.searchSeq) return;
+      this.visibleItems = Array.isArray(items) ? items : [];
+      for (const it of this.visibleItems) this.itemById.set(it.id, it);
+      this.lastAnchorIdx = -1;
+      this.renderList();
+    } catch (e) {
+      if (seq !== this.searchSeq) return;
+      this.setStatus(`Search failed: ${e?.message || e}`, true);
+    }
+  }
+
+  renderList() {
+    if (!this.listEl) return;
+    this.listEl.empty();
+    if (!this.visibleItems.length) {
+      this.listEl.createDiv({
+        cls: "tpt-picker-empty",
+        text: "No matching sources found. Try a shorter keyword or author surname.",
+      });
+      this.updateFooter();
+      return;
+    }
+
+    this.visibleItems.forEach((it, idx) => {
+      const isSel = this.selectedIds.has(it.id);
+      const isAtt = this.attachedIds.has(it.id);
+      const row = this.listEl.createDiv({
+        cls: `tpt-pick-row${isSel ? " is-selected" : ""}${isAtt ? " is-attached" : ""}`,
+      });
+      const cb = row.createEl("input", { type: "checkbox", cls: "tpt-pick-cb" });
+      cb.checked = isSel;
+      cb.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (cb.checked) this.selectedIds.add(it.id);
+        else this.selectedIds.delete(it.id);
+        this.lastAnchorIdx = idx;
+        this.renderList();
+      });
+
+      row.createSpan({ cls: "tpt-pick-icon", text: it.icon || "📝" });
+      const body = row.createDiv({ cls: "tpt-pick-body" });
+      body.createDiv({ cls: "tpt-pick-title", text: it.title || it.label || it.id });
+      if (it.subtitle) {
+        body.createDiv({ cls: "tpt-pick-meta", text: it.subtitle });
+      }
+      if (isAtt) {
+        row.createSpan({ cls: "tpt-pick-badge", text: "✓ Attached" });
+      }
+
+      row.addEventListener("click", (ev) => {
+        if (ev.shiftKey && this.lastAnchorIdx >= 0 && this.lastAnchorIdx < this.visibleItems.length) {
+          const lo = Math.min(this.lastAnchorIdx, idx);
+          const hi = Math.max(this.lastAnchorIdx, idx);
+          for (let i = lo; i <= hi; i++) this.selectedIds.add(this.visibleItems[i].id);
+        } else {
+          if (this.selectedIds.has(it.id)) this.selectedIds.delete(it.id);
+          else this.selectedIds.add(it.id);
+          this.lastAnchorIdx = idx;
+        }
+        this.renderList();
+      });
+
+      row.addEventListener("dblclick", (ev) => {
+        ev.preventDefault();
+        this.commitAttach([it.id], false);
+      });
+    });
+
+    this.updateFooter();
+  }
+
+  async commitAttach(ids, closeAfter) {
+    const items = [...new Set(ids)].map((id) => this.itemById.get(id)).filter(Boolean);
+    if (!items.length || this.busy) return;
+    this.busy = true;
+    this.updateFooter();
+    try {
+      if (typeof this.onAttachItems === "function") {
+        await this.onAttachItems(items);
+      }
+      for (const it of items) {
+        this.attachedIds.add(it.id);
+        this.selectedIds.delete(it.id);
+      }
+      this.renderList();
+      this.setStatus(
+        `✅ Attached ${items.length} source${items.length === 1 ? "" : "s"} to "${this.objectiveName || "objective"}". Refine your search to add more or click Done.`
+      );
+      if (closeAfter) {
+        this.close();
+      } else {
+        try {
+          this.queryInput?.focus();
+        } catch (_) {}
+      }
+    } catch (e) {
+      this.setStatus(`Attach failed: ${e?.message || e}`, true);
+    } finally {
+      this.busy = false;
+      this.updateFooter();
+    }
+  }
+}
+
 class VaultNotePickerModal extends FuzzySuggestModal {
   constructor(app, files, onChoose) {
     super(app);
@@ -4093,35 +4349,68 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
 
       const actRow = card.createDiv({ cls: "tpt-profile-actions" });
-      const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note…" });
-      addNoteBtn.title = "Pick any Markdown note from your Obsidian vault to supply framework background context";
+      const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note(s)…" });
+      addNoteBtn.title = "Search and multi-select one or more Markdown notes from your Obsidian vault without closing the dialog";
       addNoteBtn.addEventListener("click", () => {
-        const mdFiles = this.app.vault.getMarkdownFiles();
-        new VaultNotePickerModal(this.app, mdFiles, async (file) => {
-          await this.attachVaultNoteToProfile(prof, file);
-          refresh();
+        const mdFiles = this.app.vault.getMarkdownFiles().sort((a, b) => b.stat.mtime - a.stat.mtime);
+        const existingIds = (prof.sources || []).filter((s) => s.kind === "obsidian-note" && s.path).map((s) => s.path);
+        new MultiSelectContextSourceModal(this.app, {
+          title: "🔎 Search & Attach Vault Notes",
+          objectiveName: prof.name || "Research Objective",
+          placeholder: "Filter vault notes by title or folder path…",
+          existingIds,
+          onSearch: async (q) => {
+            const terms = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+            const matched = terms.length
+              ? mdFiles.filter((f) => {
+                  const hay = f.path.toLowerCase();
+                  return terms.every((t) => hay.includes(t));
+                })
+              : mdFiles;
+            return matched.slice(0, 120).map((f) => ({
+              id: f.path,
+              icon: "📝",
+              title: f.basename,
+              subtitle: f.parent?.path && f.parent.path !== "/" ? f.parent.path : "Vault root",
+              file: f,
+            }));
+          },
+          onAttachItems: async (picked) => {
+            for (const item of picked) {
+              if (item.file) await this.attachVaultNoteToProfile(prof, item.file);
+            }
+            refresh();
+          },
         }).open();
       });
 
-      const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item…" });
-      addZotBtn.title = "Query your running Zotero Desktop library to attach a foundational article or note as context";
-      addZotBtn.addEventListener("click", async () => {
-        addZotBtn.disabled = true;
-        try {
-          const items = await this.searchZoteroLocalItems(prof.name || prof.objective || "");
-          if (!items.length) {
-            new Notice("No Zotero items found via Zotero Local API (ensure Zotero Desktop is running with local API enabled).");
-          } else {
-            new SimpleItemPickerModal(this.app, items, "Select a Zotero item/note as framework context…", async (picked) => {
-              await this.attachZoteroLocalItemToProfile(prof, picked);
-              refresh();
-            }).open();
-          }
-        } catch (e) {
-          new Notice(`Zotero lookup failed: ${e.message}`);
-        } finally {
-          addZotBtn.disabled = false;
-        }
+      const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item(s)…" });
+      addZotBtn.title = "Search your running Zotero Desktop library live and multi-select articles or notes without closing";
+      addZotBtn.addEventListener("click", () => {
+        const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
+        new MultiSelectContextSourceModal(this.app, {
+          title: "🔎 Search & Attach Zotero Items",
+          objectiveName: prof.name || "Research Objective",
+          placeholder: "Type author, title, year, or keyword to query Zotero live…",
+          existingIds,
+          initialQuery: "",
+          onSearch: async (q) => {
+            const hits = await this.searchZoteroLocalItems(q);
+            return hits.map((h) => ({
+              id: h.key,
+              icon: h.itemType === "note" ? "📝" : "📚",
+              title: h.label || h.title || h.key,
+              subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
+              raw: h,
+            }));
+          },
+          onAttachItems: async (picked) => {
+            for (const item of picked) {
+              if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
+            }
+            refresh();
+          },
+        }).open();
       });
 
       const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });

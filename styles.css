@@ -944,6 +944,198 @@
 }
 
 .tpt-complete-banner[hidden],
-.tpt-layout-popover[hidden] {
+.tpt-layout-popover[hidden],
+.tpt-picker-status[hidden] {
   display: none;
+}
+
+/* ── v1.7.2 Multi-Select Live Context Source Picker Modal ── */
+.modal.tpt-source-picker-modal {
+  width: min(760px, 92vw);
+  max-width: 760px;
+}
+
+.tpt-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.tpt-picker-head h3 {
+  margin: 0;
+}
+
+.tpt-picker-obj-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+
+.tpt-picker-sub {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.tpt-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.tpt-picker-input {
+  flex: 1 1 auto;
+}
+
+.tpt-picker-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.tpt-picker-count {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.tpt-picker-tool-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.tpt-picker-status {
+  padding: 6px 10px;
+  border-radius: 7px;
+  margin-bottom: 6px;
+  font-size: var(--font-ui-smaller);
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.tpt-picker-status.is-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: var(--text-error);
+}
+
+.tpt-picker-list {
+  height: 340px;
+  min-height: 200px;
+  max-height: 62vh;
+  resize: vertical;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  margin-bottom: 10px;
+}
+
+.tpt-picker-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.tpt-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tpt-pick-row:hover {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-pick-row.is-selected {
+  background: rgba(14, 116, 144, 0.18);
+  border-color: var(--interactive-accent);
+}
+
+.tpt-pick-row.is-attached {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.tpt-pick-cb {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.tpt-pick-icon {
+  flex: 0 0 auto;
+}
+
+.tpt-pick-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tpt-pick-title {
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tpt-pick-meta {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tpt-pick-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: var(--color-green);
+}
+
+.tpt-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tpt-picker-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.tpt-picker-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tpt-picker-actions button {
+  white-space: nowrap;
 }

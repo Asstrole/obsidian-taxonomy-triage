@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2 — 2026-12-14
+
+- **Expandable Live Multi-Select Context Source Picker Modal (`MultiSelectContextSourceModal`):**
+  - Replaced single-select `FuzzySuggestModal` pickers for **`+ Attach Vault Note(s)…`** and **`+ Attach Zotero Item(s)…`** inside Research Objectives with an expandable, live-search multi-select modal matching Zotero `v1.7.2`.
+  - Search and refine queries continuously (including live Zotero Desktop Local API queries without reopening), multi-select via checkboxes, **`Ctrl/Cmd+Click`**, or **`Shift+Click`**, and click **`+ Add Selected (N)`** to attach multiple sources without closing (with live `✓ Attached` badges), plus **`Add & Close`** and **`Done`**.
+
 ## 1.7.1 — 2026-12-14
 
 - **Audit Hardening (`triage-core.js`, byte-identical with Zotero `v1.7.1`):**
