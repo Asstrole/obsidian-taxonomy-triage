@@ -272,6 +272,42 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         [pdfA, pdfB]
       );
       assert.ok(multiMenuTitles.some((t) => t.includes("Batch Analyze 2 Selected PDFs")));
+      assert.ok(multiMenuTitles.some((t) => t.includes("Undo / Clear All Triage Assets (2 PDFs)")));
+      assert.ok(folderMenuTitles.some((t) => t.includes("Undo / Clear All Triage Assets in Folder (2)")));
+
+      // Verify clearTriageAssetsForPdfs trashes summary + PDF visual + untouched Excalidraw, while preserving hand-edited Excalidraw!
+      plugin.settings.visualBookFileTemplate = "VS — {{title}}";
+      const vbCore = require("../src/core/visual-book-core.js");
+      const untouchedMd = vbCore.renderVisualBookFile({
+        title: "PaperA",
+        groups: [{ slot: { num: "1", hex: "#FFD400", name: "Core", emoji: "🟡" }, quotes: [{ text: "Q1", pageLabel: "1" }] }],
+      }).markdown;
+      const handEditedMd = untouchedMd + "\nUser added manual canvas diagram note.";
+      const excA = Object.assign(new stubObsidian.TFile(), { path: "Visual Summaries/VS — PaperA.excalidraw.md", basename: "VS — PaperA.excalidraw", _content: untouchedMd });
+      const excB = Object.assign(new stubObsidian.TFile(), { path: "Visual Summaries/VS — PaperB.excalidraw.md", basename: "VS — PaperB.excalidraw", _content: handEditedMd });
+      const pdfVbA = Object.assign(new stubObsidian.TFile(), { path: "Visual Summaries/VS — PaperA.pdf", basename: "VS — PaperA", extension: "pdf" });
+      const byPath = new Map([
+        [sumA.path, sumA],
+        [excA.path, excA],
+        [excB.path, excB],
+        [pdfVbA.path, pdfVbA],
+      ]);
+      const trashed = [];
+      mockApp.vault.getAbstractFileByPath = (p) => byPath.get(p) || null;
+      mockApp.vault.read = async (f) => f._content || "";
+      mockApp.fileManager = {
+        trashFile: async (f) => {
+          trashed.push(f.path);
+          byPath.delete(f.path);
+        },
+      };
+      const clrRes = await plugin.clearTriageAssetsForPdfs([pdfA, pdfB]);
+      assert.equal(clrRes.deletedSummaries, 1);
+      assert.equal(clrRes.deletedExcalidraw, 1);
+      assert.equal(clrRes.deletedPdfVisuals, 1);
+      assert.equal(clrRes.keptHandEdited, 1, "hand-edited Excalidraw canvas must be preserved untouched");
+      assert.ok(!trashed.includes(excB.path), "hand-edited Excalidraw must never be trashed");
+      assert.ok(trashed.includes(sumA.path) && trashed.includes(excA.path) && trashed.includes(pdfVbA.path));
       assert.equal(plugin._settingTabs.length, 1);
 
       const liveTax = plugin.resolveActiveTaxonomy();

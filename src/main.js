@@ -1035,6 +1035,8 @@ class BatchTriageModal extends Modal {
     const qBar = contentEl.createDiv({ cls: "tpt-batch-qbar" });
     this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
     const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnClearTriage = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "🗑️ Clear Triage (Selected)" });
+    this.btnClearTriage.title = "Move companion summaries and untouched auto-generated Visual Books for checked PDFs to Obsidian Trash (preserves hand-edited canvases)";
     this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
     this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
     this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
@@ -1050,13 +1052,14 @@ class BatchTriageModal extends Modal {
       const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
       titleEl.title = t.file.path;
       meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
+      let badgeEl = null;
       if (t.alreadyTriaged) {
-        const b = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
+        badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
         const parts = [];
         if (t.hasSummary) parts.push("Summary note");
         if (t.hasExcalidraw) parts.push("Excalidraw");
         if (t.hasPdfVisual) parts.push("PDF Visual Book");
-        b.title = `Existing: ${parts.join(", ")}`;
+        badgeEl.title = `Existing: ${parts.join(", ")}`;
       }
       const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
       const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
@@ -1075,6 +1078,7 @@ class BatchTriageModal extends Modal {
         errorInfo: null,
         rowEl,
         cbEl: cb,
+        badgeEl,
         statusEl,
         errBtnEl,
         progEl,
@@ -1141,6 +1145,37 @@ class BatchTriageModal extends Modal {
     this.btnStart = rightActs.createEl("button", { cls: "mod-cta", text: "▶ Start Batch" });
 
     this.skipCb.addEventListener("change", () => this.updateQueueHeader());
+    this.btnClearTriage.addEventListener("click", async () => {
+      if (this.running) return;
+      const checkedRows = this.rows.filter((r) => r.checked);
+      if (!checkedRows.length) return;
+      this.btnClearTriage.disabled = true;
+      try {
+        const res = await this.plugin.runInteractiveClearAllTriage(
+          checkedRows.map((r) => r.target.file),
+          `${checkedRows.length} selected queue PDF${checkedRows.length === 1 ? "" : "s"}`
+        );
+        if (res && !res.cancelled) {
+          for (const r of checkedRows) {
+            const fresh = this.plugin.detectPdfTriageState(r.target.file);
+            Object.assign(r.target, fresh);
+            if (!r.target.alreadyTriaged && r.badgeEl) {
+              r.badgeEl.remove();
+              r.badgeEl = null;
+            }
+            this.setRowState(r, "queued", "⏳ Queued", res.deletedTotal > 0 ? "Triage cleared — ready to re-run" : "", 0);
+          }
+          this.statusLineEl.setText(
+            res.deletedTotal > 0
+              ? `Moved ${res.deletedTotal} AI triage file(s) to Trash${res.keptHandEdited ? ` (${res.keptHandEdited} hand-edited canvas preserved)` : ""} — ready to re-run.`
+              : `No untouched AI triage files found for ${checkedRows.length} selected PDF(s).`
+          );
+          this.updateQueueHeader();
+        }
+      } finally {
+        if (!this.running) this.updateQueueHeader();
+      }
+    });
     this.btnSelAll.addEventListener("click", () => {
       for (const r of this.rows) {
         r.checked = true;
@@ -1219,6 +1254,7 @@ class BatchTriageModal extends Modal {
     if (!this.running) {
       this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
       this.btnStart.disabled = checked.length === 0;
+      if (this.btnClearTriage) this.btnClearTriage.disabled = checked.length === 0;
     }
   }
 
@@ -1232,6 +1268,7 @@ class BatchTriageModal extends Modal {
       this.layoutSel,
       this.themeSel,
       this.btnManageObj,
+      this.btnClearTriage,
       this.btnSelAll,
       this.btnSelUntriaged,
       this.btnSelNone,
@@ -2329,6 +2366,38 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "clear-triage-active-note",
+      name: "🗑️ Undo / Strip AI Triage Blocks from Active Note",
+      checkCallback: (checking) => {
+        const active = this.getActiveMarkdownFile(null);
+        if (!active) return false;
+        if (!checking) {
+          this.stripAiBlocksFromNote(active).catch((e) => {
+            console.error("[Taxonomy PDF Triage]", e);
+            new Notice(`Strip failed: ${e.message}`);
+          });
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "clear-all-triage-vault-pdfs",
+      name: "🗑️ Undo / Clear All Triage Assets for Vault PDFs…",
+      callback: () => {
+        const pdfs = this.collectAllVaultPdfs();
+        if (!pdfs.length) {
+          new Notice("No PDF files found in this vault.");
+          return;
+        }
+        this.runInteractiveClearAllTriage(pdfs, `all ${pdfs.length} vault PDF(s)`).catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Clear failed: ${e.message}`);
+        });
+      },
+    });
+
+    this.addCommand({
       id: "clear-ai-highlights-zotero",
       name: "Clear [AI] first-pass highlights on this Zotero PDF",
       checkCallback: (checking) => {
@@ -2374,6 +2443,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("layout-dashboard")
               .onClick(() => this.analyzeVaultPdf(file, null, { forceVisualBook: true }));
           });
+          menu.addItem((item) => {
+            item
+              .setTitle("🗑️ Undo / Clear Triage Assets for This PDF…")
+              .setIcon("trash")
+              .onClick(() =>
+                this.runInteractiveClearAllTriage([file], file.basename).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`Clear failed: ${e.message}`);
+                })
+              );
+          });
         } else if (file instanceof TFolder) {
           const folderPdfs = this.collectPdfsInFolder(file);
           if (folderPdfs.length > 0) {
@@ -2386,6 +2466,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                     folderPdfs,
                     `🧠 Batch Analyze Folder: ${file.name || file.path} (${folderPdfs.length} PDF${folderPdfs.length === 1 ? "" : "s"})`
                   )
+                );
+            });
+            menu.addItem((item) => {
+              item
+                .setTitle(`🗑️ Undo / Clear All Triage Assets in Folder (${folderPdfs.length})…`)
+                .setIcon("trash")
+                .onClick(() =>
+                  this.runInteractiveClearAllTriage(
+                    folderPdfs,
+                    `folder “${file.name || file.path}” (${folderPdfs.length} PDF${folderPdfs.length === 1 ? "" : "s"})`
+                  ).catch((e) => {
+                    console.error("[Taxonomy PDF Triage]", e);
+                    new Notice(`Clear failed: ${e.message}`);
+                  })
                 );
             });
           }
@@ -2405,6 +2499,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("layers")
               .onClick(() =>
                 this.openBatchTriageModal(pdfs, `🧠 Batch Analyze ${pdfs.length} Selected PDFs`)
+              );
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle(`🗑️ Undo / Clear All Triage Assets (${pdfs.length} PDFs)…`)
+              .setIcon("trash")
+              .onClick(() =>
+                this.runInteractiveClearAllTriage(pdfs, `${pdfs.length} selected PDFs`).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`Clear failed: ${e.message}`);
+                })
               );
           });
         }
@@ -3433,6 +3538,159 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       hasPdfVisual,
       alreadyTriaged: hasSummary || hasExcalidraw || hasPdfVisual,
     };
+  }
+
+  async trashVaultFileSafely(file) {
+    if (!(file instanceof TFile)) return;
+    if (this.app.fileManager && typeof this.app.fileManager.trashFile === "function") {
+      await this.app.fileManager.trashFile(file);
+    } else if (this.app.vault && typeof this.app.vault.trash === "function") {
+      await this.app.vault.trash(file, true);
+    } else if (this.app.vault && typeof this.app.vault.delete === "function") {
+      await this.app.vault.delete(file);
+    }
+  }
+
+  async inspectTriageAssetsForPdfs(pdfFiles) {
+    const list = (Array.isArray(pdfFiles) ? pdfFiles : []).filter(
+      (f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf"
+    );
+    const seen = new Set();
+    const summaries = [];
+    const untouchedExcalidraw = [];
+    const handEditedExcalidraw = [];
+    const pdfVisuals = [];
+
+    for (const pdfFile of list) {
+      const compPath = this.resolveVaultCompanionPath(pdfFile);
+      const compFile = this.app.vault.getAbstractFileByPath(compPath);
+      if (compFile instanceof TFile && !seen.has(compFile.path)) {
+        seen.add(compFile.path);
+        summaries.push(compFile);
+      }
+
+      const { fullPath } = this.resolveVisualBookPath({ title: pdfFile.basename });
+      const excFile = this.app.vault.getAbstractFileByPath(fullPath);
+      if (excFile instanceof TFile && !seen.has(excFile.path)) {
+        seen.add(excFile.path);
+        let untouched = false;
+        try {
+          const content = await this.app.vault.read(excFile);
+          untouched = Boolean(VisualBookCore.isUntouchedAutoGenerated(content)?.untouched);
+        } catch (_) {
+          untouched = false;
+        }
+        if (untouched) untouchedExcalidraw.push(excFile);
+        else handEditedExcalidraw.push(excFile);
+      }
+
+      const pdfVbPath = fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+      const pdfVbFile = this.app.vault.getAbstractFileByPath(pdfVbPath);
+      if (pdfVbFile instanceof TFile && !seen.has(pdfVbFile.path)) {
+        seen.add(pdfVbFile.path);
+        pdfVisuals.push(pdfVbFile);
+      }
+    }
+
+    return {
+      summaries,
+      untouchedExcalidraw,
+      handEditedExcalidraw,
+      pdfVisuals,
+      removableTotal: summaries.length + untouchedExcalidraw.length + pdfVisuals.length,
+    };
+  }
+
+  async clearTriageAssetsForPdfs(pdfFiles) {
+    const inv = await this.inspectTriageAssetsForPdfs(pdfFiles);
+    for (const f of inv.summaries) await this.trashVaultFileSafely(f);
+    for (const f of inv.untouchedExcalidraw) await this.trashVaultFileSafely(f);
+    for (const f of inv.pdfVisuals) await this.trashVaultFileSafely(f);
+    return {
+      deletedSummaries: inv.summaries.length,
+      deletedExcalidraw: inv.untouchedExcalidraw.length,
+      deletedPdfVisuals: inv.pdfVisuals.length,
+      keptHandEdited: inv.handEditedExcalidraw.length,
+      deletedTotal: inv.removableTotal,
+    };
+  }
+
+  async runInteractiveClearAllTriage(pdfFiles, scopeLabel = "") {
+    const list = (Array.isArray(pdfFiles) ? pdfFiles : []).filter(
+      (f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf"
+    );
+    if (!list.length) return { cancelled: true, deletedTotal: 0 };
+    const inv = await this.inspectTriageAssetsForPdfs(list);
+    const label = scopeLabel || (list.length === 1 ? list[0].basename : `${list.length} PDF(s)`);
+    if (inv.removableTotal === 0) {
+      const extra = inv.handEditedExcalidraw.length
+        ? ` (${inv.handEditedExcalidraw.length} hand-edited Excalidraw canvas preserved).`
+        : ".";
+      new Notice(`No auto-generated triage files found for ${label}${extra}`);
+      return { cancelled: false, deletedTotal: 0, keptHandEdited: inv.handEditedExcalidraw.length };
+    }
+
+    const parts = [];
+    if (inv.summaries.length) parts.push(`${inv.summaries.length} companion summary note(s)`);
+    if (inv.untouchedExcalidraw.length) parts.push(`${inv.untouchedExcalidraw.length} untouched Excalidraw Visual Book(s)`);
+    if (inv.pdfVisuals.length) parts.push(`${inv.pdfVisuals.length} PDF Visual Book(s)`);
+    const handNote = inv.handEditedExcalidraw.length
+      ? ` ${inv.handEditedExcalidraw.length} hand-edited Excalidraw canvas(es) will be preserved untouched.`
+      : "";
+    const msg = `Move ${parts.join(", ")} for ${label} to Obsidian Trash? All source PDFs and manual notes stay untouched.${handNote}`;
+
+    return await new Promise((resolve) => {
+      let acted = false;
+      const modal = new ConfirmModal(
+        this.app,
+        "Undo / Clear All Triage Assets",
+        msg,
+        `Move ${inv.removableTotal} file(s) to Trash`,
+        async () => {
+          acted = true;
+          const res = await this.clearTriageAssetsForPdfs(list);
+          new Notice(
+            `Moved ${res.deletedTotal} AI triage file(s) to Trash` +
+              (res.keptHandEdited ? ` (${res.keptHandEdited} hand-edited canvas preserved).` : ".")
+          );
+          resolve(Object.assign({ cancelled: false }, res));
+        }
+      );
+      const origClose = modal.onClose.bind(modal);
+      modal.onClose = () => {
+        origClose();
+        if (!acted) resolve({ cancelled: true, deletedTotal: 0 });
+      };
+      modal.open();
+    });
+  }
+
+  async stripAiBlocksFromNote(noteFile) {
+    if (!(noteFile instanceof TFile)) return false;
+    let changed = false;
+    await this.app.vault.process(noteFile, (content) => {
+      let next = String(content || "");
+      const sumRe = new RegExp(
+        `\\n*${TriageCore.SUMMARY_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${TriageCore.SUMMARY_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n*`,
+        "g"
+      );
+      const banRe = new RegExp(
+        `\\n*${TriageCore.VISUAL_BOOK_LINK_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${TriageCore.VISUAL_BOOK_LINK_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n*`,
+        "g"
+      );
+      const stripped = next.replace(sumRe, "\n\n").replace(banRe, "\n\n").replace(/\n{3,}/g, "\n\n").trim();
+      if (stripped !== next.trim()) {
+        changed = true;
+        return stripped ? stripped + "\n" : "";
+      }
+      return content;
+    });
+    if (changed) {
+      new Notice(`Removed AI triage blocks from ${noteFile.basename}.`);
+    } else {
+      new Notice(`No AI triage blocks found in ${noteFile.basename}.`);
+    }
+    return changed;
   }
 
   openBatchTriageModal(pdfFiles, title = "") {

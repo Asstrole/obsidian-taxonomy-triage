@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 — 2026-12-13
+
+- **1-Click Undo / Clear All Triage Assets (Single PDF, Multi-Select, Folder, Vault & Inside Batch Queue):**
+  - Added **`🗑️ Undo / Clear All Triage Assets…`** across **single PDF right-click**, **folder right-click**, **multi-selected PDFs (`2+`)**, **Command Palette**, and a **`🗑️ Clear Triage (Selected)`** button right inside **`BatchTriageModal`**.
+  - Moves generated companion summary notes, PDF Visual Books, and **untouched** auto-generated Excalidraw Visual Books safely to **Obsidian Trash** (recoverable!), while **automatically preserving any hand-edited Excalidraw canvas** (`tpt_generated_hash` guard), all source PDFs, and all manual notes.
+  - Added Command Palette **`🗑️ Undo / Strip AI Triage Blocks from Active Note`** to cleanly remove `<!-- TNT_AI_SUMMARY_START -->` and `<!-- TNT_VISUAL_BOOK_LINK_START -->` blocks without touching surrounding prose.
+  - Clearing inside `BatchTriageModal` immediately removes `Triaged` badges and resets rows to `⏳ Queued` so you can adjust Research Objectives and re-run without leaving the modal.
+
 ## 1.4.2 — 2026-12-13
 
 - **Resilient Dense-Paper JSON Parsing (`triage-core.js`):** Raised Gemini `maxOutputTokens` from `8192` → `32768` (preventing thinking models like `gemini-3.8-flash` from truncating JSON mid-array on dense papers) and Anthropic `max_tokens` to `16384`, added graceful truncated-JSON highlight salvage (`extractBalancedObjectsFromArray`), and added 1 automatic chunk retry when malformed JSON is returned.
