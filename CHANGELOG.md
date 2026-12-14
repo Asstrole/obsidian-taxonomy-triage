@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.0 — 2026-12-14
+
+- **Reorganized Unified Frosted-Glass Triage Workspace (Single PDF, Multi-Select & Folders):**
+  - Right-clicking a single PDF and choosing **`Analyze with Taxonomy PDF Triage`** now opens the unified **Triage Workspace** (`BatchTriageModal`) so single articles get live Model switching, Research Objective toggling, Visual Layout preview, progress bars, and smart **`🎯 Re-Synthesize`** — with **`🔍 Step-by-Step Preview…`** preserved in the footer for single-PDF highlight-by-highlight review.
+  - Reorganized controls top-to-bottom: **Taxonomy Categories & Research Objectives** above the Queue, with **Outputs & Visual Book Style** and **Run Execution** (`Mode`, `Pacing`, `Skip`) cleanly separated directly above the action footer.
+  - Upgraded modal cards, progress tracks, and status badges with a theme-aware frosted-glass aesthetic compatible with both Dark and Light Obsidian themes.
+- **Unmistakable Green Completion Banner & Fixed Emerald Self-Audit Badges:**
+  - Finished batches (`0 errors`) transform the progress panel with a bold **`✅ COMPLETE`** emerald banner and green progress bar, emerald completed article rows/titles, and crisp single-line green **`✅ Healthy`** Self-Audit pills (`triage-core.js` `ok` flag + accurate coverage/gap details).
+- **Interactive Hover Visual Schematic Preview for Layouts (`Scholarly Bento` / `Concept Hub` / `Research Flow`):**
+  - Hovering over **`Layout:`** (or clicking `👁`) displays a crisp pure-SVG schematic comparison popover of all 3 diagram topologies — click any card to select it.
+- **Local Ollama Auto-Fetch & Zero Ghost Cloud Models:**
+  - Local Ollama / LM Studio endpoints (`localhost` / `127.0.0.1`) now auto-fetch `/v1/models` on open and provider switch, listing **only** models actually installed locally (never mixing Groq/OpenAI cloud presets into a local Ollama dropdown).
+- **Contextual Hover Explainer Tooltips & Built-In `? Quick Start` Walkthrough:**
+  - Added 1-sentence hover tooltips on every button, dropdown, and checkbox across the Triage Workspace and Research Objectives editor (including `Pacing` guidance), plus a **`? Quick Start`** button in the Workspace header.
+
 ## 1.6.1 — 2026-12-14
 
 - **Smart `🎯 Re-Synthesize (N Triaged)` Batch Action Button:**
