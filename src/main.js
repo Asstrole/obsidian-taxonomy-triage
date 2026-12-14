@@ -1121,10 +1121,13 @@ class BatchTriageModal extends Modal {
     // Overall Progress Panel
     const progPanel = contentEl.createDiv({ cls: "tpt-batch-prog-panel" });
     const progTop = progPanel.createDiv({ cls: "tpt-batch-prog-top" });
+    const initialTriagedCount = targets.filter((t) => t.alreadyTriaged).length;
     this.statusLineEl = progTop.createSpan({
-      text: targets.length
-        ? `Ready — ${targets.length} PDF(s) queued${targets.filter((t) => t.alreadyTriaged).length ? ` (${targets.filter((t) => t.alreadyTriaged).length} already triaged)` : ""}.`
-        : "No PDFs found.",
+      text: !targets.length
+        ? "No PDFs found."
+        : initialTriagedCount === targets.length
+        ? `Ready — all ${targets.length} PDF(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`
+        : `Ready — ${targets.length} PDF(s) queued${initialTriagedCount ? ` (${initialTriagedCount} already triaged)` : ""}.`,
     });
     this.elapsedEl = progTop.createSpan({ cls: "tpt-modal-desc", text: "00:00" });
     this.progBarEl = progPanel.createEl("progress", { cls: "tpt-batch-progress" });
@@ -1440,6 +1443,8 @@ class BatchTriageModal extends Modal {
 
     const rightActs = footer.createDiv({ cls: "tpt-batch-acts" });
     this.btnClose = rightActs.createEl("button", { text: "Close" });
+    this.btnResynth = rightActs.createEl("button", { cls: "tpt-resynth-btn", text: "🎯 Re-Synthesize" });
+    this.btnResynth.hidden = true;
     this.btnStart = rightActs.createEl("button", { cls: "mod-cta", text: "▶ Start Batch" });
 
     this.skipCb.addEventListener("change", () => this.updateQueueHeader());
@@ -1497,6 +1502,15 @@ class BatchTriageModal extends Modal {
     });
 
     this.btnStart.addEventListener("click", () => { this.runBatch(); });
+    this.btnResynth.addEventListener("click", () => {
+      if (this.running) return;
+      const triagedRows = this.rows.filter((r) => r.checked && r.target.alreadyTriaged);
+      if (!triagedRows.length) return;
+      if (this.modeSel) this.modeSel.value = "resynthesize-objectives";
+      if (this.skipCb) this.skipCb.disabled = true;
+      this.updateQueueHeader();
+      this.runBatch(triagedRows);
+    });
     this.btnPause.addEventListener("click", () => {
       if (!this.running) return;
       this.paused = !this.paused;
@@ -1547,16 +1561,58 @@ class BatchTriageModal extends Modal {
   updateQueueHeader() {
     const checked = this.rows.filter((r) => r.checked);
     const triaged = checked.filter((r) => r.target.alreadyTriaged).length;
+    const untriaged = checked.length - triaged;
     const isResynth = this.modeSel?.value === "resynthesize-objectives";
+    const skipTriaged = !isResynth && !!this.skipCb?.checked;
+    const effectiveNormal = skipTriaged ? untriaged : checked.length;
+
     const extra = isResynth
       ? " (reusing existing summary highlights — Pass 2 synthesis only)"
-      : this.skipCb?.checked && triaged > 0
-      ? ` (${triaged} already triaged will be skipped)`
+      : skipTriaged && triaged > 0 && untriaged === 0
+      ? ` (all ${triaged} already triaged — click 🎯 Re-Synthesize below or uncheck Skip)`
+      : skipTriaged && triaged > 0
+      ? ` (${untriaged} untriaged · ${triaged} triaged will be skipped)`
       : "";
     this.queueCountEl.setText(`Queue: ${checked.length} of ${this.rows.length} PDF(s) selected${extra}`);
+
     if (!this.running) {
-      this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
-      this.btnStart.disabled = checked.length === 0;
+      if (isResynth) {
+        if (this.btnResynth) this.btnResynth.hidden = true;
+        this.btnStart.className = "mod-cta";
+        this.btnStart.setText(`🎯 Re-Synthesize (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
+        this.btnStart.disabled = checked.length === 0;
+        this.btnStart.title = "Reuse existing verified summary highlights and re-run Pass 2 synthesis + Visual Books";
+      } else if (triaged > 0) {
+        if (this.btnResynth) {
+          this.btnResynth.hidden = false;
+          this.btnResynth.disabled = false;
+          this.btnResynth.setText(`🎯 Re-Synthesize (${triaged} Triaged)`);
+          this.btnResynth.title = `Reuse existing verified highlights on the ${triaged} already-triaged PDF(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model (no Pass 1 re-highlighting)`;
+        }
+        if (skipTriaged && effectiveNormal === 0) {
+          if (this.btnResynth) this.btnResynth.className = "mod-cta";
+          this.btnStart.className = "";
+          this.btnStart.setText("▶ Start Batch (0 untriaged)");
+          this.btnStart.disabled = true;
+          this.btnStart.title = "All selected PDFs are already triaged. Click 🎯 Re-Synthesize to reuse their highlights with updated Objectives/Model, or uncheck 'Skip already-triaged items' to re-run Pass 1.";
+        } else {
+          if (this.btnResynth) this.btnResynth.className = "tpt-resynth-btn";
+          this.btnStart.className = "mod-cta";
+          this.btnStart.setText(
+            skipTriaged
+              ? `▶ Start Batch (${effectiveNormal} Untriaged)`
+              : `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`
+          );
+          this.btnStart.disabled = effectiveNormal === 0;
+          this.btnStart.title = "";
+        }
+      } else {
+        if (this.btnResynth) this.btnResynth.hidden = true;
+        this.btnStart.className = "mod-cta";
+        this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
+        this.btnStart.disabled = checked.length === 0;
+        this.btnStart.title = "";
+      }
       if (this.btnClearTriage) this.btnClearTriage.disabled = checked.length === 0;
     }
   }
@@ -1708,6 +1764,7 @@ class BatchTriageModal extends Modal {
 
     this.setControlsDisabled(true);
     this.btnStart.disabled = true;
+    if (this.btnResynth) this.btnResynth.disabled = true;
     this.btnPause.hidden = false;
     this.btnPause.setText("⏸ Pause");
     this.btnStop.hidden = false;
@@ -2000,13 +2057,14 @@ class BatchTriageModal extends Modal {
       this.btnRetry.setText(`↻ Retry Failed (${failedCount})`);
 
       let savedReportFile = null;
-      if (saveReportMd && reportItems.length > 0) {
+      const processedCount = reportItems.filter((it) => it.status === "done" || it.status === "error").length;
+      if (saveReportMd && processedCount > 0) {
         try {
           savedReportFile = await this.plugin.saveBatchTriageReportMarkdown({
             scopeName: String(this.opts.title || "Batch Triage").replace(/^🧠\s*Batch\s+Analyze\s*/i, "").trim(),
             dateISO: new Date().toISOString().slice(0, 10),
             timestampISO: new Date().toISOString(),
-            pluginVersion: this.plugin.manifest?.version || "1.6.0",
+            pluginVersion: this.plugin.manifest?.version || "1.6.1",
             provider: cfg.provider,
             model: cfg.model,
             mode,

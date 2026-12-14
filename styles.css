@@ -693,3 +693,8 @@
   padding-top: 8px;
   border-top: 1px solid var(--background-modifier-border);
 }
+
+.tpt-resynth-btn {
+  border-color: var(--color-yellow);
+  font-weight: 600;
+}

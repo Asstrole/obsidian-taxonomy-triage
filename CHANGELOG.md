@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.1 — 2026-12-14
+
+- **Smart `🎯 Re-Synthesize (N Triaged)` Batch Action Button:**
+  - Automatically surfaces a dedicated **`🎯 Re-Synthesize (N Triaged)`** button directly next to **`▶ Start Batch`** in `BatchTriageModal` whenever one or more selected PDFs are already triaged — no hunting through the `Mode:` dropdown.
+  - When **all** selected PDFs are already triaged and **Skip already-triaged items** is checked, **`🎯 Re-Synthesize`** automatically promotes to the highlighted primary CTA (`mod-cta`) while **`▶ Start Batch (0 untriaged)`** disables with an explanatory tooltip.
+  - In mixed selections (both fresh and triaged PDFs), both **`🎯 Re-Synthesize (M Triaged)`** and **`▶ Start Batch (K Untriaged)`** appear side-by-side.
+- **No Empty Batch Triage Reports on All-Skipped Runs:**
+  - Skips saving an empty report file to `_Triage_Reports/` when zero PDFs were actually processed.
+
 ## 1.6.0 — 2026-12-14
 
 - **Self-Documenting, Round-Trippable Research Objectives & Methodology Packs:**
