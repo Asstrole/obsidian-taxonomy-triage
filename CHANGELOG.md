@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 — 2026-12-15
+
+- **Verbatim AI Semantic Highlighting for Markdown Notes ("Zing!" + Multi-Select & Folder Batch `.md` Triage):**
+  - Added a pure-JS **Verbatim Markdown Span Engine** to shared `triage-core.js` (`scanProtectedMarkdownRanges`, `matchMarkdownSpans`, `applyMarkdownHighlights`, `stripAIMarkdownHighlights`, `runMarkdownTriage`) that wraps ONLY exact character-for-character verified quotes while strictly protecting YAML frontmatter, fenced/inline code, LaTeX math, `[[wikilinks]]`, Markdown links/URLs, heading/callout markers, and all existing manual highlights.
+  - **4 Styling Recipes + Dual Layered Modes:** Choose **`✨ Layered Study Style`** (soft highlights + bright matching anchor underlines — OR **`Cross-Category Dual-Coding`** for contrasting secondary-category underlines), **`🖍️ Highlights`**, **`🎨 Semantic Text Color`**, or **`🖊️ Subtle Underlines`**, paired with **`Sparse` / `Balanced` / `Thorough`** density controls (preventing walls of color) and invisible HTML `title="[AI] …"` hover rationales.
+  - **Batch Markdown & Mixed PDF+MD Workspace:** Right-click any Markdown note, `2+` selected `.md` files (or mixed `.pdf` + `.md`!), or any folder of Markdown notes → opens the unified frosted-glass **Triage Workspace** supporting **Inline Highlights Only**, **Inline Highlights + Summary Callout / Visual Books**, **Research Objectives (`🎯 Why It Matters`)**, clickable Self-Audit Health badges, and lossless **`🧹 Clear [AI] Markdown Highlights`** rollback (unwraps ONLY `data-tnt-ai="1"` tags while keeping manual highlights untouched).
+  - **Passive Layer-1 Bridge API for `Taxonomy Note-Taker 1.6.0+`:** Exposes `autoHighlightMarkdownSelection(...)`, `getMarkdownCodingStatus()`, and `stripAIMarkdownHighlights(...)` so Note-Taker's below-selection **AI Zing strip** shares your exact LLM provider, model, and taxonomy with zero duplicate API keys.
+
 ## 1.7.2 — 2026-12-14
 
 - **Expandable Live Multi-Select Context Source Picker Modal (`MultiSelectContextSourceModal`):**

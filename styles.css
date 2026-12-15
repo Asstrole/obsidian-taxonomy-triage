@@ -631,6 +631,17 @@
   border-color: var(--color-green);
 }
 
+.tpt-batch-badge.tpt-badge-md {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.14);
+}
+
+.tpt-md-style-row {
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
 .tpt-brow-status {
   font-size: var(--font-ui-small);
   font-weight: 600;

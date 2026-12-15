@@ -121,12 +121,20 @@ const TriageCore = (() => {
       const emoji = item.emoji && String(item.emoji).trim()
         ? String(item.emoji).trim()
         : nearestEmoji(hex);
+      const defSlot = DEFAULT_SLOTS.find((d) => d.num === num);
+      const mark =
+        item.mark && String(item.mark).trim()
+          ? String(item.mark).trim()
+          : defSlot && defSlot.mark
+          ? defSlot.mark
+          : `hl-slot-${num}`;
       slots.push({
         num,
         hex,
         name,
         label,
         emoji,
+        mark,
         enabled: enabledSet ? enabledSet.has(num) : true,
       });
     }
@@ -3749,6 +3757,817 @@ const TriageCore = (() => {
     return deleted;
   }
 
+  // ── Verbatim Markdown Semantic Highlighting Engine ("Zing" + Batch .md Triage) ──
+
+  const MD_HIGHLIGHT_STYLES = ["layered", "highlight", "text", "underline"];
+  const MD_DENSITY_PRESETS = ["sparse", "balanced", "thorough"];
+  const MD_LAYERED_MODES = ["same-color", "cross-code"];
+
+  function escapeHtmlAttr(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\r?\n+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function mergeIntervals(intervals) {
+    if (!intervals.length) return [];
+    const sorted = intervals
+      .filter((r) => Array.isArray(r) && r[1] > r[0])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (!sorted.length) return [];
+    const out = [sorted[0].slice()];
+    for (let i = 1; i < sorted.length; i++) {
+      const cur = sorted[i];
+      const prev = out[out.length - 1];
+      if (cur[0] <= prev[1]) {
+        if (cur[1] > prev[1]) prev[1] = cur[1];
+      } else {
+        out.push(cur.slice());
+      }
+    }
+    return out;
+  }
+
+  function scanProtectedMarkdownRanges(text) {
+    const src = String(text || "");
+    const ranges = [];
+    const addRegex = (re) => {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        if (m[0].length > 0) {
+          ranges.push([m.index, m.index + m[0].length]);
+        } else {
+          re.lastIndex++;
+        }
+      }
+    };
+
+    // 1. YAML frontmatter at start of document
+    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    if (fm) ranges.push([0, fm[0].length]);
+
+    // 2. Generated TNT AI summary & visual-book banner blocks
+    addRegex(/<!--\s*TNT_AI_SUMMARY_START\s*-->[\s\S]*?<!--\s*TNT_AI_SUMMARY_END\s*-->/g);
+    addRegex(/<!--\s*TNT_VISUAL_BOOK_LINK_START\s*-->[\s\S]*?<!--\s*TNT_VISUAL_BOOK_LINK_END\s*-->/g);
+    addRegex(/<!--\s*TNT_METHODOLOGY_PACK_START\s*-->[\s\S]*?<!--\s*TNT_METHODOLOGY_PACK_END\s*-->/g);
+
+    // 3. Fenced code blocks & inline code
+    addRegex(/(^|\r?\n)[ \t]*(```+|~~~+)[^\n]*\r?\n[\s\S]*?\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g);
+    addRegex(/`[^`\r\n]+`/g);
+
+    // 4. LaTeX display & inline math
+    addRegex(/\$\$[\s\S]*?\$\$/g);
+    addRegex(/(?<!\\)\$(?!\s)[^$\r\n]+?(?<!\s)\$/g);
+
+    // 5. Existing styled tags (preserve manual Note-Taker & ZotFlow highlights intact) + raw HTML tags
+    addRegex(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi);
+    addRegex(/<span\b[^>]*style=["'][^"']*(?:background-color|color)\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi);
+    addRegex(/<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/u>/gi);
+    addRegex(/<!--[\s\S]*?-->/g);
+    addRegex(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/g);
+
+    // 6. Wikilinks, embeds, Markdown links/images, bare URLs
+    addRegex(/!?\[\[[^\]\r\n]+\]\]/g);
+    addRegex(/!?\[[^\]\r\n]*\]\([^)\r\n]+\)/g);
+    addRegex(/(?:https?|zotero|obsidian):\/\/[^\s<>)\]]+/gi);
+
+    // 7. Markdown structural prefixes (callout headers, ATX heading prefixes, blockquotes, list markers, table separators, block-refs)
+    addRegex(/(^|\r?\n)[ \t]*>[ \t]*\[![^\]\r\n]+\][+-]?[^\r\n]*/g);
+    addRegex(/(^|\r?\n)[ \t]*#{1,6}[ \t]+/g);
+    addRegex(/(^|\r?\n)[ \t]*(?:>+[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)(?:\[[ xX]\][ \t]+)?/g);
+    addRegex(/(^|\r?\n)[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*(?=\r?\n|$)/g);
+    addRegex(/[ \t]+\^[A-Za-z0-9_-]+(?=[ \t]*(?:\r?\n|$))/g);
+
+    return mergeIntervals(ranges);
+  }
+
+  function intervalOverlapsAny(start, end, protectedRanges) {
+    for (let i = 0; i < protectedRanges.length; i++) {
+      const r = protectedRanges[i];
+      if (r[0] >= end) break;
+      if (r[1] > start && r[0] < end) return true;
+    }
+    return false;
+  }
+
+  function hasAIMarkdownHighlights(text) {
+    return /data-tnt-ai=["']1["']/i.test(String(text || ""));
+  }
+
+  function stripAIMarkdownHighlights(text) {
+    let out = String(text || "");
+    const re = /<(mark|span|u)\b(?=[^>]*\bdata-tnt-ai=["']1["'])[^>]*>([\s\S]*?)<\/\1>/gi;
+    // Unwrap nested AI tags (e.g. <mark data-tnt-ai="1"><u data-tnt-ai="1">...</u></mark>) cleanly
+    for (let pass = 0; pass < 6; pass++) {
+      const next = out.replace(re, "$2");
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
+  function chunkMarkdownForTriage(text, maxChars = 10000) {
+    const src = String(text || "");
+    const budget = Math.max(1500, Number(maxChars) || 10000);
+    let bodyStart = 0;
+    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    if (fm) bodyStart = fm[0].length;
+
+    const summaryIdx = src.indexOf(SUMMARY_START, bodyStart);
+    const summaryEndIdx = summaryIdx >= 0 ? src.indexOf(SUMMARY_END, summaryIdx) : -1;
+    const skipRanges = [];
+    if (summaryIdx >= 0 && summaryEndIdx > summaryIdx) {
+      skipRanges.push([summaryIdx, summaryEndIdx + SUMMARY_END.length]);
+    }
+
+    const lineStarts = [0];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === "\n") lineStarts.push(i + 1);
+    }
+    const lineNumAt = (pos) => {
+      let lo = 0;
+      let hi = lineStarts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (lineStarts[mid] <= pos) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    };
+
+    const segments = [];
+    let pos = bodyStart;
+    let activeHeading = "";
+    const paraRe = /\r?\n[ \t]*\r?\n/g;
+    paraRe.lastIndex = bodyStart;
+    const pushSeg = (s, e) => {
+      if (e <= s) return;
+      for (const sr of skipRanges) {
+        if (s < sr[1] && e > sr[0]) {
+          if (s < sr[0]) pushSeg(s, sr[0]);
+          if (e > sr[1]) pushSeg(sr[1], e);
+          return;
+        }
+      }
+      const slice = src.slice(s, e);
+      const hMatch = /^\s*#{1,6}\s+(.+?)\s*$/m.exec(slice);
+      if (hMatch) activeHeading = hMatch[1].trim();
+      if (!slice.trim()) return;
+      segments.push({ start: s, end: e, text: slice, heading: activeHeading, line: lineNumAt(s) });
+    };
+
+    let m;
+    while ((m = paraRe.exec(src)) !== null) {
+      pushSeg(pos, m.index);
+      pos = m.index + m[0].length;
+    }
+    pushSeg(pos, src.length);
+
+    if (!segments.length) return [];
+
+    const chunks = [];
+    let curStart = segments[0].start;
+    let curEnd = segments[0].end;
+    let curHeading = segments[0].heading;
+    let curLine = segments[0].line;
+
+    for (let i = 1; i < segments.length; i++) {
+      const seg = segments[i];
+      const combinedLen = seg.end - curStart;
+      const jumpsOverSkip = skipRanges.some((sr) => sr[0] >= curEnd && sr[1] <= seg.start);
+      if (!jumpsOverSkip && combinedLen <= budget) {
+        curEnd = seg.end;
+      } else {
+        chunks.push({
+          startOffset: curStart,
+          endOffset: curEnd,
+          text: src.slice(curStart, curEnd),
+          heading: curHeading,
+          startLine: curLine,
+        });
+        curStart = seg.start;
+        curEnd = seg.end;
+        curHeading = seg.heading;
+        curLine = seg.line;
+      }
+    }
+    chunks.push({
+      startOffset: curStart,
+      endOffset: curEnd,
+      text: src.slice(curStart, curEnd),
+      heading: curHeading,
+      startLine: curLine,
+    });
+    return chunks;
+  }
+
+  function buildMarkdownCodingPrompt(
+    text,
+    taxonomy,
+    {
+      style = "layered",
+      density = "balanced",
+      layeredMode = "same-color",
+      includeSlots = null,
+      isWholeNote = false,
+    } = {}
+  ) {
+    const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
+      ? String(style).toLowerCase()
+      : "layered";
+    const effDensity = MD_DENSITY_PRESETS.includes(String(density || "").toLowerCase())
+      ? String(density).toLowerCase()
+      : "balanced";
+    const effLayered = MD_LAYERED_MODES.includes(String(layeredMode || "").toLowerCase())
+      ? String(layeredMode).toLowerCase()
+      : "same-color";
+
+    const includeSet = Array.isArray(includeSlots) && includeSlots.length ? new Set(includeSlots.map(String)) : null;
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s && s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+
+    const slotLines = activeSlots.map(
+      (s) => `- Slot "${s.num}" (${s.name}${s.hex ? ` ${s.hex}` : ""}): ${s.label || s.name}`
+    );
+
+    const densityGuide =
+      effDensity === "sparse"
+        ? "SPARSE density (~15-25% of prose): Select ONLY the highest-signal claims, key concepts, or critical terms. Leave most sentences unmarked so the page stays calm and scannable — NEVER turn the passage into a wall of color."
+        : effDensity === "thorough"
+        ? "THOROUGH density (~50-65% of prose): Perform detailed qualitative coding of substantive clauses, arguments, evidence, methods, and caveats across the passage while still skipping filler transitions and boilerplate."
+        : "BALANCED density (~30-45% of prose): Highlight the meaningful core claims, concepts, findings, methods, and tensions while keeping routine transitions unmarked so the visual hierarchy stays crisp (avoid turning the entire paragraph into a rainbow).";
+
+    const layeredGuide =
+      effStyle !== "layered"
+        ? 'Set "emphasis" to "base" for all spans and leave "secondarySlot" as "".'
+        : effLayered === "cross-code"
+        ? [
+            'LAYERED CROSS-CODE MODE: For standard coded clauses, set "emphasis": "base" and "secondarySlot": "".',
+            'For the 1-3 highest-salience anchor phrases (which may be standalone OR a crisp key phrase nested inside a longer "base" quote), set "emphasis": "anchor" so it receives BOTH a highlight AND a bright colored underline.',
+            'When a passage genuinely embodies TWO distinct taxonomy categories simultaneously (e.g., an empirical finding that also defines a core theoretical construct), set "emphasis": "anchor" and set "secondarySlot" to the second active slot number (different from "slot") so it gets a contrasting secondary-color underline. Only use "secondarySlot" when a dual-category overlap is genuinely substantive — otherwise leave "secondarySlot": "" for same-color emphasis.',
+          ].join(" ")
+        : [
+            'LAYERED SAME-COLOR EMPHASIS MODE: For standard coded sentences/clauses, set "emphasis": "base" (soft highlight).',
+            'For the 1-3 most pivotal thesis terms, anchor phrases, or standout findings (which may be standalone OR a short crisp phrase nested INSIDE a longer "base" quote!), set "emphasis": "anchor" so it receives BOTH a highlight AND a bright matching-color underline for 2-tier visual hierarchy. Leave "secondarySlot": "".',
+          ].join(" ");
+
+    const system = [
+      "You are an expert scholarly qualitative coder applying a user's custom semantic color taxonomy to Markdown research prose.",
+      "",
+      "ACTIVE TAXONOMY SLOTS (use ONLY these slot numbers):",
+      ...slotLines,
+      "",
+      "STRICT RULES:",
+      "1. HARD VERBATIM REQUIREMENT: Every `quote` MUST be copied character-for-character verbatim from the provided Markdown text. Never paraphrase, never fix typos, never merge non-contiguous text with ellipses.",
+      "2. SYNTAX BOUNDARIES: Never copy across blank lines, YAML frontmatter, fenced code blocks, inline `code`, `$math$`, `[[wikilinks]]`, `[markdown](links)`, URLs, `#` heading markers, `> [!callout]` headers, or existing HTML tags (`<mark>`, `<span>`, `<u>`). Keep every quote purely inside normal prose text.",
+      `3. DENSITY DISCIPLINE: ${densityGuide}`,
+      `4. EMPHASIS & LAYERING: ${layeredGuide}`,
+      "5. SLOT DISCIPLINE: Match each slot's exact semantic meaning. Reserve Knowledge Gaps / Further Research strictly for explicit unresolved gaps or future-study calls (never for empirical findings or methods being reported).",
+      "6. RATIONALE: Include a concise `reason` (<= 14 words) explaining why this quote belongs to its slot.",
+      isWholeNote
+        ? "7. TAKEAWAYS: Also include up to 6 concise slot-grouped `takeaways` summarizing the note's main themes."
+        : "7. FOCUS: Return ONLY the `spans` array for the selected passage.",
+    ].join("\n");
+
+    const user = [
+      isWholeNote
+        ? "Code the following Markdown research note verbatim using the active taxonomy:"
+        : "Code the following selected Markdown passage verbatim using the active taxonomy:",
+      "",
+      "<<<MARKDOWN_TEXT",
+      String(text || ""),
+      "MARKDOWN_TEXT>>>",
+    ].join("\n");
+
+    const spanProps = {
+      quote: { type: "STRING" },
+      slot: { type: "STRING" },
+      emphasis: { type: "STRING" },
+      secondarySlot: { type: "STRING" },
+      reason: { type: "STRING" },
+    };
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        spans: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: spanProps,
+            required: ["quote", "slot", "emphasis", "reason"],
+          },
+        },
+        ...(isWholeNote
+          ? {
+              takeaways: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    slot: { type: "STRING" },
+                    text: { type: "STRING" },
+                  },
+                  required: ["slot", "text"],
+                },
+              },
+            }
+          : {}),
+      },
+      required: ["spans"],
+    };
+
+    const jsonExample = isWholeNote
+      ? 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}],"takeaways":[{"slot":"1","text":"concise takeaway"}]}.'
+      : 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}]}.';
+
+    return { system, user, schema, jsonExample };
+  }
+
+  function parseMarkdownCodingResponse(rawText, taxonomy) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    else if (/^```(?:json)?\s*/i.test(s)) {
+      s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    }
+    const first = s.indexOf("{");
+    if (first === -1) {
+      throw new Error("No JSON object found in LLM response");
+    }
+    const last = s.lastIndexOf("}");
+    let parsed = null;
+    if (last >= first) {
+      try {
+        parsed = JSON.parse(s.slice(first, last + 1));
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    if (!parsed) {
+      const slice = s.slice(first);
+      const salvagedSpans = extractBalancedObjectsFromArray(slice, "spans");
+      const salvagedHl = salvagedSpans.length ? salvagedSpans : extractBalancedObjectsFromArray(slice, "highlights");
+      const salvagedTw = extractBalancedObjectsFromArray(slice, "takeaways");
+      if (!salvagedHl.length) {
+        throw new Error("Failed to parse Markdown coding JSON response");
+      }
+      parsed = { spans: salvagedHl, takeaways: salvagedTw };
+    }
+
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const validSlotNums = new Set(slots.filter((sl) => sl && sl.enabled !== false).map((sl) => String(sl.num)));
+
+    const rawSpans = Array.isArray(parsed?.spans)
+      ? parsed.spans
+      : Array.isArray(parsed?.highlights)
+      ? parsed.highlights
+      : [];
+    const spans = [];
+    for (const item of rawSpans) {
+      if (!item || typeof item !== "object") continue;
+      const quote = String(item.quote || item.text || "").trim();
+      const slot = String(item.slot || "").trim();
+      if (!quote || quote.length < 4 || !validSlotNums.has(slot)) continue;
+      const emphasis = String(item.emphasis || "base").toLowerCase() === "anchor" ? "anchor" : "base";
+      const rawSec = String(item.secondarySlot || "").trim();
+      const secondarySlot = rawSec && rawSec !== slot && validSlotNums.has(rawSec) ? rawSec : "";
+      const reason = String(item.reason || "").trim().slice(0, 180);
+      spans.push({ quote, slot, emphasis, secondarySlot, reason });
+    }
+
+    const rawTw = Array.isArray(parsed?.takeaways) ? parsed.takeaways : [];
+    const takeaways = [];
+    for (const tw of rawTw) {
+      if (!tw || typeof tw !== "object") continue;
+      const slot = String(tw.slot || "").trim();
+      const txt = String(tw.text || "").trim();
+      if (!txt || !validSlotNums.has(slot)) continue;
+      takeaways.push({ slot, text: txt });
+    }
+
+    return { spans, takeaways };
+  }
+
+  function findQuoteInMarkdown(src, quote, protectedRanges, usedExactStarts) {
+    const q = String(quote || "").trim();
+    if (!q || q.length < 4) return null;
+
+    let from = 0;
+    while (from <= src.length - q.length) {
+      const idx = src.indexOf(q, from);
+      if (idx < 0) break;
+      const end = idx + q.length;
+      const key = `${idx}:${end}`;
+      if (!usedExactStarts.has(key) && !/\r?\n[ \t]*\r?\n/.test(src.slice(idx, end)) && !intervalOverlapsAny(idx, end, protectedRanges)) {
+        return { start: idx, end, matchedText: src.slice(idx, end) };
+      }
+      from = idx + 1;
+    }
+
+    const parts = q.split(/\s+/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (parts.length >= 2) {
+      const rx = new RegExp(parts.join("[ \\t]+(?:\\r?\\n[ \\t]*)?"), "g");
+      let m;
+      while ((m = rx.exec(src)) !== null) {
+        const idx = m.index;
+        const end = idx + m[0].length;
+        const key = `${idx}:${end}`;
+        if (!usedExactStarts.has(key) && !/\r?\n[ \t]*\r?\n/.test(m[0]) && !intervalOverlapsAny(idx, end, protectedRanges)) {
+          return { start: idx, end, matchedText: m[0] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function matchMarkdownSpans(text, proposedSpans, { protectedRanges = null } = {}) {
+    const src = String(text || "");
+    const prot = Array.isArray(protectedRanges) ? protectedRanges : scanProtectedMarkdownRanges(src);
+    const usedKeys = new Set();
+    const matched = [];
+    const dropped = [];
+
+    for (const sp of Array.isArray(proposedSpans) ? proposedSpans : []) {
+      const hit = findQuoteInMarkdown(src, sp.quote, prot, usedKeys);
+      if (!hit) {
+        dropped.push({ quote: sp.quote, slot: sp.slot, reason: "unverified-or-protected" });
+        continue;
+      }
+      usedKeys.add(`${hit.start}:${hit.end}`);
+      matched.push({
+        start: hit.start,
+        end: hit.end,
+        text: hit.matchedText,
+        slot: sp.slot,
+        emphasis: sp.emphasis || "base",
+        secondarySlot: sp.secondarySlot || "",
+        reason: sp.reason || "",
+        nestedAnchors: [],
+      });
+    }
+
+    matched.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+
+    const accepted = [];
+    for (const cand of matched) {
+      const container = accepted.find((ex) => cand.start >= ex.start && cand.end <= ex.end);
+      if (container) {
+        if (cand.start === container.start && cand.end === container.end) {
+          if (cand.emphasis === "anchor") {
+            container.emphasis = "anchor";
+            if (cand.secondarySlot) container.secondarySlot = cand.secondarySlot;
+          }
+          continue;
+        }
+        if (cand.emphasis === "anchor") {
+          const overlapsInner = container.nestedAnchors.some((n) => cand.start < n.end && cand.end > n.start);
+          if (!overlapsInner) {
+            container.nestedAnchors.push(cand);
+            continue;
+          }
+        }
+        dropped.push({ quote: cand.text, slot: cand.slot, reason: "overlapping-span" });
+        continue;
+      }
+
+      const partialOverlap = accepted.some((ex) => cand.start < ex.end && cand.end > ex.start);
+      if (partialOverlap) {
+        dropped.push({ quote: cand.text, slot: cand.slot, reason: "partial-overlap" });
+        continue;
+      }
+      accepted.push(cand);
+    }
+
+    accepted.sort((a, b) => a.start - b.start);
+    return { verified: accepted, dropped };
+  }
+
+  function applyMarkdownHighlights(
+    text,
+    verifiedSpans,
+    taxonomy,
+    {
+      style = "layered",
+      layeredMode = "same-color",
+      includeTooltips = true,
+      highlightFormat = "mark",
+      backgroundAlpha = "80",
+    } = {}
+  ) {
+    const src = String(text || "");
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const slotMap = new Map(slots.map((s) => [String(s.num), s]));
+    const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
+      ? String(style).toLowerCase()
+      : "layered";
+    const effLayered = MD_LAYERED_MODES.includes(String(layeredMode || "").toLowerCase())
+      ? String(layeredMode).toLowerCase()
+      : "same-color";
+    const useSpanBg = String(highlightFormat || "mark").toLowerCase() === "span";
+    const alpha = /^[0-9a-f]{2}$/i.test(String(backgroundAlpha || "")) ? String(backgroundAlpha).toLowerCase() : "80";
+
+    const buildTitleAttr = (slotObj, reason, secSlotObj) => {
+      if (!includeTooltips) return "";
+      const parts = [`[AI] ${slotObj?.name || "Taxonomy"}`];
+      if (secSlotObj) parts[0] += ` + ${secSlotObj.name}`;
+      if (reason) parts.push(reason);
+      return ` title="${escapeHtmlAttr(parts.join(": "))}"`;
+    };
+
+    const wrapHighlight = (inner, slotObj, titleAttr) => {
+      const hex = validHex(slotObj?.hex, "#FFD400");
+      if (useSpanBg) {
+        return `<span style="background-color: ${hex}${alpha}" data-tnt-ai="1"${titleAttr}>${inner}</span>`;
+      }
+      const cls = slotObj?.mark || `hl-slot-${slotObj?.num || "1"}`;
+      return `<mark class="${escapeHtmlAttr(cls)}" data-tnt-ai="1"${titleAttr}>${inner}</mark>`;
+    };
+
+    const wrapTextColor = (inner, slotObj, titleAttr) => {
+      const hex = validHex(slotObj?.hex, "#FFD400");
+      return `<span style="color: ${hex}" data-tnt-ai="1"${titleAttr}>${inner}</span>`;
+    };
+
+    const wrapUnderline = (inner, hex, titleAttr) => {
+      const c = validHex(hex, "#FFD400");
+      return `<u style="text-decoration-color: ${c}" data-tnt-ai="1"${titleAttr}>${inner}</u>`;
+    };
+
+    const ordered = (Array.isArray(verifiedSpans) ? verifiedSpans : [])
+      .slice()
+      .sort((a, b) => b.start - a.start);
+
+    let out = src;
+    let appliedCount = 0;
+
+    for (const sp of ordered) {
+      if (sp.start < 0 || sp.end > out.length || sp.end <= sp.start) continue;
+      const slotObj = slotMap.get(String(sp.slot));
+      if (!slotObj) continue;
+      const secSlotObj =
+        effStyle === "layered" && effLayered === "cross-code" && sp.secondarySlot
+          ? slotMap.get(String(sp.secondarySlot)) || null
+          : null;
+
+      let inner = out.slice(sp.start, sp.end);
+
+      if (effStyle === "layered" && Array.isArray(sp.nestedAnchors) && sp.nestedAnchors.length) {
+        const nested = sp.nestedAnchors.slice().sort((a, b) => b.start - a.start);
+        for (const n of nested) {
+          const relStart = n.start - sp.start;
+          const relEnd = n.end - sp.start;
+          if (relStart < 0 || relEnd > inner.length || relEnd <= relStart) continue;
+          const nSlotObj = slotMap.get(String(n.slot)) || slotObj;
+          const nSecObj = effLayered === "cross-code" && n.secondarySlot ? slotMap.get(String(n.secondarySlot)) : null;
+          const uHex = effLayered === "cross-code" ? (nSecObj || nSlotObj).hex : slotObj.hex;
+          const nTitle = buildTitleAttr(nSlotObj, n.reason, nSecObj);
+          inner =
+            inner.slice(0, relStart) +
+            wrapUnderline(inner.slice(relStart, relEnd), uHex, nTitle) +
+            inner.slice(relEnd);
+        }
+      }
+
+      const titleAttr = buildTitleAttr(slotObj, sp.reason, secSlotObj);
+      let wrapped = inner;
+      if (effStyle === "text") {
+        wrapped = wrapTextColor(inner, slotObj, titleAttr);
+      } else if (effStyle === "underline") {
+        wrapped = wrapUnderline(inner, slotObj.hex, titleAttr);
+      } else if (effStyle === "highlight") {
+        wrapped = wrapHighlight(inner, slotObj, titleAttr);
+      } else {
+        if (sp.emphasis === "anchor" && (!sp.nestedAnchors || !sp.nestedAnchors.length)) {
+          const uHex = secSlotObj ? secSlotObj.hex : slotObj.hex;
+          wrapped = wrapHighlight(wrapUnderline(inner, uHex, ""), slotObj, titleAttr);
+        } else {
+          wrapped = wrapHighlight(inner, slotObj, titleAttr);
+        }
+      }
+
+      out = out.slice(0, sp.start) + wrapped + out.slice(sp.end);
+      appliedCount++;
+    }
+
+    return { text: out, appliedCount, spans: verifiedSpans };
+  }
+
+  function markdownSpansToTriagePlan(text, verifiedSpans, taxonomy, { takeaways = [], dropped = [], chunksScanned = 1 } = {}) {
+    const src = String(text || "");
+    const lineStarts = [0];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === "\n") lineStarts.push(i + 1);
+    }
+    const lineAt = (offset) => {
+      let lo = 0;
+      let hi = lineStarts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (lineStarts[mid] <= offset) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    };
+
+    const highlights = [];
+    let hid = 1;
+    for (const sp of Array.isArray(verifiedSpans) ? verifiedSpans : []) {
+      const ln = lineAt(sp.start || 0);
+      highlights.push({
+        id: `m${hid++}`,
+        slot: String(sp.slot),
+        pageIndex: Math.max(0, ln - 1),
+        pageLabel: `L${ln}`,
+        line: ln,
+        text: sp.text,
+        reason: sp.reason || "",
+        emphasis: sp.emphasis || "base",
+        secondarySlot: sp.secondarySlot || "",
+        rects: [],
+      });
+    }
+
+    const bySlotIds = new Map();
+    for (const h of highlights) {
+      if (!bySlotIds.has(h.slot)) bySlotIds.set(h.slot, []);
+      bySlotIds.get(h.slot).push(h.id);
+    }
+
+    const mappedTakeaways = (Array.isArray(takeaways) ? takeaways : [])
+      .map((tw) => {
+        const ids = bySlotIds.get(String(tw.slot)) || [];
+        if (!ids.length) return null;
+        return { slot: String(tw.slot), text: tw.text, highlightIds: ids.slice(0, 3) };
+      })
+      .filter(Boolean);
+
+    const totalLines = Math.max(1, lineStarts.length);
+    const plan = {
+      highlights,
+      takeaways: mappedTakeaways,
+      skipped: Array.isArray(dropped) ? dropped : [],
+      pagesScanned: chunksScanned || 1,
+      bodyPages: Math.max(1, Math.min(totalLines, chunksScanned || 1)),
+      totalPages: Math.max(1, chunksScanned || 1),
+      sourceKind: "markdown",
+    };
+
+    const verifiedCount = highlights.length;
+    const droppedCount = plan.skipped.length;
+    const denom = verifiedCount + droppedCount;
+    const precisionPct = denom > 0 ? Math.round((verifiedCount / denom) * 1000) / 10 : 100;
+    const activeSlotsUsed = new Set(highlights.map((h) => h.slot)).size;
+    const warnings = [];
+    if (verifiedCount === 0) {
+      warnings.push({ severity: "warn", message: "No verifiable Markdown spans were matched." });
+    } else if (precisionPct < 75) {
+      warnings.push({ severity: "warn", message: `Low verbatim match precision (${precisionPct}%).` });
+    }
+    const status = warnings.length ? "warn" : "healthy";
+    plan.audit = {
+      ok: status === "healthy",
+      status,
+      verified: verifiedCount,
+      skipped: droppedCount,
+      precisionPct,
+      bodyPages: plan.bodyPages,
+      bodyCovered: verifiedCount > 0 ? plan.bodyPages : 0,
+      bodyCoveragePct: verifiedCount > 0 ? 100 : 0,
+      maxGap: 0,
+      slotsUsed: activeSlotsUsed,
+      warnings,
+      summaryBadge:
+        status === "healthy"
+          ? `✅ Healthy · ${verifiedCount} spans · ${activeSlotsUsed} slot${activeSlotsUsed === 1 ? "" : "s"}`
+          : `⚠️ ${warnings.length} check${warnings.length === 1 ? "" : "s"} · ${verifiedCount} spans`,
+    };
+    return plan;
+  }
+
+  async function runMarkdownTriage({
+    text,
+    taxonomy,
+    llmConfig,
+    http,
+    style = "layered",
+    density = "balanced",
+    layeredMode = "same-color",
+    includeTooltips = true,
+    highlightFormat = "mark",
+    backgroundAlpha = "80",
+    includeSlots = null,
+    isWholeNote = false,
+    onProgress = null,
+    isCancelled = null,
+    llmOverride = null,
+  } = {}) {
+    const src = String(text || "");
+    const maxChars = isLocalLLM(llmConfig) ? 7500 : 14000;
+    const chunks = isWholeNote
+      ? chunkMarkdownForTriage(src, maxChars)
+      : [{ startOffset: 0, endOffset: src.length, text: src, heading: "", startLine: 1 }];
+
+    if (!chunks.length) {
+      return {
+        text: src,
+        appliedCount: 0,
+        droppedCount: 0,
+        spans: [],
+        plan: markdownSpansToTriagePlan(src, [], taxonomy, { chunksScanned: 0 }),
+        chunksScanned: 0,
+      };
+    }
+
+    const fullProt = scanProtectedMarkdownRanges(src);
+    const allVerified = [];
+    const allDropped = [];
+    const allTakeaways = [];
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      const ch = chunks[i];
+      if (typeof onProgress === "function") {
+        onProgress({
+          stage: "coding",
+          chunkIndex: i + 1,
+          totalChunks: chunks.length,
+          message:
+            chunks.length > 1
+              ? `Coding section ${i + 1}/${chunks.length}${ch.heading ? ` (${ch.heading})` : ""}…`
+              : "Coding passage…",
+        });
+      }
+
+      const prompt = buildMarkdownCodingPrompt(ch.text, taxonomy, {
+        style,
+        density,
+        layeredMode,
+        includeSlots,
+        isWholeNote,
+      });
+
+      const raw =
+        typeof llmOverride === "function"
+          ? await llmOverride(prompt, { chunkIndex: i, totalChunks: chunks.length })
+          : await callLLM(llmConfig, prompt, http, { isCancelled });
+
+      const parsed = parseMarkdownCodingResponse(raw, taxonomy);
+      const localProt = fullProt
+        .filter((r) => r[1] > ch.startOffset && r[0] < ch.endOffset)
+        .map((r) => [Math.max(0, r[0] - ch.startOffset), Math.min(ch.text.length, r[1] - ch.startOffset)]);
+
+      const matched = matchMarkdownSpans(ch.text, parsed.spans, { protectedRanges: localProt });
+      for (const sp of matched.verified) {
+        allVerified.push({
+          ...sp,
+          start: sp.start + ch.startOffset,
+          end: sp.end + ch.startOffset,
+          nestedAnchors: (sp.nestedAnchors || []).map((n) => ({
+            ...n,
+            start: n.start + ch.startOffset,
+            end: n.end + ch.startOffset,
+          })),
+        });
+      }
+      allDropped.push(...matched.dropped);
+      allTakeaways.push(...parsed.takeaways);
+    }
+
+    const applied = applyMarkdownHighlights(src, allVerified, taxonomy, {
+      style,
+      layeredMode,
+      includeTooltips,
+      highlightFormat,
+      backgroundAlpha,
+    });
+
+    const plan = markdownSpansToTriagePlan(src, allVerified, taxonomy, {
+      takeaways: allTakeaways,
+      dropped: allDropped,
+      chunksScanned: chunks.length,
+    });
+
+    return {
+      text: applied.text,
+      appliedCount: applied.appliedCount,
+      droppedCount: allDropped.length,
+      spans: allVerified,
+      plan,
+      audit: plan.audit,
+      chunksScanned: chunks.length,
+    };
+  }
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -3839,6 +4658,19 @@ const TriageCore = (() => {
     zoteroUpsertVisualBookAttachment,
     zoteroListTaggedChildKeys,
     zoteroDeleteItems,
+    MD_HIGHLIGHT_STYLES,
+    MD_DENSITY_PRESETS,
+    MD_LAYERED_MODES,
+    scanProtectedMarkdownRanges,
+    hasAIMarkdownHighlights,
+    stripAIMarkdownHighlights,
+    chunkMarkdownForTriage,
+    buildMarkdownCodingPrompt,
+    parseMarkdownCodingResponse,
+    matchMarkdownSpans,
+    applyMarkdownHighlights,
+    markdownSpansToTriagePlan,
+    runMarkdownTriage,
   };
 });
 
@@ -7603,6 +8435,11 @@ const DEFAULT_SETTINGS = {
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
+  // Markdown AI Semantic Highlighting ("Zing" + Batch .md Triage)
+  mdHighlightStyle: "layered", // "layered" | "highlight" | "text" | "underline"
+  mdHighlightDensity: "balanced", // "sparse" | "balanced" | "thorough"
+  mdLayeredMode: "same-color", // "same-color" | "cross-code"
+  mdIncludeTooltips: true,
   migratedV130: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
@@ -9119,6 +9956,12 @@ class BatchTriageModal extends Modal {
 
     const rowsEl = contentEl.createDiv({ cls: "tpt-batch-rows" });
     this.rows = [];
+    const hasMarkdown = targets.some((t) => t.kind === "markdown");
+    const allMarkdown = targets.length > 0 && targets.every((t) => t.kind === "markdown");
+    this.hasMarkdown = hasMarkdown;
+    this.allMarkdown = allMarkdown;
+    this.itemNoun = allMarkdown ? "note" : hasMarkdown ? "file" : "PDF";
+
     for (const t of targets) {
       const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
       const top = rowEl.createDiv({ cls: "tpt-brow-top" });
@@ -9128,11 +9971,16 @@ class BatchTriageModal extends Modal {
       const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
       titleEl.title = t.file.path;
       meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
+      if (t.kind === "markdown") {
+        const mdPill = top.createSpan({ cls: "tpt-batch-badge tpt-badge-md", text: "MD" });
+        mdPill.title = "Markdown note";
+      }
       let badgeEl = null;
       if (t.alreadyTriaged) {
         badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
         const parts = [];
-        if (t.hasSummary) parts.push("Summary note");
+        if (t.hasInlineAI) parts.push("Inline AI highlights");
+        if (t.hasSummary) parts.push("Summary block/note");
         if (t.hasExcalidraw) parts.push("Excalidraw");
         if (t.hasPdfVisual) parts.push("PDF Visual Book");
         badgeEl.title = `Existing: ${parts.join(", ")}`;
@@ -9216,7 +10064,63 @@ class BatchTriageModal extends Modal {
     this.cfgEl = contentEl.createDiv({ cls: "tpt-lower-deck" });
 
     const outDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-outputs" });
-    outDeck.createDiv({ cls: "tpt-deck-label", text: "Outputs & Visual Book Style" });
+    outDeck.createDiv({ cls: "tpt-deck-label", text: hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style" });
+
+    if (hasMarkdown) {
+      const mdRow = outDeck.createDiv({ cls: "tpt-batch-cfg-row tpt-md-style-row" });
+      const stLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      stLbl.title = "How AI semantic highlights are styled directly inside Markdown notes";
+      stLbl.createSpan({ text: "Style: " });
+      this.mdStyleSel = stLbl.createEl("select");
+      for (const [val, txt] of [
+        ["layered", "✨ Layered (Highlight + Underline)"],
+        ["highlight", "🖍️ Highlights"],
+        ["text", "🎨 Text Color"],
+        ["underline", "🖊️ Underlines"],
+      ]) {
+        const opt = this.mdStyleSel.createEl("option", { text: txt });
+        opt.value = val;
+      }
+      this.mdStyleSel.value = this.plugin.settings.mdHighlightStyle || "layered";
+
+      const layModeLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      layModeLbl.title = "Same-Color underlines anchor phrases in the matching highlight color; Cross-Code underlines overlapping secondary categories in a contrasting color";
+      layModeLbl.createSpan({ text: "Layered: " });
+      this.mdLayeredSel = layModeLbl.createEl("select");
+      for (const [val, txt] of [
+        ["same-color", "Same-Color Emphasis"],
+        ["cross-code", "Cross-Category Dual-Code"],
+      ]) {
+        const opt = this.mdLayeredSel.createEl("option", { text: txt });
+        opt.value = val;
+      }
+      this.mdLayeredSel.value = this.plugin.settings.mdLayeredMode || "same-color";
+      const syncMdLayerVis = () => {
+        layModeLbl.hidden = this.mdStyleSel.value !== "layered";
+      };
+      this.mdStyleSel.addEventListener("change", syncMdLayerVis);
+      syncMdLayerVis();
+
+      const denLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      denLbl.title = "Controls how much of each paragraph is highlighted (prevents rainbow walls of color)";
+      denLbl.createSpan({ text: "Density: " });
+      this.mdDensitySel = denLbl.createEl("select");
+      for (const [val, txt] of [
+        ["sparse", "Sparse (15–25%)"],
+        ["balanced", "Balanced (30–45%)"],
+        ["thorough", "Thorough (50–65%)"],
+      ]) {
+        const opt = this.mdDensitySel.createEl("option", { text: txt });
+        opt.value = val;
+      }
+      this.mdDensitySel.value = this.plugin.settings.mdHighlightDensity || "balanced";
+
+      const tipLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      tipLbl.title = "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter";
+      this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
+      this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
+      tipLbl.createSpan({ text: "💬 Hover Rationales" });
+    }
 
     const row2 = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
     const excLbl = row2.createEl("label", { cls: "tpt-batch-check" });
@@ -9292,16 +10196,26 @@ class BatchTriageModal extends Modal {
     modeLbl.title = "Choose whether to run full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing quotes), Summary only, or Visuals only";
     modeLbl.createSpan({ text: "Mode: " });
     this.modeSel = modeLbl.createEl("select");
-    for (const [val, txt] of [
-      ["summary+visuals", "Summary Note + Visual Book(s)"],
-      ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)"],
-      ["summary", "Summary Note Only"],
-      ["visuals", "Visual Book(s) Only (No Summary Note)"],
-    ]) {
+    const modeOptions = hasMarkdown
+      ? [
+          ["inline-only", "✨ Inline Markdown Highlights Only (Zing Notes)"],
+          ["inline+summary", "✨ Inline Highlights + Summary Callout / Visuals"],
+          ["summary+visuals", "Summary Note + Visual Book(s)"],
+          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Highlights)"],
+          ["summary", "Summary Note Only"],
+          ["visuals", "Visual Book(s) Only (No Summary Note)"],
+        ]
+      : [
+          ["summary+visuals", "Summary Note + Visual Book(s)"],
+          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)"],
+          ["summary", "Summary Note Only"],
+          ["visuals", "Visual Book(s) Only (No Summary Note)"],
+        ];
+    for (const [val, txt] of modeOptions) {
       const opt = this.modeSel.createEl("option", { text: txt });
       opt.value = val;
     }
-    this.modeSel.value = this.opts.modeHint || "summary+visuals";
+    this.modeSel.value = this.opts.modeHint || (allMarkdown ? "inline-only" : "summary+visuals");
     this.modeSel.addEventListener("change", () => {
       const isResynth = this.modeSel.value === "resynthesize-objectives";
       if (this.skipCb && !this.running) this.skipCb.disabled = isResynth;
@@ -9325,10 +10239,10 @@ class BatchTriageModal extends Modal {
     this.delaySel.value = TriageCore.isLocalLLM(cfg) ? "0" : "2000";
 
     const skipLbl = row1.createEl("label", { cls: "tpt-batch-check" });
-    skipLbl.title = "When checked, full runs skip PDFs that already have triage notes/visuals. Uncheck to re-run Pass 1, or click 🎯 Re-Synthesize to reuse existing highlights.";
+    skipLbl.title = "When checked, full runs skip files that already have AI highlights, triage summaries, or visuals. Uncheck to re-run, or click 🎯 Re-Synthesize.";
     this.skipCb = skipLbl.createEl("input", { type: "checkbox" });
     this.skipCb.checked = true;
-    skipLbl.createSpan({ text: "⏭ Skip already-triaged PDFs" });
+    skipLbl.createSpan({ text: allMarkdown ? "⏭ Skip already-triaged notes" : hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs" });
 
     // Footer Actions
     const footer = contentEl.createDiv({ cls: "tpt-batch-footer" });
@@ -9372,11 +10286,14 @@ class BatchTriageModal extends Modal {
       try {
         const res = await this.plugin.runInteractiveClearAllTriage(
           checkedRows.map((r) => r.target.file),
-          `${checkedRows.length} selected queue PDF${checkedRows.length === 1 ? "" : "s"}`
+          `${checkedRows.length} selected queue ${this.itemNoun}${checkedRows.length === 1 ? "" : "s"}`
         );
         if (res && !res.cancelled) {
           for (const r of checkedRows) {
-            const fresh = this.plugin.detectPdfTriageState(r.target.file);
+            const fresh =
+              r.target.kind === "markdown"
+                ? await this.plugin.detectMarkdownTriageState(r.target.file)
+                : this.plugin.detectPdfTriageState(r.target.file);
             Object.assign(r.target, fresh);
             if (!r.target.alreadyTriaged && r.badgeEl) {
               r.badgeEl.remove();
@@ -9386,8 +10303,8 @@ class BatchTriageModal extends Modal {
           }
           this.statusLineEl.setText(
             res.deletedTotal > 0
-              ? `Moved ${res.deletedTotal} AI triage file(s) to Trash${res.keptHandEdited ? ` (${res.keptHandEdited} hand-edited canvas preserved)` : ""} — ready to re-run.`
-              : `No untouched AI triage files found for ${checkedRows.length} selected PDF(s).`
+              ? `Cleared ${res.deletedTotal} AI triage item(s)${res.keptHandEdited ? ` (${res.keptHandEdited} hand-edited canvas preserved)` : ""} — ready to re-run.`
+              : `No untouched AI triage outputs found for ${checkedRows.length} selected ${this.itemNoun}(s).`
           );
           this.updateQueueHeader();
         }
@@ -9482,42 +10399,44 @@ class BatchTriageModal extends Modal {
     const skipTriaged = !isResynth && !!this.skipCb?.checked;
     const effectiveNormal = skipTriaged ? untriaged : checked.length;
 
+    const noun = this.itemNoun || "PDF";
+    const plural = (n) => `${n} ${noun}${n === 1 ? "" : "s"}`;
     const extra = isResynth
-      ? " (reusing existing summary highlights — Pass 2 synthesis only)"
+      ? " (reusing existing highlights — Pass 2 synthesis only)"
       : skipTriaged && triaged > 0 && untriaged === 0
       ? ` (all ${triaged} already triaged — click 🎯 Re-Synthesize below or uncheck Skip)`
       : skipTriaged && triaged > 0
       ? ` (${untriaged} untriaged · ${triaged} triaged will be skipped)`
       : "";
-    this.queueCountEl.setText(`Queue: ${checked.length} of ${this.rows.length} PDF(s) selected${extra}`);
+    this.queueCountEl.setText(`Queue: ${checked.length} of ${this.rows.length} ${noun}(s) selected${extra}`);
 
     if (!this.running) {
       if (isResynth) {
         if (this.btnResynth) this.btnResynth.hidden = true;
         this.btnStart.className = "mod-cta";
-        this.btnStart.setText(`🎯 Re-Synthesize (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
+        this.btnStart.setText(`🎯 Re-Synthesize (${plural(checked.length)})`);
         this.btnStart.disabled = checked.length === 0;
-        this.btnStart.title = "Reuse existing verified summary highlights and re-run Pass 2 synthesis + Visual Books";
+        this.btnStart.title = "Reuse existing verified highlights and re-run Pass 2 synthesis + Visual Books";
       } else if (triaged > 0) {
         if (this.btnResynth) {
           this.btnResynth.hidden = false;
           this.btnResynth.disabled = false;
           this.btnResynth.setText(`🎯 Re-Synthesize (${triaged} Triaged)`);
-          this.btnResynth.title = `Reuse existing verified highlights on the ${triaged} already-triaged PDF(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model (no Pass 1 re-highlighting)`;
+          this.btnResynth.title = `Reuse existing verified highlights on the ${triaged} already-triaged ${noun}(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model`;
         }
         if (skipTriaged && effectiveNormal === 0) {
           if (this.btnResynth) this.btnResynth.className = "mod-cta";
           this.btnStart.className = "";
           this.btnStart.setText("▶ Start Batch (0 untriaged)");
           this.btnStart.disabled = true;
-          this.btnStart.title = "All selected PDFs are already triaged. Click 🎯 Re-Synthesize to reuse their highlights with updated Objectives/Model, or uncheck 'Skip already-triaged items' to re-run Pass 1.";
+          this.btnStart.title = `All selected ${noun}s are already triaged. Click 🎯 Re-Synthesize or uncheck 'Skip already-triaged' to re-run.`;
         } else {
           if (this.btnResynth) this.btnResynth.className = "tpt-resynth-btn";
           this.btnStart.className = "mod-cta";
           this.btnStart.setText(
             skipTriaged
               ? `▶ Start Batch (${effectiveNormal} Untriaged)`
-              : `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`
+              : `▶ Start Batch (${plural(checked.length)})`
           );
           this.btnStart.disabled = effectiveNormal === 0;
           this.btnStart.title = "";
@@ -9525,7 +10444,7 @@ class BatchTriageModal extends Modal {
       } else {
         if (this.btnResynth) this.btnResynth.hidden = true;
         this.btnStart.className = "mod-cta";
-        this.btnStart.setText(`▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`);
+        this.btnStart.setText(`▶ Start Batch (${plural(checked.length)})`);
         this.btnStart.disabled = checked.length === 0;
         this.btnStart.title = "";
       }
@@ -9548,6 +10467,10 @@ class BatchTriageModal extends Modal {
       this.saveReportCb,
       this.layoutSel,
       this.themeSel,
+      this.mdStyleSel,
+      this.mdLayeredSel,
+      this.mdDensitySel,
+      this.mdTipCb,
       this.btnManageObj,
       this.btnClearTriage,
       this.btnSinglePreview,
@@ -9758,16 +10681,22 @@ class BatchTriageModal extends Modal {
       return;
     }
 
-    const mode = this.modeSel.value || "summary+visuals";
+    const mode = this.modeSel.value || (this.allMarkdown ? "inline-only" : "summary+visuals");
     const isResynth = mode === "resynthesize-objectives";
+    const isInlineOnly = mode === "inline-only";
+    const isInlineAndSummary = mode === "inline+summary";
     const delayMs = Math.max(0, Number(this.delaySel.value || 0) || 0);
     const skipTriaged = !isResynth && !!this.skipCb.checked;
-    let genExc = mode !== "summary" && !!this.excCb.checked;
-    let genPdf = mode !== "summary" && !!this.pdfCb.checked;
+    let genExc = !isInlineOnly && mode !== "summary" && !!this.excCb.checked;
+    let genPdf = !isInlineOnly && mode !== "summary" && !!this.pdfCb.checked;
     if (mode === "visuals" && !genExc && !genPdf) {
       genPdf = true;
       this.pdfCb.checked = true;
     }
+    const mdStyle = this.mdStyleSel?.value || this.plugin.settings.mdHighlightStyle || "layered";
+    const mdLayered = this.mdLayeredSel?.value || this.plugin.settings.mdLayeredMode || "same-color";
+    const mdDensity = this.mdDensitySel?.value || this.plugin.settings.mdHighlightDensity || "balanced";
+    const mdTooltips = this.mdTipCb ? !!this.mdTipCb.checked : this.plugin.settings.mdIncludeTooltips !== false;
     const layout = this.layoutSel.value || "bento";
     const theme = this.themeSel.value || "auto";
     const includeVisKey = !!this.visKeyCb?.checked;
@@ -9783,7 +10712,13 @@ class BatchTriageModal extends Modal {
     this.plugin.settings.visualBookIncludeTaxonomyKey = includeVisKey;
     this.plugin.settings.visualBookIncludeObjectiveBrief = includeVisBrief;
     this.plugin.settings.saveBatchReportMd = saveReportMd;
-    if (mode !== "summary") {
+    if (this.hasMarkdown) {
+      this.plugin.settings.mdHighlightStyle = mdStyle;
+      this.plugin.settings.mdLayeredMode = mdLayered;
+      this.plugin.settings.mdHighlightDensity = mdDensity;
+      this.plugin.settings.mdIncludeTooltips = mdTooltips;
+    }
+    if (!isInlineOnly && mode !== "summary") {
       this.plugin.settings.visualBookAlsoExportPdf = !!genPdf;
     }
     await this.plugin.saveSettings();
@@ -9857,6 +10792,75 @@ class BatchTriageModal extends Modal {
         }
 
         try {
+          if (r.target.kind === "markdown") {
+            const mdFile = pdfFile;
+            const mdRes = await this.plugin.processBatchMarkdownNote({
+              mdFile,
+              cfg,
+              taxonomy,
+              mode,
+              mdStyle,
+              mdLayered,
+              mdDensity,
+              mdTooltips,
+              includeSlots,
+              activeProfiles,
+              genExc,
+              genPdf,
+              layout,
+              theme,
+              includeVisKey,
+              includeVisBrief,
+              isCancelled: () => this.cancelled,
+              onProgress: (statusText, detailText, pct) => {
+                this.setRowState(r, "running", statusText, detailText, pct);
+                this.setOverallProgress(Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100)));
+              },
+            });
+            if (mdRes.skipped) {
+              this.totals.skipped++;
+              this.totals.done++;
+              this.setRowState(r, "skipped", "⏭ Skipped", mdRes.reason || "No verifiable prose spans", 100);
+              reportItems.push({ title: mdFile.basename, status: "skipped", error: mdRes.reason || "Skipped", pagesScanned: mdRes.chunksScanned || 0, verified: 0, skipped: mdRes.droppedCount || 0 });
+              this.updateTotalsUI();
+              this.setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
+              continue;
+            }
+            if (mdRes.audit) this.setRowAuditBadge(r, mdRes.audit);
+            totalVerified += mdRes.appliedCount || 0;
+            totalSkippedProposals += mdRes.droppedCount || 0;
+            for (const sp of mdRes.spans || []) {
+              const k = String(sp.slot);
+              aggregateBySlot[k] = (aggregateBySlot[k] || 0) + 1;
+            }
+            this.totals.done++;
+            this.totals.highlights += mdRes.appliedCount || 0;
+            if (mdRes.wroteSummary) this.totals.notes++;
+            this.totals.visuals += mdRes.visualCount || 0;
+            r.target.alreadyTriaged = true;
+            const bits = [];
+            if (mdRes.wroteInline) bits.push(`${mdRes.appliedCount} inline spans (${mdStyle})`);
+            else bits.push(`${mdRes.appliedCount} quotes`);
+            if (mdRes.wroteSummary) bits.push("summary");
+            if (mdRes.visualCount) bits.push(`${mdRes.visualCount} visual${mdRes.visualCount === 1 ? "" : "s"}`);
+            this.setRowState(r, "done", "✅ Done", bits.join(" · "), 100);
+            reportItems.push({
+              title: mdFile.basename,
+              status: "done",
+              pagesScanned: mdRes.chunksScanned || 1,
+              verified: mdRes.appliedCount || 0,
+              skipped: mdRes.droppedCount || 0,
+              audit: mdRes.audit || null,
+            });
+            this.updateTotalsUI();
+            this.setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
+            if (delayMs > 0 && i < queue.length - 1 && !this.cancelled) {
+              this.statusLineEl.setText(`Pacing (${Math.round(delayMs / 1000)}s) before next file…`);
+              await this.sleepStep(delayMs);
+            }
+            continue;
+          }
+
           let plan = null;
           let pages = [];
           if (isResynth) {
@@ -10651,6 +11655,65 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     // ── Summary Output ─────────────────────────────────────────────────────
+    // ── Markdown AI Semantic Highlighting ("Zing") ──────────────────────────
+    new Setting(containerEl).setName('Markdown AI Semantic Highlighting ("Zing")').setHeading();
+    containerEl.createEl("p", {
+      cls: "tpt-settings-note",
+      text: "Applies verbatim-verified semantic highlighting directly inside Markdown notes (via Note-Taker's below-selection Zing bar, Command Palette, or right-clicking Markdown notes/folders). Protects frontmatter, code blocks, LaTeX, links, and existing manual highlights.",
+    });
+
+    new Setting(containerEl)
+      .setName("Default Markdown highlighting style")
+      .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on anchor phrases (matching the Note-Taker visual hierarchy).")
+      .addDropdown((dd) => {
+        dd.addOption("layered", "✨ Layered Study Style (Highlight + Underline)");
+        dd.addOption("highlight", "🖍️ Highlights Only");
+        dd.addOption("text", "🎨 Semantic Text Color");
+        dd.addOption("underline", "🖊️ Subtle Underlines");
+        dd.setValue(this.plugin.settings.mdHighlightStyle || "layered");
+        dd.onChange(async (val) => {
+          this.plugin.settings.mdHighlightStyle = val;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Default Layered underline mode")
+      .setDesc("Same-Color Emphasis underlines key anchor phrases in the matching highlight color. Cross-Category Dual-Coding uses a second category's color when two meanings overlap.")
+      .addDropdown((dd) => {
+        dd.addOption("same-color", "Same-Color Emphasis (Default)");
+        dd.addOption("cross-code", "Cross-Category Dual-Coding");
+        dd.setValue(this.plugin.settings.mdLayeredMode || "same-color");
+        dd.onChange(async (val) => {
+          this.plugin.settings.mdLayeredMode = val;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Default coding density")
+      .setDesc("Controls how much prose is highlighted to keep notes scannable without turning paragraphs into walls of color.")
+      .addDropdown((dd) => {
+        dd.addOption("sparse", "Sparse (~15–25% · high-signal snippets)");
+        dd.addOption("balanced", "Balanced (~30–45% · recommended)");
+        dd.addOption("thorough", "Thorough (~50–65% · dense qualitative coding)");
+        dd.setValue(this.plugin.settings.mdHighlightDensity || "balanced");
+        dd.onChange(async (val) => {
+          this.plugin.settings.mdHighlightDensity = val;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Embed hover rationales (title attribute)")
+      .setDesc("Stores the AI category and brief reason in each tag's HTML title attribute so hovering shows why a phrase was coded with zero prose clutter.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.mdIncludeTooltips !== false).onChange(async (val) => {
+          this.plugin.settings.mdIncludeTooltips = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
     new Setting(containerEl).setName("Summary output").setHeading();
 
     new Setting(containerEl)
@@ -11101,6 +12164,45 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       callback: () => this.openResearchObjectivesModal(),
     });
 
+    this.addCommand({
+      id: "zing-selected-markdown",
+      name: "✨ AI Zing Selected Text (Semantic Highlight)",
+      editorCallback: (editor, view) =>
+        this.zingActiveSelection({ editor, view }).catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`AI Zing failed: ${e.message}`);
+        }),
+    });
+
+    this.addCommand({
+      id: "triage-active-markdown-note",
+      name: "📝 AI Highlight & Triage Active Markdown Note…",
+      callback: () => {
+        const md = this.getActiveMarkdownFile();
+        if (!md) {
+          new Notice("Open a Markdown note first.");
+          return;
+        }
+        this.openBatchTriageModal([md], `📝 Triage Note: ${md.basename}`, { modeHint: "inline-only" });
+      },
+    });
+
+    this.addCommand({
+      id: "clear-ai-markdown-highlights",
+      name: "🧹 Clear [AI] Markdown Highlights in Active Note",
+      callback: () => {
+        const md = this.getActiveMarkdownFile();
+        if (!md) {
+          new Notice("Open a Markdown note first.");
+          return;
+        }
+        this.clearAIMarkdownHighlightsInNote(md).catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Clear failed: ${e.message}`);
+        });
+      },
+    });
+
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
         if (file instanceof TFile && file.extension && file.extension.toLowerCase() === "pdf") {
@@ -11131,8 +12233,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                 })
               );
           });
+        } else if (file instanceof TFile && file.extension && file.extension.toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(file.path)) {
+          menu.addItem((item) => {
+            item
+              .setTitle("✨ AI Highlight & Triage Markdown Note…")
+              .setIcon("sparkles")
+              .onClick(() =>
+                this.openBatchTriageModal([file], `📝 Triage Note: ${file.basename}`, { modeHint: "inline-only" })
+              );
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle("🧹 Clear [AI] Markdown Highlights in This Note")
+              .setIcon("eraser")
+              .onClick(() =>
+                this.clearAIMarkdownHighlightsInNote(file).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`Clear failed: ${e.message}`);
+                })
+              );
+          });
         } else if (file instanceof TFolder) {
           const folderPdfs = this.collectPdfsInFolder(file);
+          const folderMds = this.collectMarkdownInFolder(file);
           if (folderPdfs.length > 0) {
             menu.addItem((item) => {
               item
@@ -11160,16 +12283,32 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                 );
             });
           }
+          if (folderMds.length > 0) {
+            menu.addItem((item) => {
+              item
+                .setTitle(`✨ Batch AI Highlight Markdown Notes in Folder (${folderMds.length})…`)
+                .setIcon("sparkles")
+                .onClick(() =>
+                  this.openBatchTriageModal(
+                    folderMds,
+                    `📝 Batch Highlight Folder: ${file.name || file.path} (${folderMds.length} note${folderMds.length === 1 ? "" : "s"})`,
+                    { modeHint: "inline-only" }
+                  )
+                );
+            });
+          }
         }
       })
     );
 
     this.registerEvent(
       this.app.workspace.on("files-menu", (menu, files) => {
-        const pdfs = (Array.isArray(files) ? files : []).filter(
-          (f) => f instanceof TFile && f.extension && f.extension.toLowerCase() === "pdf"
+        const list = Array.isArray(files) ? files : [];
+        const pdfs = list.filter((f) => f instanceof TFile && f.extension && f.extension.toLowerCase() === "pdf");
+        const mds = list.filter(
+          (f) => f instanceof TFile && f.extension && f.extension.toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(f.path)
         );
-        if (pdfs.length >= 2) {
+        if (pdfs.length >= 2 && mds.length === 0) {
           menu.addItem((item) => {
             item
               .setTitle(`🧠 Batch Analyze ${pdfs.length} Selected PDFs…`)
@@ -11187,6 +12326,42 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                   console.error("[Taxonomy PDF Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
+              );
+          });
+        } else if (mds.length >= 2 && pdfs.length === 0) {
+          menu.addItem((item) => {
+            item
+              .setTitle(`✨ Batch AI Highlight ${mds.length} Selected Markdown Notes…`)
+              .setIcon("sparkles")
+              .onClick(() =>
+                this.openBatchTriageModal(mds, `📝 Batch Highlight ${mds.length} Selected Notes`, {
+                  modeHint: "inline-only",
+                })
+              );
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle(`🧹 Undo / Clear [AI] Triage on ${mds.length} Selected Notes…`)
+              .setIcon("eraser")
+              .onClick(() =>
+                this.runInteractiveClearAllTriage(mds, `${mds.length} selected Markdown notes`).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`Clear failed: ${e.message}`);
+                })
+              );
+          });
+        } else if (pdfs.length + mds.length >= 2 && pdfs.length > 0 && mds.length > 0) {
+          const mixed = [...pdfs, ...mds];
+          menu.addItem((item) => {
+            item
+              .setTitle(`🧠 Batch Triage ${mixed.length} Selected Files (${pdfs.length} PDF + ${mds.length} MD)…`)
+              .setIcon("layers")
+              .onClick(() =>
+                this.openBatchTriageModal(
+                  mixed,
+                  `🧠 Batch Triage ${mixed.length} Files (${pdfs.length} PDF + ${mds.length} MD)`,
+                  { modeHint: "inline+summary" }
+                )
               );
           });
         }
@@ -12507,6 +13682,420 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return out.sort((a, b) => a.path.localeCompare(b.path));
   }
 
+  isGeneratedMarkdownArtifact(mdFile) {
+    if (!(mdFile instanceof TFile)) return true;
+    const p = normalizePath(mdFile.path || "");
+    if (/\.excalidraw\.md$/i.test(p)) return true;
+    for (const dirSetting of [
+      this.settings.visualBookFolder || "Visual Summaries",
+      this.settings.triageReportsFolder || "_Triage_Reports",
+      this.settings.objectivesFolder || "_Research_Objectives",
+    ]) {
+      const norm = normalizePath(String(dirSetting || "").trim());
+      if (norm && (p === norm || p.startsWith(`${norm}/`))) return true;
+    }
+    return false;
+  }
+
+  collectMarkdownInFolder(folder) {
+    if (!(folder instanceof TFolder)) return [];
+    const prefix = folder.path ? `${normalizePath(folder.path)}/` : "";
+    const files = this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    const out = [];
+    for (const f of files) {
+      if (!(f instanceof TFile) || String(f.extension || "").toLowerCase() !== "md") continue;
+      if (this.isGeneratedMarkdownArtifact(f)) continue;
+      if (!prefix || f.path.startsWith(prefix)) out.push(f);
+    }
+    return out.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async detectMarkdownTriageState(mdFile) {
+    let hasInlineAI = false;
+    let hasSummary = false;
+    try {
+      const content = await this.app.vault.cachedRead(mdFile);
+      hasInlineAI = TriageCore.hasAIMarkdownHighlights(content);
+      hasSummary = String(content || "").includes(TriageCore.SUMMARY_START);
+    } catch (_) {}
+    const { fullPath } = this.resolveVisualBookPath({ title: mdFile.basename });
+    const hasExcalidraw = this.app.vault.getAbstractFileByPath(fullPath) instanceof TFile;
+    const pdfVisualPath = fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+    const hasPdfVisual = this.app.vault.getAbstractFileByPath(pdfVisualPath) instanceof TFile;
+    return {
+      file: mdFile,
+      kind: "markdown",
+      hasInlineAI,
+      hasSummary,
+      hasExcalidraw,
+      hasPdfVisual,
+      alreadyTriaged: hasInlineAI || hasSummary || hasExcalidraw || hasPdfVisual,
+    };
+  }
+
+  getNoteTakerHighlightStyleDefaults(noteView = null) {
+    const nt = this.app.plugins?.plugins?.["taxonomy-notetaker"];
+    const fmt = String(nt?.settings?.highlightFormat || "auto").toLowerCase();
+    const alpha = String(nt?.settings?.backgroundAlpha || "80").trim();
+    const isZfNote = noteView?.getViewType?.() === "zotflow-note-editor-view";
+    const highlightFormat = fmt === "span" || (fmt === "auto" && isZfNote) ? "span" : "mark";
+    return { highlightFormat, backgroundAlpha: alpha };
+  }
+
+  // ── Public Layer-1 Bridge API (Consumed by obsidian-taxonomy-notetaker 1.6.0+) ──
+
+  getMarkdownCodingStatus() {
+    const cfg = this.getLlmConfig();
+    return {
+      available: true,
+      provider: cfg.provider,
+      model: cfg.model,
+      isLocal: TriageCore.isLocalLLM(cfg),
+      style: this.settings.mdHighlightStyle || "layered",
+      density: this.settings.mdHighlightDensity || "balanced",
+      layeredMode: this.settings.mdLayeredMode || "same-color",
+      includeTooltips: this.settings.mdIncludeTooltips !== false,
+    };
+  }
+
+  stripAIMarkdownHighlights(text) {
+    return TriageCore.stripAIMarkdownHighlights(text);
+  }
+
+  hasAIMarkdownHighlights(text) {
+    return TriageCore.hasAIMarkdownHighlights(text);
+  }
+
+  async autoHighlightMarkdownSelection({
+    text,
+    taxonomy = null,
+    style = null,
+    density = null,
+    layeredMode = null,
+    includeTooltips = null,
+    highlightFormat = null,
+    backgroundAlpha = null,
+    includeSlots = null,
+    isWholeNote = false,
+    isCancelled = null,
+    onProgress = null,
+  } = {}) {
+    const cfg = this.getLlmConfig();
+    this.ensureLlmReady(cfg);
+    const activeTax = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy : this.resolveActiveTaxonomy();
+    const ntStyle = this.getNoteTakerHighlightStyleDefaults();
+    const t0 = Date.now();
+    const res = await TriageCore.runMarkdownTriage({
+      text: String(text || ""),
+      taxonomy: activeTax,
+      llmConfig: cfg,
+      http: httpObsidian,
+      style: style || this.settings.mdHighlightStyle || "layered",
+      density: density || this.settings.mdHighlightDensity || "balanced",
+      layeredMode: layeredMode || this.settings.mdLayeredMode || "same-color",
+      includeTooltips: includeTooltips != null ? Boolean(includeTooltips) : this.settings.mdIncludeTooltips !== false,
+      highlightFormat: highlightFormat || ntStyle.highlightFormat,
+      backgroundAlpha: backgroundAlpha || ntStyle.backgroundAlpha,
+      includeSlots,
+      isWholeNote: Boolean(isWholeNote),
+      isCancelled,
+      onProgress,
+    });
+    return Object.assign(res, {
+      modelLabel: `${cfg.provider} · ${cfg.model}`,
+      elapsedMs: Date.now() - t0,
+    });
+  }
+
+  async clearAIMarkdownHighlightsInNote(noteFile) {
+    if (!(noteFile instanceof TFile)) return false;
+    let changed = false;
+    await this.app.vault.process(noteFile, (content) => {
+      if (!TriageCore.hasAIMarkdownHighlights(content)) return content;
+      const stripped = TriageCore.stripAIMarkdownHighlights(content);
+      if (stripped !== content) {
+        changed = true;
+        return stripped;
+      }
+      return content;
+    });
+    if (changed) {
+      new Notice(`Cleared [AI] semantic highlights from ${noteFile.basename} (manual highlights preserved).`);
+    } else {
+      new Notice(`No [AI] semantic highlights found in ${noteFile.basename}.`);
+    }
+    return changed;
+  }
+
+  async zingActiveSelection({ editor = null, view = null, style = null, density = null, layeredMode = null } = {}) {
+    const mdView = view || this.app.workspace.getActiveViewOfType(MarkdownView);
+    const ed = editor || mdView?.editor;
+    if (!ed) {
+      new Notice("Open a Markdown note and select a paragraph to AI-highlight.");
+      return null;
+    }
+    const sel = ed.getSelection();
+    if (!sel || sel.trim().length < 10) {
+      new Notice("Select at least one sentence or paragraph to AI Zing.");
+      return null;
+    }
+    const cfg = this.getLlmConfig();
+    this.ensureLlmReady(cfg);
+    const ntStyle = this.getNoteTakerHighlightStyleDefaults(mdView);
+    const loading = new Notice(`✨ AI coding selection with ${cfg.model}…`, 0);
+    try {
+      const res = await this.autoHighlightMarkdownSelection({
+        text: sel,
+        style: style || this.settings.mdHighlightStyle || "layered",
+        density: density || this.settings.mdHighlightDensity || "balanced",
+        layeredMode: layeredMode || this.settings.mdLayeredMode || "same-color",
+        includeTooltips: this.settings.mdIncludeTooltips !== false,
+        highlightFormat: ntStyle.highlightFormat,
+        backgroundAlpha: ntStyle.backgroundAlpha,
+        isWholeNote: false,
+      });
+      loading.hide();
+      if (!res.appliedCount) {
+        new Notice("AI found 0 verbatim-verifiable spans in the selection (existing highlights & syntax are preserved).");
+        return res;
+      }
+      ed.replaceSelection(res.text);
+      new Notice(`✨ Coded ${res.appliedCount} span${res.appliedCount === 1 ? "" : "s"} (${(res.elapsedMs / 1000).toFixed(1)}s) — press Ctrl+Z to undo.`);
+      return res;
+    } catch (e) {
+      loading.hide();
+      throw e;
+    }
+  }
+
+  async processBatchMarkdownNote({
+    mdFile,
+    cfg,
+    taxonomy,
+    mode = "inline-only",
+    mdStyle = "layered",
+    mdLayered = "same-color",
+    mdDensity = "balanced",
+    mdTooltips = true,
+    includeSlots = null,
+    activeProfiles = [],
+    genExc = false,
+    genPdf = false,
+    layout = "bento",
+    theme = "auto",
+    includeVisKey = false,
+    includeVisBrief = false,
+    isCancelled = null,
+    onProgress = null,
+  } = {}) {
+    const report = (st, det, pct) => {
+      if (typeof onProgress === "function") onProgress(st, det, pct);
+    };
+    const isResynth = mode === "resynthesize-objectives";
+    const isInlineOnly = mode === "inline-only";
+    const wantInlineWrite = isInlineOnly || mode === "inline+summary";
+    const wantSummary = mode === "inline+summary" || mode === "summary+visuals" || mode === "summary" || isResynth;
+    const wantVisuals = !isInlineOnly && mode !== "summary" && Boolean(genExc || genPdf);
+
+    report("🔄 Reading…", "Reading Markdown note", 10);
+    const rawContent = await this.app.vault.read(mdFile);
+    if (!rawContent || rawContent.trim().length < 20) {
+      return { skipped: true, reason: "Note is empty or too short", chunksScanned: 0, droppedCount: 0 };
+    }
+
+    let plan = null;
+    let spans = [];
+    let appliedCount = 0;
+    let droppedCount = 0;
+    let chunksScanned = 1;
+    let wroteInline = false;
+
+    if (isResynth) {
+      report("🔄 Reusing…", "Reading existing coded highlights from Markdown note", 25);
+      const offline = VisualBookCore.extractMarkdownHighlightsForOfflineBook(rawContent, taxonomy, {
+        fallbackLinkUrl: `[[${mdFile.path}]]`,
+      });
+      const reusedHl = [];
+      let idx = 1;
+      for (const grp of offline.groups || []) {
+        for (const q of grp.quotes || []) {
+          reusedHl.push({
+            id: `m${idx++}`,
+            slot: String(grp.slot.num),
+            pageIndex: 0,
+            pageLabel: q.pageLabel || "Note",
+            text: q.text,
+            reason: q.reason || "",
+            rects: [],
+          });
+        }
+      }
+      if (!reusedHl.length) {
+        return { skipped: true, reason: "No existing coded highlights found in note to re-synthesize", chunksScanned: 1, droppedCount: 0 };
+      }
+      plan = {
+        highlights: reusedHl,
+        takeaways: [],
+        skipped: [],
+        pagesScanned: 1,
+        bodyPages: 1,
+        totalPages: 1,
+        sourceKind: "markdown",
+        audit: {
+          ok: true,
+          status: "healthy",
+          verified: reusedHl.length,
+          skipped: 0,
+          precisionPct: 100,
+          slotsUsed: new Set(reusedHl.map((h) => h.slot)).size,
+          warnings: [],
+          summaryBadge: `✅ Healthy · ${reusedHl.length} reused`,
+        },
+      };
+      appliedCount = reusedHl.length;
+    } else {
+      const ntStyle = this.getNoteTakerHighlightStyleDefaults();
+      const mdRes = await TriageCore.runMarkdownTriage({
+        text: rawContent,
+        taxonomy,
+        llmConfig: cfg,
+        http: httpObsidian,
+        style: mdStyle,
+        density: mdDensity,
+        layeredMode: mdLayered,
+        includeTooltips: mdTooltips,
+        highlightFormat: ntStyle.highlightFormat,
+        backgroundAlpha: ntStyle.backgroundAlpha,
+        includeSlots,
+        isWholeNote: true,
+        isCancelled,
+        onProgress: ({ chunkIndex, totalChunks, message }) => {
+          const pct = 15 + Math.round((chunkIndex / Math.max(1, totalChunks)) * 45);
+          report(`🔄 Section ${chunkIndex}/${totalChunks}`, message, pct);
+        },
+      });
+      plan = mdRes.plan;
+      spans = mdRes.spans || [];
+      appliedCount = mdRes.appliedCount || 0;
+      droppedCount = mdRes.droppedCount || 0;
+      chunksScanned = mdRes.chunksScanned || 1;
+
+      if (!appliedCount) {
+        return { skipped: true, reason: "0 verbatim prose spans matched", chunksScanned, droppedCount };
+      }
+
+      if (wantInlineWrite && mdRes.text !== rawContent) {
+        report("✨ Highlighting…", `Writing ${appliedCount} verbatim span(s) into note`, 64);
+        await this.app.vault.modify(mdFile, mdRes.text);
+        wroteInline = true;
+      }
+    }
+
+    const needSynth =
+      !isInlineOnly &&
+      ((wantVisuals && this.settings.visualBookGenerateDiagram !== false) || activeProfiles.length > 0);
+    let synthesis = { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [] };
+    if (needSynth) {
+      report("🔄 Synthesizing…", "Synthesizing thesis & research objectives", 74);
+      synthesis = await this.runOptionalSynthesis({
+        cfg,
+        title: mdFile.basename,
+        plan,
+        taxonomy,
+        includeSlots,
+        activeProfiles,
+        quiet: true,
+        isCancelled,
+      });
+    }
+
+    this.syncBodyCssVars(
+      synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles
+    );
+
+    let visualLinks = [];
+    let visualCount = 0;
+    if (wantVisuals) {
+      report("🔄 Visuals…", "Generating Visual Book file(s)", 84);
+      const noteMeta = this.extractMetadataFromNote(mdFile, mdFile.basename);
+      const vbInput = VisualBookCore.buildVisualBookFromPlan({
+        plan,
+        taxonomy,
+        title: noteMeta.title || mdFile.basename,
+        subtitle: noteMeta.subtitle || mdFile.path,
+        citekey: noteMeta.citekey,
+        citation: noteMeta.citation,
+        sourceNotePath: mdFile.path,
+        pdfPath: "",
+        zoteroParentKey: "",
+        zoteroLibPath: "library",
+        thesis: synthesis.thesis,
+        modelLabel: `${cfg.provider} (${cfg.model})`,
+        dateISO: new Date().toISOString().slice(0, 10),
+        diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+        projectConnections: synthesis.projectConnections,
+        projectConnectionsList: synthesis.projectConnectionsList,
+        taxonomyKeySlots: taxonomy.slots,
+        objectiveBriefs: activeProfiles,
+        includeTaxonomyKey: includeVisKey,
+        includeObjectiveBrief: includeVisBrief,
+        includeSlots,
+        linkFor: (h) => `[[${mdFile.path}|${h.pageLabel || "Note"}]]`,
+      });
+      const vbRes = await this.generateAndSaveVisualBook({
+        vbInput,
+        layout,
+        theme,
+        includeTaxonomyKey: includeVisKey,
+        includeObjectiveBrief: includeVisBrief,
+        sourceNote: mdFile,
+        zCtx: null,
+        titleMeta: noteMeta,
+        generateExcalidraw: genExc,
+        generatePdf: genPdf,
+        openAfter: false,
+        quiet: true,
+        nonInteractive: true,
+      });
+      visualLinks = vbRes?.visualLinks || [];
+      if (vbRes?.excalidrawFile) visualCount++;
+      if (vbRes?.pdfFile) visualCount++;
+    }
+
+    let wroteSummary = false;
+    if (wantSummary) {
+      report("🔄 Saving Summary…", "Upserting AI Taxonomy Summary callout block", 94);
+      const mdSummary = TriageCore.formatObsidianSummary(plan, taxonomy, {
+        title: mdFile.basename,
+        provider: cfg.provider,
+        model: cfg.model,
+        includeSlots,
+        projectConnections: synthesis.projectConnections,
+        projectConnectionsList: synthesis.projectConnectionsList,
+        visualLinks,
+        includeTaxonomyKey: this.settings.noteIncludeTaxonomyKey || "off",
+        includeObjectiveBrief: this.settings.noteIncludeObjectiveBrief || "off",
+        activeProfiles,
+        audit: plan.audit,
+        linkFor: (h) => `[[${mdFile.path}|${h.pageLabel || "Note"}]]`,
+      });
+      await this.app.vault.process(mdFile, (cur) => TriageCore.upsertSummaryBlock(cur, mdSummary));
+      wroteSummary = true;
+    }
+
+    return {
+      skipped: false,
+      appliedCount,
+      droppedCount,
+      spans,
+      audit: plan.audit,
+      chunksScanned,
+      wroteInline,
+      wroteSummary,
+      visualCount,
+    };
+  }
+
   resolveVaultCompanionPath(pdfFile) {
     const folder = this.resolveSummaryFolder(pdfFile.parent?.path || "");
     const baseName = TriageCore.sanitizeFileName(
@@ -12606,29 +14195,60 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     };
   }
 
-  async runInteractiveClearAllTriage(pdfFiles, scopeLabel = "") {
-    const list = (Array.isArray(pdfFiles) ? pdfFiles : []).filter(
-      (f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf"
-    );
-    if (!list.length) return { cancelled: true, deletedTotal: 0 };
-    const inv = await this.inspectTriageAssetsForPdfs(list);
-    const label = scopeLabel || (list.length === 1 ? list[0].basename : `${list.length} PDF(s)`);
-    if (inv.removableTotal === 0) {
+  async runInteractiveClearAllTriage(files, scopeLabel = "") {
+    const allFiles = (Array.isArray(files) ? files : []).filter((f) => f instanceof TFile);
+    const pdfList = allFiles.filter((f) => String(f.extension || "").toLowerCase() === "pdf");
+    const mdList = allFiles.filter((f) => String(f.extension || "").toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(f.path));
+    if (!pdfList.length && !mdList.length) return { cancelled: true, deletedTotal: 0 };
+
+    const inv = await this.inspectTriageAssetsForPdfs(pdfList);
+    const mdInlineFiles = [];
+    const mdSummaryFiles = [];
+    for (const mdFile of mdList) {
+      try {
+        const content = await this.app.vault.cachedRead(mdFile);
+        if (TriageCore.hasAIMarkdownHighlights(content)) mdInlineFiles.push(mdFile);
+        if (String(content || "").includes(TriageCore.SUMMARY_START) || String(content || "").includes(TriageCore.VISUAL_BOOK_LINK_START)) {
+          mdSummaryFiles.push(mdFile);
+        }
+      } catch (_) {}
+      const { fullPath } = this.resolveVisualBookPath({ title: mdFile.basename });
+      const excFile = this.app.vault.getAbstractFileByPath(fullPath);
+      if (excFile instanceof TFile && !inv.untouchedExcalidraw.includes(excFile) && !inv.handEditedExcalidraw.includes(excFile)) {
+        let untouched = false;
+        try {
+          const c = await this.app.vault.read(excFile);
+          untouched = Boolean(VisualBookCore.isUntouchedAutoGenerated(c)?.untouched);
+        } catch (_) {}
+        if (untouched) inv.untouchedExcalidraw.push(excFile);
+        else inv.handEditedExcalidraw.push(excFile);
+      }
+      const pdfVbFile = this.app.vault.getAbstractFileByPath(fullPath.replace(/\.excalidraw\.md$/i, ".pdf"));
+      if (pdfVbFile instanceof TFile && !inv.pdfVisuals.includes(pdfVbFile)) {
+        inv.pdfVisuals.push(pdfVbFile);
+      }
+    }
+    const mdCleanCount = new Set([...mdInlineFiles, ...mdSummaryFiles].map((f) => f.path)).size;
+    const totalRemovable = inv.summaries.length + inv.untouchedExcalidraw.length + inv.pdfVisuals.length + mdCleanCount;
+    const label = scopeLabel || (allFiles.length === 1 ? allFiles[0].basename : `${allFiles.length} file(s)`);
+    if (totalRemovable === 0) {
       const extra = inv.handEditedExcalidraw.length
         ? ` (${inv.handEditedExcalidraw.length} hand-edited Excalidraw canvas preserved).`
         : ".";
-      new Notice(`No auto-generated triage files found for ${label}${extra}`);
+      new Notice(`No auto-generated triage outputs found for ${label}${extra}`);
       return { cancelled: false, deletedTotal: 0, keptHandEdited: inv.handEditedExcalidraw.length };
     }
 
     const parts = [];
-    if (inv.summaries.length) parts.push(`${inv.summaries.length} companion summary note(s)`);
-    if (inv.untouchedExcalidraw.length) parts.push(`${inv.untouchedExcalidraw.length} untouched Excalidraw Visual Book(s)`);
-    if (inv.pdfVisuals.length) parts.push(`${inv.pdfVisuals.length} PDF Visual Book(s)`);
+    if (mdInlineFiles.length) parts.push(`strip [AI] inline highlights from ${mdInlineFiles.length} Markdown note(s)`);
+    if (mdSummaryFiles.length) parts.push(`remove AI summary/banner blocks from ${mdSummaryFiles.length} Markdown note(s)`);
+    if (inv.summaries.length) parts.push(`trash ${inv.summaries.length} companion summary note(s)`);
+    if (inv.untouchedExcalidraw.length) parts.push(`trash ${inv.untouchedExcalidraw.length} untouched Excalidraw Visual Book(s)`);
+    if (inv.pdfVisuals.length) parts.push(`trash ${inv.pdfVisuals.length} PDF Visual Book(s)`);
     const handNote = inv.handEditedExcalidraw.length
       ? ` ${inv.handEditedExcalidraw.length} hand-edited Excalidraw canvas(es) will be preserved untouched.`
       : "";
-    const msg = `Move ${parts.join(", ")} for ${label} to Obsidian Trash? All source PDFs and manual notes stay untouched.${handNote}`;
+    const msg = `Undo AI triage for ${label} (${parts.join("; ")})? All source PDFs, source notes, and manual highlights remain completely untouched.${handNote}`;
 
     return await new Promise((resolve) => {
       let acted = false;
@@ -12636,15 +14256,37 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         this.app,
         "Undo / Clear All Triage Assets",
         msg,
-        `Move ${inv.removableTotal} file(s) to Trash`,
+        `Clear ${totalRemovable} item(s)`,
         async () => {
           acted = true;
-          const res = await this.clearTriageAssetsForPdfs(list);
+          for (const f of inv.summaries) await this.trashVaultFileSafely(f);
+          for (const f of inv.untouchedExcalidraw) await this.trashVaultFileSafely(f);
+          for (const f of inv.pdfVisuals) await this.trashVaultFileSafely(f);
+          const mdTargets = [...new Set([...mdInlineFiles, ...mdSummaryFiles])];
+          for (const mdFile of mdTargets) {
+            await this.app.vault.process(mdFile, (content) => {
+              let next = TriageCore.stripAIMarkdownHighlights(content);
+              const sumRe = new RegExp(
+                `\\n*${TriageCore.SUMMARY_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${TriageCore.SUMMARY_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n*`,
+                "g"
+              );
+              const banRe = new RegExp(
+                `\\n*${TriageCore.VISUAL_BOOK_LINK_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${TriageCore.VISUAL_BOOK_LINK_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n*`,
+                "g"
+              );
+              next = next.replace(sumRe, "\n\n").replace(banRe, "\n\n").replace(/\n{3,}/g, "\n\n");
+              return next;
+            });
+          }
           new Notice(
-            `Moved ${res.deletedTotal} AI triage file(s) to Trash` +
-              (res.keptHandEdited ? ` (${res.keptHandEdited} hand-edited canvas preserved).` : ".")
+            `Cleared ${totalRemovable} AI triage item(s)` +
+              (inv.handEditedExcalidraw.length ? ` (${inv.handEditedExcalidraw.length} hand-edited canvas preserved).` : ".")
           );
-          resolve(Object.assign({ cancelled: false }, res));
+          resolve({
+            cancelled: false,
+            deletedTotal: totalRemovable,
+            keptHandEdited: inv.handEditedExcalidraw.length,
+          });
         }
       );
       const origClose = modal.onClose.bind(modal);
@@ -12684,15 +14326,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return changed;
   }
 
-  openBatchTriageModal(pdfFiles, title = "", extraOpts = {}) {
-    const list = (Array.isArray(pdfFiles) ? pdfFiles : []).filter(
-      (f) => f instanceof TFile && String(f.extension || "").toLowerCase() === "pdf"
-    );
+  async openBatchTriageModal(files, title = "", extraOpts = {}) {
+    const list = (Array.isArray(files) ? files : []).filter((f) => {
+      if (!(f instanceof TFile)) return false;
+      const ext = String(f.extension || "").toLowerCase();
+      if (ext === "pdf") return true;
+      if (ext === "md" && !/\.excalidraw\.md$/i.test(f.path)) return true;
+      return false;
+    });
     if (!list.length) {
-      new Notice("No PDF files available for batch analysis.");
+      new Notice("No PDF or Markdown files available for batch analysis.");
       return null;
     }
-    const targets = list.map((f) => this.detectPdfTriageState(f));
+    const targets = [];
+    for (const f of list) {
+      const ext = String(f.extension || "").toLowerCase();
+      if (ext === "md") {
+        targets.push(await this.detectMarkdownTriageState(f));
+      } else {
+        targets.push(Object.assign({ kind: "pdf" }, this.detectPdfTriageState(f)));
+      }
+    }
     const modal = new BatchTriageModal(this.app, this, Object.assign({ title, targets }, extraOpts || {}));
     modal.open();
     return modal;
