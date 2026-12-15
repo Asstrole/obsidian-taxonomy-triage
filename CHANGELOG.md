@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.1 — 2026-12-15
+
+- **Unified Triage Workspace UI Polish & Live Markdown Style Preview:**
+  - Fixed Obsidian theme `[hidden]` button override (`.tpt-batch-modal [hidden] { display: none; }`) so idle controls (`Pause`, `Stop`, `Retry Failed`, `Open Triage Report`, `Re-Synthesize`, row `Details…`, and empty audit pills) stay cleanly hidden until relevant.
+  - Added a visually distinct **`TRIAGE PROGRESS`** frosted-glass panel header with sky-blue left accent border and separated **Active Taxonomy Categories** and **🎯 Research Objectives / Project Lenses** into two independent rounded frosted-glass cards.
+  - Added a **Live Style Preview Box** inside the `Markdown Coding Style` deck that updates instantaneously in your live custom taxonomy colors whenever you change **Style** (`Layered` / `Highlights` / `Text` / `Underlines`), **Layered Mode** (`Same-Color` vs. `Cross-Category Dual-Code`), or **Density** (`Sparse` / `Balanced` / `Thorough`).
+  - Fixed Markdown-queue wording across the Workspace header, initial Ready status line, Pacing dropdown, and tooltips so note queues accurately read `note(s)` / `file(s)` instead of `PDF(s)`.
+
 ## 1.8.0 — 2026-12-15
 
 - **Verbatim AI Semantic Highlighting for Markdown Notes ("Zing!" + Multi-Select & Folder Batch `.md` Triage):**

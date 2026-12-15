@@ -1330,6 +1330,12 @@ class BatchTriageModal extends Modal {
     this.modalEl?.addClass?.("tpt-batch-modal");
 
     const targets = Array.isArray(this.opts.targets) ? this.opts.targets : [];
+    const hasMarkdown = targets.some((t) => t.kind === "markdown");
+    const allMarkdown = targets.length > 0 && targets.every((t) => t.kind === "markdown");
+    this.hasMarkdown = hasMarkdown;
+    this.allMarkdown = allMarkdown;
+    this.itemNoun = allMarkdown ? "note" : hasMarkdown ? "file" : "PDF";
+    const itemPlural = allMarkdown ? "notes" : hasMarkdown ? "files" : "PDFs";
     const taxonomy = this.plugin.resolveActiveTaxonomy();
     const cfg = this.plugin.getLlmConfig();
     const hasExcalidraw = Boolean(this.app.plugins?.plugins?.["obsidian-excalidraw-plugin"]);
@@ -1338,11 +1344,15 @@ class BatchTriageModal extends Modal {
     const head = contentEl.createDiv({ cls: "tpt-batch-head" });
     const titleWrap = head.createDiv({ cls: "tpt-batch-title-wrap" });
     titleWrap.createEl("h2", {
-      text: this.opts.title || `🧠 Batch Taxonomy PDF Triage (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+      text:
+        this.opts.title ||
+        `🧠 Taxonomy Triage (${targets.length} ${targets.length === 1 ? this.itemNoun : itemPlural})`,
     });
     titleWrap.createDiv({
       cls: "tpt-modal-desc",
-      text: "Sequential 1-by-1 processing with verbatim verification, self-audit, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving.",
+      text: allMarkdown
+        ? "Sequential 1-by-1 Markdown semantic highlighting with verbatim verification, syntax-safe wrapping, self-audit, and reversible AI spans."
+        : "Sequential 1-by-1 processing with verbatim verification, self-audit, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving.",
     });
 
     // Live Provider & Model Switcher (auto-fetches local Ollama models & hides cloud presets when local)
@@ -1468,6 +1478,7 @@ class BatchTriageModal extends Modal {
 
     // Overall Progress & Green Completion Panel
     this.progPanelEl = contentEl.createDiv({ cls: "tpt-batch-prog-panel" });
+    this.progPanelEl.createDiv({ cls: "tpt-prog-kicker", text: "Triage Progress" });
     this.completeBannerEl = this.progPanelEl.createDiv({ cls: "tpt-complete-banner" });
     this.completeBannerEl.hidden = true;
     this.completeBadgeEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-badge", text: "✅ COMPLETE" });
@@ -1477,10 +1488,10 @@ class BatchTriageModal extends Modal {
     const initialTriagedCount = targets.filter((t) => t.alreadyTriaged).length;
     this.statusLineEl = progTop.createSpan({
       text: !targets.length
-        ? "No PDFs found."
+        ? `No ${itemPlural} found.`
         : initialTriagedCount === targets.length
-        ? `Ready — all ${targets.length} PDF(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`
-        : `Ready — ${targets.length} PDF(s) queued${initialTriagedCount ? ` (${initialTriagedCount} already triaged)` : ""}.`,
+        ? `Ready — all ${targets.length} ${this.itemNoun}(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`
+        : `Ready — ${targets.length} ${this.itemNoun}(s) queued${initialTriagedCount ? ` (${initialTriagedCount} already triaged)` : ""}.`,
     });
     this.elapsedEl = progTop.createSpan({ cls: "tpt-modal-desc", text: "00:00" });
     const progTrack = this.progPanelEl.createDiv({ cls: "tpt-bar-track" });
@@ -1518,13 +1529,14 @@ class BatchTriageModal extends Modal {
       chip.createSpan({ text: s.name || `Slot ${s.num}` });
     }
 
-    // Multi-Color Research Objectives (excluding archived + Manage/Create/Import dialog button)
+    // Multi-Color Research Objectives — Dedicated Rounded Card
     this.selectedProfileIds = new Set(
       profiles.filter((p) => p && !p.archived && p.enabled !== false).map((p) => String(p.id || ""))
     );
-    const objSub = this.scopeEl.createDiv({ cls: "tpt-batch-sub" });
+    this.objCardEl = contentEl.createDiv({ cls: "tpt-batch-config tpt-objectives-card" });
+    const objSub = this.objCardEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
     const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
-    const objLbl = objHead.createSpan({ cls: "tpt-profile-sublabel", text: "🎯 Research Objectives / Project Lenses" });
+    const objLbl = objHead.createSpan({ cls: "tpt-profile-sublabel tpt-obj-kicker", text: "🎯 Research Objectives / Project Lenses" });
     objLbl.title = "Checked Research Objectives generate color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence";
     const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
     this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create / Import Objectives…" });
@@ -1586,21 +1598,16 @@ class BatchTriageModal extends Modal {
     this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
     const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
     this.btnClearTriage = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "🗑️ Clear Triage (Selected)" });
-    this.btnClearTriage.title = "Move companion summaries and untouched auto-generated Visual Books for checked PDFs to Obsidian Trash (preserves hand-edited canvases)";
+    this.btnClearTriage.title = `Strip AI inline highlights and move untouched auto-generated triage summaries/Visual Books for checked ${itemPlural} to Obsidian Trash (preserves manual highlights and hand-edited canvases)`;
     this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
-    this.btnSelAll.title = "Check every PDF in the queue";
+    this.btnSelAll.title = `Check every ${this.itemNoun} in the queue`;
     this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
-    this.btnSelUntriaged.title = "Check only PDFs that do not yet have AI triage outputs";
+    this.btnSelUntriaged.title = `Check only ${itemPlural} that do not yet have AI triage outputs`;
     this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
-    this.btnSelNone.title = "Uncheck every PDF in the queue";
+    this.btnSelNone.title = `Uncheck every ${this.itemNoun} in the queue`;
 
     const rowsEl = contentEl.createDiv({ cls: "tpt-batch-rows" });
     this.rows = [];
-    const hasMarkdown = targets.some((t) => t.kind === "markdown");
-    const allMarkdown = targets.length > 0 && targets.every((t) => t.kind === "markdown");
-    this.hasMarkdown = hasMarkdown;
-    this.allMarkdown = allMarkdown;
-    this.itemNoun = allMarkdown ? "note" : hasMarkdown ? "file" : "PDF";
 
     for (const t of targets) {
       const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
@@ -1697,7 +1704,7 @@ class BatchTriageModal extends Modal {
     }
 
     if (!targets.length) {
-      rowsEl.createDiv({ cls: "tpt-modal-desc", text: "No PDF files found in this selection or folder." });
+      rowsEl.createDiv({ cls: "tpt-modal-desc", text: `No ${itemPlural} found in this selection or folder.` });
     }
 
     // Lower Control Deck directly above Start / Re-Synthesize (Outputs separated from Execution)
@@ -1760,6 +1767,100 @@ class BatchTriageModal extends Modal {
       this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
       this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
       tipLbl.createSpan({ text: "💬 Hover Rationales" });
+
+      // Live Visual Sample Preview reflecting Style / Layered / Density with active palette colors
+      const sampleBox = outDeck.createDiv({ cls: "tpt-md-sample-box" });
+      const sampleHead = sampleBox.createDiv({ cls: "tpt-md-sample-head" });
+      const sampleText = sampleBox.createDiv({ cls: "tpt-md-sample-text" });
+      const activeSlots = (taxonomy.slots || []).filter((s) => s && s.enabled !== false);
+      const slotA = activeSlots[0] || { num: 1, name: "Core Claim", hex: "#FFD400" };
+      const slotB = activeSlots[3] || activeSlots[1] || { num: 4, name: "Methods & Evidence", hex: "#3B82F6" };
+      const slotC = activeSlots[2] || activeSlots[1] || { num: 3, name: "Gaps & Tension", hex: "#EF4444" };
+      const hexRgba = (hex, a) => {
+        const c = String(hex || "#FFD400").replace("#", "");
+        if (c.length !== 6) return `rgba(255, 212, 0, ${a})`;
+        const r = parseInt(c.slice(0, 2), 16);
+        const g = parseInt(c.slice(2, 4), 16);
+        const b = parseInt(c.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${a})`;
+      };
+      const renderSamplePreview = () => {
+        const st = this.mdStyleSel.value;
+        const lm = this.mdLayeredSel.value;
+        const den = this.mdDensitySel.value;
+        const modeTag =
+          st === "layered"
+            ? lm === "cross-code"
+              ? `✨ Layered · ⇄ Cross-Code · ${den}`
+              : `✨ Layered · == Same-Color · ${den}`
+            : `${st === "highlight" ? "🖍️ Highlights" : st === "text" ? "🎨 Text Color" : "🖊️ Underlines"} · ${den}`;
+        sampleHead.setText(`LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`);
+        sampleText.empty();
+
+        const makeSpan = (parent, text, slot, role) => {
+          const sp = parent.createSpan({ cls: "tpt-sample-span", text });
+          if (role === "hl" || role === "layered-base") {
+            sp.addClass("is-hl");
+            setCssVar(sp, "--tpt-sample-bg", hexRgba(slot.hex, 0.28));
+          } else if (role === "text") {
+            sp.addClass("is-text");
+            setCssVar(sp, "--tpt-sample-fg", slot.hex);
+          } else if (role === "ul") {
+            sp.addClass("is-ul");
+            setCssVar(sp, "--tpt-sample-ul", slot.hex);
+          }
+          sp.title = `${slot.name} (Slot ${slot.num})`;
+          return sp;
+        };
+
+        sampleText.appendText("In this study, ");
+        if (st === "layered") {
+          const wrap = makeSpan(sampleText, "", slotA, "layered-base");
+          wrap.appendText("provenance cues ");
+          makeSpan(
+            wrap,
+            lm === "cross-code" ? "shape empirical trust" : "shape authenticity judgments",
+            lm === "cross-code" ? slotB : slotA,
+            "ul"
+          );
+          wrap.appendText(" across observers");
+        } else {
+          makeSpan(sampleText, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
+        }
+
+        if (den === "sparse") {
+          sampleText.appendText(", while qualitative field studies remain under-explored.");
+        } else if (den === "balanced") {
+          sampleText.appendText(", while ");
+          makeSpan(
+            sampleText,
+            "qualitative field studies remain scarce",
+            slotC,
+            st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
+          );
+          sampleText.appendText(" across domains.");
+        } else {
+          sampleText.appendText(" (");
+          makeSpan(
+            sampleText,
+            "N = 240, p < .01",
+            slotB,
+            st === "text" ? "text" : st === "underline" ? "ul" : "hl"
+          );
+          sampleText.appendText("), yet ");
+          makeSpan(
+            sampleText,
+            "longitudinal replication remains absent",
+            slotC,
+            st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
+          );
+          sampleText.appendText(".");
+        }
+      };
+      this.mdStyleSel.addEventListener("change", renderSamplePreview);
+      this.mdLayeredSel.addEventListener("change", renderSamplePreview);
+      this.mdDensitySel.addEventListener("change", renderSamplePreview);
+      renderSamplePreview();
     }
 
     const row2 = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
@@ -1863,14 +1964,14 @@ class BatchTriageModal extends Modal {
     });
 
     const delayLbl = row1.createEl("label", { cls: "tpt-batch-field" });
-    delayLbl.title = "Pause duration inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.";
+    delayLbl.title = `Pause duration inserted between consecutive ${itemPlural} to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.`;
     delayLbl.createSpan({ text: "Pacing: " });
     this.delaySel = delayLbl.createEl("select");
     this.delaySel.title = delayLbl.title;
     for (const [val, txt] of [
       ["0", "0s (Local / Ollama)"],
-      ["1000", "1s between PDFs"],
-      ["2000", "2s between PDFs (Cloud)"],
+      ["1000", `1s between ${itemPlural}`],
+      ["2000", `2s between ${itemPlural} (Cloud)`],
       ["4000", "4s (Conservative)"],
     ]) {
       const opt = this.delaySel.createEl("option", { text: txt });
@@ -2121,6 +2222,9 @@ class BatchTriageModal extends Modal {
       if (el) el.disabled = disabled;
     }
     this.scopeEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {
+      cb.disabled = disabled;
+    });
+    this.objCardEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {
       cb.disabled = disabled;
     });
     this.cfgEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {

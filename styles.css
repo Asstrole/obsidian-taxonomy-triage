@@ -954,10 +954,76 @@
   border: 1px solid var(--background-modifier-border);
 }
 
+.tpt-batch-modal [hidden],
 .tpt-complete-banner[hidden],
 .tpt-layout-popover[hidden],
 .tpt-picker-status[hidden] {
   display: none;
+}
+
+/* ── v1.8.1 Progress Card Differentiation, Split Objective Card & Live MD Style Sample ── */
+.tpt-batch-prog-panel {
+  background: rgba(15, 25, 42, 0.48);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-left: 3px solid rgba(56, 189, 248, 0.78);
+}
+
+.tpt-prog-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  margin-bottom: 4px;
+}
+
+.tpt-objectives-card {
+  margin-top: 8px;
+  border-color: rgba(250, 204, 21, 0.26);
+}
+
+.tpt-obj-kicker {
+  color: #fde68a;
+}
+
+.tpt-md-sample-box {
+  margin-top: 4px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--background-primary);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tpt-md-sample-head {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: #7dd3fc;
+}
+
+.tpt-md-sample-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-normal);
+}
+
+.tpt-sample-span.is-hl {
+  background: var(--tpt-sample-bg, rgba(255, 212, 0, 0.28));
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+
+.tpt-sample-span.is-text {
+  color: var(--tpt-sample-fg, #ffd400);
+  font-weight: 500;
+}
+
+.tpt-sample-span.is-ul {
+  border-bottom: 2px solid var(--tpt-sample-ul, #ffd400);
+  padding-bottom: 1px;
 }
 
 /* ── v1.7.2 Multi-Select Live Context Source Picker Modal ── */
