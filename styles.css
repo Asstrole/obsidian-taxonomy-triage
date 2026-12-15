@@ -443,6 +443,14 @@
   width: min(920px, 94vw);
 }
 
+.modal.tpt-batch-modal {
+  width: min(920px, 94vw);
+  max-width: 96vw;
+  max-height: 92vh;
+  resize: both;
+  overflow: auto;
+}
+
 .tpt-obj-modal {
   width: min(860px, 94vw);
 }
@@ -451,12 +459,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .tpt-batch-switcher select {
-  max-width: 210px;
+  max-width: 175px;
 }
 
 .tpt-archived-toggle {
@@ -470,14 +478,22 @@
 
 .tpt-batch-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.tpt-batch-title-wrap {
+  min-width: 0;
+  flex: 1 1 260px;
 }
 
 .tpt-batch-title-wrap h2 {
-  margin: 0 0 4px 0;
+  margin: 0 0 3px 0;
+  overflow-wrap: anywhere;
+  font-size: 1.15em;
 }
 
 .tpt-batch-model-pill {
@@ -489,9 +505,9 @@
 .tpt-batch-config {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
+  gap: 6px;
+  padding: 8px 11px;
+  margin-bottom: 7px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
   background: var(--background-secondary);
@@ -1024,6 +1040,62 @@
 .tpt-sample-span.is-ul {
   border-bottom: 2px solid var(--tpt-sample-ul, #ffd400);
   padding-bottom: 1px;
+}
+
+/* ── v1.8.2 Checkbox-Free Colored Taxonomy Toggle Pills ── */
+.tpt-cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tpt-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  height: auto;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  background: var(--background-primary);
+  border: 1px solid var(--tpt-pill-border, var(--background-modifier-border));
+  color: var(--text-normal);
+  cursor: pointer;
+  transition: opacity 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.tpt-cat-pill:hover:not(:disabled) {
+  background: var(--background-modifier-hover);
+}
+
+.tpt-cat-pill.is-muted {
+  opacity: 0.36;
+  border-style: dashed;
+  border-color: var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.tpt-cat-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tpt-swatch-color, #ffd400);
+  box-shadow: 0 0 6px var(--tpt-swatch-color, #ffd400);
+  flex-shrink: 0;
+}
+
+.tpt-cat-pill.is-muted .tpt-cat-dot {
+  background: transparent;
+  border: 1.5px solid var(--tpt-swatch-color, #ffd400);
+  box-shadow: none;
+}
+
+.tpt-pill-link {
+  padding: 1px 6px;
+  font-size: 11px;
+  height: auto;
 }
 
 /* ── v1.7.2 Multi-Select Live Context Source Picker Modal ── */

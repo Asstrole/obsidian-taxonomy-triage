@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.2 — 2026-12-15
+
+- **Compact Colored Category Toggle Pills & Resizable Triage Workspace:**
+  - Replaced bulky taxonomy checkboxes inside the Unified Triage Workspace with sleek clickable **colored toggle pills** (`.tpt-cat-pill`, muted outline when inactive) paired with 1-click **`All`** / **`None`** buttons and a live `N/M` active counter.
+  - Made the Obsidian Triage Workspace modal smoothly resizable (`resize: both`) with tightened vertical spacing so all controls fit cleanly on screen, fixed header provider/model selector truncation (`flex-wrap`), and corrected completion banner wording to read `note(s)` for Markdown batches.
+- **Sharper Local-Model Layered Underlines (`triage-core.js`):**
+  - Updated `buildMarkdownCodingPrompt` JSON schema examples to explicitly demonstrate both `"base"` and `"anchor"` emphasis spans (plus `"secondarySlot"` in Cross-Category Dual-Coding mode), ensuring local Ollama models reliably emit layered highlights + anchor underlines.
+
 ## 1.8.1 — 2026-12-15
 
 - **Unified Triage Workspace UI Polish & Live Markdown Style Preview:**

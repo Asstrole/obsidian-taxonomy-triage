@@ -1510,24 +1510,59 @@ class BatchTriageModal extends Modal {
     // Scope Panel (Taxonomy Categories + Research Objectives above Queue)
     this.scopeEl = contentEl.createDiv({ cls: "tpt-batch-config" });
 
-    // Taxonomy Slot Chips
+    // Active Taxonomy Category Toggle Pills (checkbox-free sleek glowing dots)
     this.selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
     const slotsSub = this.scopeEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
-    const slotLbl = slotsSub.createDiv({ cls: "tpt-profile-sublabel", text: "Active Taxonomy Categories" });
-    slotLbl.title = "Checked color slots are included when creating summaries and Visual Books";
-    const slotWrap = slotsSub.createDiv({ cls: "tpt-batch-chips" });
-    for (const s of taxonomy.slots || []) {
-      const chip = slotWrap.createEl("label", { cls: "tpt-batch-chip" });
-      const cb = chip.createEl("input", { type: "checkbox" });
-      cb.checked = this.selectedSlots.has(String(s.num));
-      cb.addEventListener("change", () => {
-        if (cb.checked) this.selectedSlots.add(String(s.num));
-        else this.selectedSlots.delete(String(s.num));
+    const slotsHead = slotsSub.createDiv({ cls: "tpt-batch-prog-top" });
+    const allSlots = taxonomy.slots || [];
+    const slotLbl = slotsHead.createSpan({
+      cls: "tpt-profile-sublabel",
+      text: `Active Taxonomy Categories (${this.selectedSlots.size}/${allSlots.length})`,
+    });
+    slotLbl.title = "Click any colored pill to include (glowing) or exclude (dimmed) that category";
+    const slotQuick = slotsHead.createDiv({ cls: "tpt-batch-qbtns" });
+    const btnSlotAll = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "All" });
+    const btnSlotNone = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "None" });
+    const slotWrap = slotsSub.createDiv({ cls: "tpt-cat-pills" });
+    const slotPillRefs = [];
+    const syncSlotPills = () => {
+      slotLbl.setText(`Active Taxonomy Categories (${this.selectedSlots.size}/${allSlots.length})`);
+      for (const { num, btn } of slotPillRefs) {
+        const active = this.selectedSlots.has(num);
+        btn.toggleClass("is-active", active);
+        btn.toggleClass("is-muted", !active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
+    };
+    for (const s of allSlots) {
+      const num = String(s.num);
+      const hex = s.hex || "#FFD400";
+      const pill = slotWrap.createEl("button", { cls: "tpt-cat-pill" });
+      pill.type = "button";
+      setCssVar(pill, "--tpt-pill-border", hex);
+      const dot = pill.createSpan({ cls: "tpt-cat-dot" });
+      setCssVar(dot, "--tpt-swatch-color", hex);
+      pill.createSpan({ text: s.name || `Slot ${num}` });
+      pill.title = `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`;
+      pill.addEventListener("click", () => {
+        if (this.running) return;
+        if (this.selectedSlots.has(num)) this.selectedSlots.delete(num);
+        else this.selectedSlots.add(num);
+        syncSlotPills();
       });
-      const sw = chip.createSpan({ cls: "tpt-swatch" });
-      setCssVar(sw, "--tpt-swatch-color", s.hex || "#FFD400");
-      chip.createSpan({ text: s.name || `Slot ${s.num}` });
+      slotPillRefs.push({ num, btn: pill });
     }
+    btnSlotAll.addEventListener("click", () => {
+      if (this.running) return;
+      for (const s of allSlots) this.selectedSlots.add(String(s.num));
+      syncSlotPills();
+    });
+    btnSlotNone.addEventListener("click", () => {
+      if (this.running) return;
+      this.selectedSlots.clear();
+      syncSlotPills();
+    });
+    syncSlotPills();
 
     // Multi-Color Research Objectives — Dedicated Rounded Card
     this.selectedProfileIds = new Set(
@@ -2221,8 +2256,8 @@ class BatchTriageModal extends Modal {
     ]) {
       if (el) el.disabled = disabled;
     }
-    this.scopeEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {
-      cb.disabled = disabled;
+    this.scopeEl?.querySelectorAll?.("input[type='checkbox'], button")?.forEach?.((el) => {
+      el.disabled = disabled;
     });
     this.objCardEl?.querySelectorAll?.("input[type='checkbox']")?.forEach?.((cb) => {
       cb.disabled = disabled;
@@ -2901,10 +2936,12 @@ class BatchTriageModal extends Modal {
         }
       }
 
+      const noun = this.itemNoun || "PDF";
+      const nounPlural = noun === "note" ? "notes" : noun === "file" ? "files" : "PDFs";
       const rptNote = savedReportFile ? ` · Saved report: ${savedReportFile.path}` : "";
       this.statusLineEl.setText(
         this.cancelled
-          ? `Stopped after ${this.totals.done}/${this.totals.total} PDF(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.${rptNote}`
+          ? `Stopped after ${this.totals.done}/${this.totals.total} ${noun}(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.${rptNote}`
           : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.${rptNote}`
       );
       if (!this.cancelled && processedCount > 0) {
@@ -2914,7 +2951,7 @@ class BatchTriageModal extends Modal {
             : `${this.totals.highlights} verified quotes`;
           this.setCompletionVisual(
             "ok",
-            `${this.totals.done}/${this.totals.total} PDF${this.totals.total === 1 ? "" : "s"} finished · ${hlPart} · ${this.totals.notes} note${this.totals.notes === 1 ? "" : "s"} · ${this.totals.visuals} visual${this.totals.visuals === 1 ? "" : "s"}`
+            `${this.totals.done}/${this.totals.total} ${this.totals.total === 1 ? noun : nounPlural} finished · ${hlPart} · ${this.totals.notes} note${this.totals.notes === 1 ? "" : "s"} · ${this.totals.visuals} visual${this.totals.visuals === 1 ? "" : "s"}`
           );
         } else {
           this.setCompletionVisual(
