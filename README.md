@@ -10,8 +10,8 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 ![60-Second Walkthrough Preview](docs/walkthrough-preview.gif)
 
 > **Watch & Try It Out in 2 Minutes:**
-> - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/walkthrough-demo.mp4)** — 50-second end-to-end visual tour of Research Objectives, Layout Previews, Batch Self-Audit, and Vector Visual Books.
-> - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** — 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack so you can test every feature immediately.
+> - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/walkthrough-demo.mp4)** — 50-second end-to-end visual tour of Research Objectives, Layout Previews, Batch Self-Audit, and Vector Visual Books.
+> - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** — 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack so you can test every feature immediately.
 
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
@@ -21,7 +21,7 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 
 | Feature | What it does |
 |---|---|
-| **Verbatim AI Semantic Highlighting for Markdown ("Zing!" + Batch `.md` Triage)** | Brings your exact 9-color taxonomy to **Markdown notes, transcripts, Web Clippings, and reading notes**! Right-click 1 `.md` note, `2+` selected `.md` files (or mixed `.pdf` + `.md`), or a folder to run inline AI highlighting in the Unified Triage Workspace — or install **[Taxonomy Note-Taker `1.6.0+`](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** for a 1-click **below-selection `✨ Zing` bar** on any paragraph! Supports **4 styling recipes** (**✨ Layered Highlight + Anchor Underline** in **Same-Color** or **⇄ Cross-Code**, **🖍️ Highlights**, **🎨 Text Color**, **🖊️ Underlines**), **`Sparse` / `Balanced` / `Thorough`** density, hover rationales (`title="[AI] …"`), syntax immunity (never splits frontmatter, code, math, links, or manual highlights), and lossless **`data-tnt-ai="1"`** undo/clear. |
+| **Verbatim AI Semantic Highlighting for Markdown ("Zing!" + Batch `.md` Triage)** | Brings your exact 9-color taxonomy to **Markdown notes, transcripts, Web Clippings, and reading notes**! Right-click 1 `.md` note, `2+` selected `.md` files (or mixed `.pdf` + `.md`), or a folder to run inline AI highlighting in the Unified Triage Workspace — or install **[Taxonomy Note-Taker `1.6.0+`](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** for a 1-click **below-selection `✨ Zing` bar** on any paragraph! Supports **4 styling recipes** (**✨ Layered Highlight + Anchor Underline** in **Same-Color** or **⇄ Cross-Code**, **🖍️ Highlights**, **🎨 Text Color**, **🖊️ Underlines**), **`Sparse` / `Balanced` / `Thorough`** density, opt-in **`🔀 Layer Over Manual`** (orthogonal AI layering on existing manual highlights without altering them), hover rationales (`title="[AI] …"`), syntax immunity (never splits frontmatter, code, math, links, or manual highlights), and lossless **`data-tnt-ai="1"`** undo/clear. |
 | **Native Excalidraw & Shareable PDF Visual Books (`.excalidraw.md` & `.pdf`)** | Generates clean, uncompressed, zero-overlap Excalidraw canvases **and/or** self-contained pure-JS vector **Shareable PDF Visual Books (`.pdf`)** with clickable links, infinite zoom, and zero page-split breaks — works natively in Obsidian's built-in PDF viewer even when Excalidraw is not installed. Uses 100% dynamic contrast-safe colors from your live taxonomy (Dark, Light, or Match Obsidian). |
 | **3 Selectable Visual Book Topologies** | Switch anytime between **Scholarly Bento Dashboard** (balanced 2-column masonry), **Concept-Flow Hub** (central thesis hub with curved arrows to left/right wings), and **Research Arc Storyboard** (horizontal reading-progression lanes) across both Excalidraw and PDF outputs. |
 | **100% Offline / Zero-AI Visual Books & Digest Handoff** | Run **🎨 Build Visual Book from Existing Highlights (Offline / No AI)** — or click **🎨 Export as Visual Book** inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) `1.4.0+`**'s Digest Modal — to turn existing coded passages or Zotero/ZotFlow PDF annotations into Excalidraw and/or PDF Visual Books with zero LLM calls. |
@@ -43,7 +43,7 @@ Optional, **verbatim-grounded AI first-pass PDF highlighter**, **colored visual 
 
 ## 🎁 Try-It-Out Starter Pack (2-Minute CC-BY 4.0 Sandbox)
 
-Want to test your provider setup (Gemini, Claude, OpenAI, or local Ollama) and preview Excalidraw + Shareable PDF Visual Books in under 2 minutes? Download the copyright-safe **[`Taxonomy-Triage-Starter-Pack.zip`](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** (3.3 MB):
+Want to test your provider setup (Gemini, Claude, OpenAI, or local Ollama) and preview Excalidraw + Shareable PDF Visual Books in under 2 minutes? Download the copyright-safe **[`Taxonomy-Triage-Starter-Pack.zip`](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** (3.3 MB):
 
 - **3 Open-Access CC-BY 4.0 Peer-Reviewed PDFs** (*Human-AI Trust & Decision-Making*): `01_Framework_Li_et_al_2024_Trustworthy_AI.pdf` (*Frontiers in Psychology*), `02_Target_Kozak_Fel_2024_Trust_AI.pdf` (*Scientific Reports*), and `03_Target_Lacroux_2022_AI_Recruiting_Trust.pdf` (*Frontiers in Psychology*).
 - **`methodology/Starter_Methodology_Pack.md`** — 1-click importable 9-color palette + **2 pre-primed, color-coded Research Objectives** (Gold *Trustworthy AI Triad* + Sky Blue *Decision Reliance, Bias & Governance*), plus standalone objective `.md` files and `START_HERE.md`.
@@ -112,9 +112,19 @@ Process multiple PDFs sequentially in a stay-open **Batch Triage Queue** modal w
 
 ---
 
-## Bring Your Own Key (BYOK) & Privacy
+## Bring Your Own Key (BYOK), Network & Privacy Disclosure
 
-- **Explicit User Trigger Only:** PDF text is sent to your configured endpoint **only** when you run an Analyze command or right-click menu action. Nothing runs automatically in the background. Offline Visual Book mode never makes any LLM request.
+- **Zero Telemetry & Explicit User Trigger Only:** This plugin collects zero analytics or telemetry and makes zero automatic background network requests. Offline Visual Book mode (`Build Visual Book from Existing Highlights`) works 100% offline with zero external requests.
+- **Disclosed Optional Network Endpoints (User-Configured & User-Triggered Only):**
+
+| Endpoint | When Used | Data Sent | Optional / Local Alternative |
+|---|---|---|---|
+| `generativelanguage.googleapis.com` | Only when you select **Google Gemini API** and run Analyze, Zing, Distill, or `↻ Fetch models` | Extracted PDF/note text chunks & your taxonomy/objective prompts + your API key | Use local Ollama (`localhost:11434`) or Offline mode |
+| `api.anthropic.com` | Only when you select **Anthropic Claude API** and run Analyze, Zing, Distill, or `↻ Fetch models` | Extracted PDF/note text chunks & your taxonomy/objective prompts + your API key | Use local Ollama (`localhost:11434`) or Offline mode |
+| User-configured OpenAI-compatible URL (e.g., `http://localhost:11434/v1`, `api.openai.com`, `openrouter.ai`, `api.groq.com`) | Only when you select **OpenAI-compatible / Local Ollama** and run Analyze, Zing, Distill, or `↻ Fetch models` | Extracted PDF/note text chunks & prompts (+ optional API key for cloud endpoints) | Default local Ollama/LM Studio stays 100% on-device |
+| `http://127.0.0.1:23119` (Zotero Desktop Local HTTP API) | Only when reading local Zotero PDFs/annotations/items for Zotero-linked notes or Objective Context Sources | Local loopback read requests only (never leaves your computer) | Disabled automatically when Zotero is not running |
+| `https://api.zotero.org` | Only if you explicitly enable Zotero Cloud write-back / PDF fallback and supply a Zotero Web API key | Optional `linked_url` attachment creation/update (`🎨 Visual Book`) or item/PDF read | Leave Zotero API key blank to disable completely |
+
 - **Supported Providers (+ Live `↻ Fetch models`):**
   - **Google Gemini API** (default `gemini-3.8-flash`, with Gemini 4 Hydrogen / Neon / Carbon & `gemini-3.5-flash-lite` presets) with structured JSON schema output and automatic Gemini thinking-part filtering.
   - **Anthropic Claude API** (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`) via pure HTTPS Messages API (`x-api-key` stored in `app.secretStorage`).

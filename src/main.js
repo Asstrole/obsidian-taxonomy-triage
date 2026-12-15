@@ -80,6 +80,7 @@ const DEFAULT_SETTINGS = {
   mdHighlightDensity: "balanced", // "sparse" | "balanced" | "thorough"
   mdLayeredMode: "same-color", // "same-color" | "cross-code"
   mdIncludeTooltips: true,
+  mdPermitLayering: false,
   migratedV130: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
@@ -601,8 +602,8 @@ class QuickStartModal extends Modal {
     }
     const linkRow = contentEl.createDiv({ cls: "tpt-modal-desc" });
     const relLink = linkRow.createEl("a", {
-      text: "📦 Open Starter Pack & Walkthrough Video (GitHub Releases)",
-      href: "https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest",
+      text: "📦 Open Starter Pack & Walkthrough Video (Shared Companion Releases)",
+      href: "https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest",
     });
     relLink.setAttribute("target", "_blank");
     relLink.setAttribute("rel", "noopener noreferrer");
@@ -1507,7 +1508,123 @@ class BatchTriageModal extends Modal {
       errors: this.makePill(totRow, "Errors", "0"),
     };
 
-    // Scope Panel (Taxonomy Categories + Research Objectives above Queue)
+    // Dedicated Frosted-Glass TRIAGE QUEUE Card (Orange accent → turns Emerald Green on completion!)
+    this.queueCardEl = contentEl.createDiv({ cls: "tpt-queue-card" });
+    this.queueCardEl.createDiv({ cls: "tpt-queue-kicker", text: "Triage Queue" });
+    const qBar = this.queueCardEl.createDiv({ cls: "tpt-batch-qbar" });
+    this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
+    const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnClearTriage = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "🗑️ Clear Triage (Selected)" });
+    this.btnClearTriage.title = `Strip AI inline highlights and move untouched auto-generated triage summaries/Visual Books for checked ${itemPlural} to Obsidian Trash (preserves manual highlights and hand-edited canvases)`;
+    this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
+    this.btnSelAll.title = `Check every ${this.itemNoun} in the queue`;
+    this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
+    this.btnSelUntriaged.title = `Check only ${itemPlural} that do not yet have AI triage outputs`;
+    this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
+    this.btnSelNone.title = `Uncheck every ${this.itemNoun} in the queue`;
+
+    const rowsEl = this.queueCardEl.createDiv({ cls: "tpt-batch-rows" });
+    this.rows = [];
+
+    for (const t of targets) {
+      const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
+      const top = rowEl.createDiv({ cls: "tpt-brow-top" });
+      const cb = top.createEl("input", { type: "checkbox" });
+      cb.checked = true;
+      const meta = top.createDiv({ cls: "tpt-brow-meta" });
+      const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
+      titleEl.title = t.file.path;
+      meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
+      if (t.kind === "markdown") {
+        const mdPill = top.createSpan({ cls: "tpt-batch-badge tpt-badge-md", text: "MD" });
+        mdPill.title = "Markdown note";
+      }
+      let badgeEl = null;
+      if (t.alreadyTriaged) {
+        badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
+        const parts = [];
+        if (t.hasInlineAI) parts.push("Inline AI highlights");
+        if (t.hasSummary) parts.push("Summary block/note");
+        if (t.hasExcalidraw) parts.push("Excalidraw");
+        if (t.hasPdfVisual) parts.push("PDF Visual Book");
+        badgeEl.title = `Existing: ${parts.join(", ")}`;
+      }
+      const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
+      auditBtnEl.hidden = true;
+      const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
+      const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
+      errBtnEl.hidden = true;
+
+      const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
+      const rTrack = bottom.createDiv({ cls: "tpt-brow-bar-track" });
+      const progFillEl = rTrack.createDiv({ cls: "tpt-brow-bar-fill" });
+      const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
+
+      const rec = {
+        target: t,
+        checked: true,
+        state: "queued",
+        errorInfo: null,
+        auditInfo: null,
+        rowEl,
+        cbEl: cb,
+        badgeEl,
+        auditBtnEl,
+        statusEl,
+        errBtnEl,
+        progFillEl,
+        detailEl,
+      };
+      auditBtnEl.addEventListener("click", () => {
+        if (rec.auditInfo) new AuditDetailsModal(this.app, t.file.basename, rec.auditInfo).open();
+      });
+      const showErr = () => {
+        if (!rec.errorInfo) return;
+        const info = rec.errorInfo;
+        const report = [
+          `File: ${info.path}`,
+          `Model: ${info.model}`,
+          `Error: ${info.message}`,
+          info.stack ? `\nStack:\n${info.stack}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const m = new Modal(this.app);
+        m.onOpen = () => {
+          m.contentEl.empty();
+          m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
+          const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
+          pre.setAttribute("tabindex", "0");
+          const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
+          acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(report);
+              new Notice("Copied batch error details to clipboard.");
+            } catch (_) {}
+          });
+          acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
+        };
+        m.open();
+      };
+      errBtnEl.addEventListener("click", showErr);
+      statusEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
+      detailEl.addEventListener("click", () => {
+        if (rec.state === "error") showErr();
+      });
+      cb.addEventListener("change", () => {
+        rec.checked = cb.checked;
+        this.updateQueueHeader();
+      });
+      this.rows.push(rec);
+    }
+
+    if (!targets.length) {
+      rowsEl.createDiv({ cls: "tpt-modal-desc", text: `No ${itemPlural} found in this selection or folder.` });
+    }
+
+    // Scope Panel (Active Taxonomy Categories)
     this.scopeEl = contentEl.createDiv({ cls: "tpt-batch-config" });
 
     // Active Taxonomy Category Toggle Pills (checkbox-free sleek glowing dots)
@@ -1628,120 +1745,6 @@ class BatchTriageModal extends Modal {
       });
     });
 
-    // Queue Header & Rows
-    const qBar = contentEl.createDiv({ cls: "tpt-batch-qbar" });
-    this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
-    const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
-    this.btnClearTriage = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "🗑️ Clear Triage (Selected)" });
-    this.btnClearTriage.title = `Strip AI inline highlights and move untouched auto-generated triage summaries/Visual Books for checked ${itemPlural} to Obsidian Trash (preserves manual highlights and hand-edited canvases)`;
-    this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
-    this.btnSelAll.title = `Check every ${this.itemNoun} in the queue`;
-    this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
-    this.btnSelUntriaged.title = `Check only ${itemPlural} that do not yet have AI triage outputs`;
-    this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
-    this.btnSelNone.title = `Uncheck every ${this.itemNoun} in the queue`;
-
-    const rowsEl = contentEl.createDiv({ cls: "tpt-batch-rows" });
-    this.rows = [];
-
-    for (const t of targets) {
-      const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
-      const top = rowEl.createDiv({ cls: "tpt-brow-top" });
-      const cb = top.createEl("input", { type: "checkbox" });
-      cb.checked = true;
-      const meta = top.createDiv({ cls: "tpt-brow-meta" });
-      const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
-      titleEl.title = t.file.path;
-      meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
-      if (t.kind === "markdown") {
-        const mdPill = top.createSpan({ cls: "tpt-batch-badge tpt-badge-md", text: "MD" });
-        mdPill.title = "Markdown note";
-      }
-      let badgeEl = null;
-      if (t.alreadyTriaged) {
-        badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
-        const parts = [];
-        if (t.hasInlineAI) parts.push("Inline AI highlights");
-        if (t.hasSummary) parts.push("Summary block/note");
-        if (t.hasExcalidraw) parts.push("Excalidraw");
-        if (t.hasPdfVisual) parts.push("PDF Visual Book");
-        badgeEl.title = `Existing: ${parts.join(", ")}`;
-      }
-      const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
-      auditBtnEl.hidden = true;
-      const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
-      const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
-      errBtnEl.hidden = true;
-
-      const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
-      const rTrack = bottom.createDiv({ cls: "tpt-brow-bar-track" });
-      const progFillEl = rTrack.createDiv({ cls: "tpt-brow-bar-fill" });
-      const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
-
-      const rec = {
-        target: t,
-        checked: true,
-        state: "queued",
-        errorInfo: null,
-        auditInfo: null,
-        rowEl,
-        cbEl: cb,
-        badgeEl,
-        auditBtnEl,
-        statusEl,
-        errBtnEl,
-        progFillEl,
-        detailEl,
-      };
-      auditBtnEl.addEventListener("click", () => {
-        if (rec.auditInfo) new AuditDetailsModal(this.app, t.file.basename, rec.auditInfo).open();
-      });
-      const showErr = () => {
-        if (!rec.errorInfo) return;
-        const info = rec.errorInfo;
-        const report = [
-          `File: ${info.path}`,
-          `Model: ${info.model}`,
-          `Error: ${info.message}`,
-          info.stack ? `\nStack:\n${info.stack}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
-        const m = new Modal(this.app);
-        m.onOpen = () => {
-          m.contentEl.empty();
-          m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
-          const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
-          pre.setAttribute("tabindex", "0");
-          const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
-          acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
-            try {
-              await navigator.clipboard.writeText(report);
-              new Notice("Copied batch error details to clipboard.");
-            } catch (_) {}
-          });
-          acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
-        };
-        m.open();
-      };
-      errBtnEl.addEventListener("click", showErr);
-      statusEl.addEventListener("click", () => {
-        if (rec.state === "error") showErr();
-      });
-      detailEl.addEventListener("click", () => {
-        if (rec.state === "error") showErr();
-      });
-      cb.addEventListener("change", () => {
-        rec.checked = cb.checked;
-        this.updateQueueHeader();
-      });
-      this.rows.push(rec);
-    }
-
-    if (!targets.length) {
-      rowsEl.createDiv({ cls: "tpt-modal-desc", text: `No ${itemPlural} found in this selection or folder.` });
-    }
-
     // Lower Control Deck directly above Start / Re-Synthesize (Outputs separated from Execution)
     this.cfgEl = contentEl.createDiv({ cls: "tpt-lower-deck" });
 
@@ -1802,6 +1805,12 @@ class BatchTriageModal extends Modal {
       this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
       this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
       tipLbl.createSpan({ text: "💬 Hover Rationales" });
+
+      const layerManLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      layerManLbl.title = "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights";
+      this.mdPermitLayerCb = layerManLbl.createEl("input", { type: "checkbox" });
+      this.mdPermitLayerCb.checked = !!this.plugin.settings.mdPermitLayering;
+      layerManLbl.createSpan({ text: "🔀 Layer Over Manual" });
 
       // Live Visual Sample Preview reflecting Style / Layered / Density with active palette colors
       const sampleBox = outDeck.createDiv({ cls: "tpt-md-sample-box" });
@@ -2391,11 +2400,14 @@ class BatchTriageModal extends Modal {
   setCompletionVisual(kind, bannerText) {
     if (!this.progPanelEl) return;
     this.progPanelEl.removeClass("is-complete-ok", "is-complete-warn");
+    if (this.queueCardEl) this.queueCardEl.removeClass("is-complete-ok", "is-complete-warn");
     if (!kind) {
       if (this.completeBannerEl) this.completeBannerEl.hidden = true;
       return;
     }
-    this.progPanelEl.addClass(kind === "ok" ? "is-complete-ok" : "is-complete-warn");
+    const cls = kind === "ok" ? "is-complete-ok" : "is-complete-warn";
+    this.progPanelEl.addClass(cls);
+    if (this.queueCardEl) this.queueCardEl.addClass(cls);
     if (this.completeBannerEl) this.completeBannerEl.hidden = false;
     if (this.completeBadgeEl) this.completeBadgeEl.setText(kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES");
     if (this.completeTextEl) this.completeTextEl.setText(bannerText || "");
@@ -2476,6 +2488,7 @@ class BatchTriageModal extends Modal {
     const mdLayered = this.mdLayeredSel?.value || this.plugin.settings.mdLayeredMode || "same-color";
     const mdDensity = this.mdDensitySel?.value || this.plugin.settings.mdHighlightDensity || "balanced";
     const mdTooltips = this.mdTipCb ? !!this.mdTipCb.checked : this.plugin.settings.mdIncludeTooltips !== false;
+    const mdPermitLayering = this.mdPermitLayerCb ? !!this.mdPermitLayerCb.checked : !!this.plugin.settings.mdPermitLayering;
     const layout = this.layoutSel.value || "bento";
     const theme = this.themeSel.value || "auto";
     const includeVisKey = !!this.visKeyCb?.checked;
@@ -2496,6 +2509,7 @@ class BatchTriageModal extends Modal {
       this.plugin.settings.mdLayeredMode = mdLayered;
       this.plugin.settings.mdHighlightDensity = mdDensity;
       this.plugin.settings.mdIncludeTooltips = mdTooltips;
+      this.plugin.settings.mdPermitLayering = mdPermitLayering;
     }
     if (!isInlineOnly && mode !== "summary") {
       this.plugin.settings.visualBookAlsoExportPdf = !!genPdf;
@@ -2582,6 +2596,7 @@ class BatchTriageModal extends Modal {
               mdLayered,
               mdDensity,
               mdTooltips,
+              mdPermitLayering,
               includeSlots,
               activeProfiles,
               genExc,
@@ -3491,6 +3506,16 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.mdIncludeTooltips !== false).onChange(async (val) => {
           this.plugin.settings.mdIncludeTooltips = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Permit layering over existing manual highlights")
+      .setDesc("When enabled, AI coding inspects text inside your manual highlights and layers orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying your manual tags. Clear [AI] still removes only AI layers.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.mdPermitLayering).onChange(async (val) => {
+          this.plugin.settings.mdPermitLayering = val;
           await this.plugin.saveSettings();
         })
       );
@@ -5536,6 +5561,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       density: this.settings.mdHighlightDensity || "balanced",
       layeredMode: this.settings.mdLayeredMode || "same-color",
       includeTooltips: this.settings.mdIncludeTooltips !== false,
+      permitLayeringOnManual: !!this.settings.mdPermitLayering,
     };
   }
 
@@ -5554,6 +5580,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     density = null,
     layeredMode = null,
     includeTooltips = null,
+    permitLayeringOnManual = null,
     highlightFormat = null,
     backgroundAlpha = null,
     includeSlots = null,
@@ -5575,6 +5602,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       density: density || this.settings.mdHighlightDensity || "balanced",
       layeredMode: layeredMode || this.settings.mdLayeredMode || "same-color",
       includeTooltips: includeTooltips != null ? Boolean(includeTooltips) : this.settings.mdIncludeTooltips !== false,
+      permitLayeringOnManual:
+        permitLayeringOnManual != null ? Boolean(permitLayeringOnManual) : !!this.settings.mdPermitLayering,
       highlightFormat: highlightFormat || ntStyle.highlightFormat,
       backgroundAlpha: backgroundAlpha || ntStyle.backgroundAlpha,
       includeSlots,
@@ -5658,6 +5687,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     mdLayered = "same-color",
     mdDensity = "balanced",
     mdTooltips = true,
+    mdPermitLayering = false,
     includeSlots = null,
     activeProfiles = [],
     genExc = false,
@@ -5745,6 +5775,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         density: mdDensity,
         layeredMode: mdLayered,
         includeTooltips: mdTooltips,
+        permitLayeringOnManual: Boolean(mdPermitLayering),
         highlightFormat: ntStyle.highlightFormat,
         backgroundAlpha: ntStyle.backgroundAlpha,
         includeSlots,

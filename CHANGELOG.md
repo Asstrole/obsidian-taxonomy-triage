@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.3 — 2026-12-15
+
+- **Opt-In `🔀 Layer Over Manual` (Permit Orthogonal Layering on Manual Highlights):**
+  - Added opt-in **`Permit AI layering over existing manual highlights`** (`mdPermitLayering`, default `false`) in Settings and as a compact **`🔀 Layer Over Manual`** checkbox inside the Markdown Coding Style deck of the Unified Triage Workspace (and exposed via `autoHighlightMarkdownSelection` for companion `Taxonomy Note-Taker 1.8.0+`).
+  - When OFF (default): manual highlights remain 100% untouched and excluded from AI coding.
+  - When ON: AI analyzes text inside existing manual highlights and layers an **orthogonal style** without touching or erasing the manual highlight (e.g., colored underline over a manual `<mark>` highlight, or background highlight/underline inside manual colored text), while `🧹 Clear [AI]` removes ONLY `data-tnt-ai="1"` AI layers.
+- **Upgraded Frosted-Glass `TRIAGE QUEUE` Card (Amber → Emerald):**
+  - Moved the **Queue** panel directly beneath **`TRIAGE PROGRESS`** inside the Unified Triage Workspace and styled it as a matching frosted-glass card with an **amber-orange** left border and uppercase **`TRIAGE QUEUE`** kicker that turns **emerald green** in lockstep with `TRIAGE PROGRESS` when the batch finishes cleanly.
+- **Obsidian Community Plugin Review Hygiene:**
+  - Added `CONTRIBUTING.md`, reproducible `package-lock.json`, an explicit **Network & Privacy Disclosure** table in `README.md`, and kept release assets strictly to `main.js`, `manifest.json`, and `styles.css` (linking the shared CC-BY 4.0 Starter Pack & walkthrough video to the companion Zotero release).
+
 ## 1.8.2 — 2026-12-15
 
 - **Compact Colored Category Toggle Pills & Resizable Triage Workspace:**
