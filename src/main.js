@@ -76,6 +76,8 @@ const DEFAULT_SETTINGS = {
   exportLiteratureMatrix: true,
   hydrateFrontmatter: true,
   enableReadingTiers: true,
+  exportAdvisorBriefHtml: false,
+  exportDefenseQADeck: false,
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
@@ -1168,6 +1170,8 @@ class TriagePreviewModal extends Modal {
     defaultDest,
     visualBookEnabled,
     visualBookAlsoExportPdf = false,
+    exportAdvisorBriefHtml = false,
+    exportDefenseQADeck = false,
     visualBookIncludeTaxonomyKey = false,
     visualBookIncludeObjectiveBrief = false,
     hasExcalidraw = true,
@@ -1189,6 +1193,8 @@ class TriagePreviewModal extends Modal {
     this.defaultDest = defaultDest;
     this.visualBookEnabled = visualBookEnabled !== false;
     this.visualBookAlsoExportPdf = Boolean(visualBookAlsoExportPdf);
+    this.exportAdvisorBriefHtml = Boolean(exportAdvisorBriefHtml);
+    this.exportDefenseQADeck = Boolean(exportDefenseQADeck);
     this.visualBookIncludeTaxonomyKey = Boolean(visualBookIncludeTaxonomyKey);
     this.visualBookIncludeObjectiveBrief = Boolean(visualBookIncludeObjectiveBrief);
     this.hasExcalidraw = Boolean(hasExcalidraw);
@@ -1391,6 +1397,18 @@ class TriagePreviewModal extends Modal {
     pdfCheck.checked = this.visualBookAlsoExportPdf;
     pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
 
+    const htmlBriefRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const htmlBriefCheck = htmlBriefRow.createEl("input", { type: "checkbox" });
+    htmlBriefCheck.checked = this.exportAdvisorBriefHtml;
+    htmlBriefRow.createSpan({ text: "🌐 Export Standalone HTML Brief (.html)" });
+    setObsTip(htmlBriefRow, "Save a 100% offline OLED dark-mode interactive HTML brief (with slot filters, search, collapsible verbatim quotes, and zoomable SVG Visual Book) to share with advisors or co-authors");
+
+    const qaRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const qaCheck = qaRow.createEl("input", { type: "checkbox" });
+    qaCheck.checked = this.exportDefenseQADeck;
+    qaRow.createSpan({ text: "🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)" });
+    setObsTip(qaRow, "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A cards (Obsidian Spaced Repetition #flashcards/triage .md + Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and printed page numbers");
+
     const docChecksRow = vbPanel.createDiv({ cls: "tpt-vb-controls" });
     const visKeyLbl = docChecksRow.createEl("label", { cls: "tpt-vb-control-group" });
     const visKeyCheck = visKeyLbl.createEl("input", { type: "checkbox" });
@@ -1454,6 +1472,8 @@ class TriagePreviewModal extends Modal {
         includeSlots: [...this.selectedSlots],
         generateVisualBook: genEx,
         generatePdf: genPdf,
+        exportAdvisorBriefHtml: htmlBriefCheck.checked,
+        exportDefenseQADeck: qaCheck.checked,
         visualBookIncludeTaxonomyKey: visKeyCheck.checked,
         visualBookIncludeObjectiveBrief: visBriefCheck.checked,
         visualBookLayout: vbLayout,
@@ -2290,6 +2310,18 @@ class BatchTriageModal extends Modal {
     this.hydrateFmCb.checked = this.plugin.settings.hydrateFrontmatter !== false;
     fmLbl.createSpan({ text: "🏷️ Hydrate Frontmatter" });
 
+    const htmlBriefLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    setObsTip(htmlBriefLbl, "Save a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html) with clickable slot filter pills, live search, PRISMA summary, and zoomable embedded SVG Visual Book");
+    this.exportHtmlBriefCb = htmlBriefLbl.createEl("input", { type: "checkbox" });
+    this.exportHtmlBriefCb.checked = !!this.plugin.settings.exportAdvisorBriefHtml;
+    htmlBriefLbl.createSpan({ text: "🌐 Export Standalone HTML Brief (.html)" });
+
+    const qaLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    setObsTip(qaLbl, "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A Deck (Obsidian Spaced Repetition .md + Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and page citations");
+    this.exportDefenseQACb = qaLbl.createEl("input", { type: "checkbox" });
+    this.exportDefenseQACb.checked = !!this.plugin.settings.exportDefenseQADeck;
+    qaLbl.createSpan({ text: "🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)" });
+
     const runDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-run" });
     runDeck.createDiv({ cls: "tpt-deck-label", text: "Run Execution" });
     const row1 = runDeck.createDiv({ cls: "tpt-batch-cfg-row" });
@@ -2387,6 +2419,49 @@ class BatchTriageModal extends Modal {
         new Notice(`Saved NotebookLM Anchor Packet: ${file.path}`);
       } catch (e) {
         new Notice(`NotebookLM export failed: ${e.message}`);
+      }
+    });
+
+    this.btnExportHtmlBrief = leftActs.createEl("button", { text: "🌐 Advisor Brief (.html)" });
+    this.btnExportHtmlBrief.hidden = true;
+    setObsTip(this.btnExportHtmlBrief, "Export a 100% offline interactive Advisor / Committee HTML Brief (.html) with OLED dark default, Light toggle, slot filters, search, and zoomable SVG Visual Book");
+    this.lastBatchReportData = null;
+    this.btnExportHtmlBrief.addEventListener("click", async () => {
+      if (!this.lastBatchReportData) return;
+      try {
+        const file = await this.plugin.saveAdvisorBriefHTML(this.lastBatchReportData, {
+          scopeName: this.lastBatchScope || "Batch Triage",
+          isBatch: (this.lastBatchReportData.items || []).length > 1,
+          layout: this.lastBatchReportData.layout || this.plugin.settings.visualBookLayout || "bento",
+          theme: this.lastBatchReportData.theme || this.plugin.settings.visualBookTheme || "dark",
+          taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+          activeProfiles: this.lastBatchReportData.activeProfiles || [],
+        });
+        new Notice(`Saved Standalone Advisor Brief: ${file.path}`);
+      } catch (e) {
+        new Notice(`HTML Brief export failed: ${e.message}`);
+      }
+    });
+
+    this.btnExportDefenseQA = leftActs.createEl("button", { text: "🎓 Defense Q&A (.md / .tsv)" });
+    this.btnExportDefenseQA.hidden = true;
+    setObsTip(this.btnExportDefenseQA, "Export verbatim-grounded Qualifying Exam / Defense / Viva Q&A Deck as Obsidian Spaced Repetition Markdown (.md) and Anki (.tsv)");
+    this.btnExportDefenseQA.addEventListener("click", async () => {
+      if (!this.lastBatchItems.length) return;
+      try {
+        const res = await this.plugin.saveDefenseQADeckFiles(
+          { items: this.lastBatchItems },
+          {
+            scopeName: this.lastBatchScope || "Batch Defense Prep",
+            taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+            activeProfiles: this.lastBatchReportData?.activeProfiles || [],
+            useLlm: false,
+            openAfter: true,
+          }
+        );
+        new Notice(`Saved Defense Q&A Deck (${res.deck.cards.length} cards): ${res.mdFile.path} & ${res.tsvFile.path}`);
+      } catch (e) {
+        new Notice(`Defense Q&A export failed: ${e.message}`);
       }
     });
 
@@ -3317,6 +3392,8 @@ class BatchTriageModal extends Modal {
     const saveReportMd = !!this.saveReportCb?.checked;
     const exportMatrix = !!this.exportMatrixCb?.checked;
     const hydrateFm = !!this.hydrateFmCb?.checked;
+    const exportHtmlBrief = !!this.exportHtmlBriefCb?.checked;
+    const exportDefenseQA = !!this.exportDefenseQACb?.checked;
     const includeSlots = [...this.selectedSlots];
     const profileIds = [...this.selectedProfileIds];
     const activeProfiles = this.plugin.getActiveResearchProfiles(profileIds);
@@ -3329,6 +3406,8 @@ class BatchTriageModal extends Modal {
     this.plugin.settings.saveBatchReportMd = saveReportMd;
     this.plugin.settings.exportLiteratureMatrix = exportMatrix;
     this.plugin.settings.hydrateFrontmatter = hydrateFm;
+    this.plugin.settings.exportAdvisorBriefHtml = exportHtmlBrief;
+    this.plugin.settings.exportDefenseQADeck = exportDefenseQA;
     if (this.hasMarkdown) {
       this.plugin.settings.mdHighlightStyle = mdStyle;
       this.plugin.settings.mdLayeredMode = mdLayered;
@@ -3381,7 +3460,10 @@ class BatchTriageModal extends Modal {
     if (this.btnOpenReport) this.btnOpenReport.hidden = true;
     if (this.btnOpenMatrix) this.btnOpenMatrix.hidden = true;
     if (this.btnExportNotebookLM) this.btnExportNotebookLM.hidden = true;
+    if (this.btnExportHtmlBrief) this.btnExportHtmlBrief.hidden = true;
+    if (this.btnExportDefenseQA) this.btnExportDefenseQA.hidden = true;
     this.lastBatchItems = [];
+    this.lastBatchReportData = null;
     this.setOverallProgress(0);
 
     try {
@@ -3724,6 +3806,7 @@ class BatchTriageModal extends Modal {
             citekey: pdfMeta.citekey || "",
             year: pdfMeta.year || "",
             citation: pdfMeta.citation || "",
+            pdfPath: pdfFile.path,
             kind: "pdf",
             status: "done",
             pagesScanned: plan.pagesScanned || pages.length || 0,
@@ -3820,47 +3903,97 @@ class BatchTriageModal extends Modal {
       this.lastBatchItems = doneItems;
       this.lastBatchTaxonomy = taxonomy;
       this.lastBatchScope = scopeName;
+      const batchReportPayload = {
+        scopeName,
+        dateISO: new Date().toISOString().slice(0, 10),
+        timestampISO: new Date().toISOString(),
+        pluginVersion: this.plugin.manifest?.version || "1.11.0",
+        provider: cfg.provider,
+        model: cfg.model,
+        mode,
+        layout,
+        theme,
+        elapsedMs,
+        cancelled: this.cancelled,
+        includePrismaScorecard: true,
+        totals: {
+          done: this.totals.done,
+          total: this.totals.total,
+          highlights: this.totals.highlights,
+          verified: totalVerified,
+          skippedProposals: totalSkippedProposals,
+          notes: this.totals.notes,
+          visuals: this.totals.visuals,
+          skipped: this.totals.skipped,
+          errors: this.totals.errors,
+        },
+        aggregateBySlot,
+        items: reportItems,
+        taxonomy,
+        activeProfiles,
+      };
+      this.lastBatchReportData = processedCount > 0 ? batchReportPayload : null;
       if (this.btnExportNotebookLM && doneItems.length > 0) {
         this.btnExportNotebookLM.hidden = false;
+      }
+      if (this.btnExportHtmlBrief && doneItems.length > 0) {
+        this.btnExportHtmlBrief.hidden = false;
+      }
+      if (this.btnExportDefenseQA && doneItems.length > 0) {
+        this.btnExportDefenseQA.hidden = false;
       }
 
       if (saveReportMd && processedCount > 0) {
         try {
-          savedReportFile = await this.plugin.saveBatchTriageReportMarkdown({
-            scopeName,
-            dateISO: new Date().toISOString().slice(0, 10),
-            timestampISO: new Date().toISOString(),
-            pluginVersion: this.plugin.manifest?.version || "1.10.0",
-            provider: cfg.provider,
-            model: cfg.model,
-            mode,
-            layout,
-            theme,
-            elapsedMs,
-            cancelled: this.cancelled,
-            includePrismaScorecard: true,
-            totals: {
-              done: this.totals.done,
-              total: this.totals.total,
-              highlights: this.totals.highlights,
-              verified: totalVerified,
-              skippedProposals: totalSkippedProposals,
-              notes: this.totals.notes,
-              visuals: this.totals.visuals,
-              skipped: this.totals.skipped,
-              errors: this.totals.errors,
-            },
-            aggregateBySlot,
-            items: reportItems,
-            taxonomy,
-            activeProfiles,
-          });
+          savedReportFile = await this.plugin.saveBatchTriageReportMarkdown(batchReportPayload);
           if (savedReportFile && this.btnOpenReport) {
             this.lastSavedReportPath = savedReportFile.path;
             this.btnOpenReport.hidden = false;
           }
         } catch (e) {
           console.warn("[Taxonomy PDF Triage] Failed saving batch report:", e);
+        }
+      }
+
+      let savedHtmlBriefFile = null;
+      if (exportHtmlBrief && doneItems.length > 0) {
+        try {
+          const singleMode = doneItems.length === 1 && reportItems.length === 1;
+          savedHtmlBriefFile = await this.plugin.saveAdvisorBriefHTML(
+            singleMode ? doneItems[0] : batchReportPayload,
+            {
+              scopeName,
+              isBatch: !singleMode,
+              layout,
+              theme,
+              taxonomy,
+              activeProfiles,
+              provider: cfg.provider,
+              model: cfg.model,
+            }
+          );
+        } catch (e) {
+          console.warn("[Taxonomy PDF Triage] Failed saving Advisor HTML Brief:", e);
+        }
+      }
+
+      let savedDefenseQAFiles = null;
+      if (exportDefenseQA && doneItems.length > 0) {
+        try {
+          savedDefenseQAFiles = await this.plugin.saveDefenseQADeckFiles(
+            doneItems.length === 1 ? doneItems[0] : { items: doneItems },
+            {
+              scopeName,
+              taxonomy,
+              activeProfiles,
+              pdfPath: doneItems.length === 1 ? doneItems[0].pdfPath || "" : "",
+              cfg,
+              useLlm: doneItems.length === 1 && !this.cancelled,
+              openAfter: false,
+            }
+          );
+        } catch (e) {
+          console.warn("[Taxonomy PDF Triage] Failed saving Defense Q&A Deck:", e);
         }
       }
 
@@ -3884,11 +4017,16 @@ class BatchTriageModal extends Modal {
 
       const noun = this.itemNoun || "PDF";
       const nounPlural = noun === "note" ? "notes" : noun === "file" ? "files" : "PDFs";
-      const rptNote = savedReportFile ? ` · Saved report: ${savedReportFile.path}` : "";
+      const rptNote = [
+        savedReportFile ? `Saved report: ${savedReportFile.path}` : "",
+        savedHtmlBriefFile ? `HTML Brief: ${savedHtmlBriefFile.path}` : "",
+        savedDefenseQAFiles?.mdFile ? `Q&A Deck: ${savedDefenseQAFiles.mdFile.path}` : "",
+      ].filter(Boolean).join(" · ");
+      const rptSuffix = rptNote ? ` · ${rptNote}` : "";
       this.statusLineEl.setText(
         this.cancelled
-          ? `Stopped after ${this.totals.done}/${this.totals.total} ${noun}(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.${rptNote}`
-          : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.${rptNote}`
+          ? `Stopped after ${this.totals.done}/${this.totals.total} ${noun}(s) — ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.errors} errors.${rptSuffix}`
+          : `Batch complete (${this.totals.done}/${this.totals.total}) — ${this.totals.highlights} verified quotes, ${this.totals.notes} notes, ${this.totals.visuals} visuals, ${this.totals.skipped} skipped, ${this.totals.errors} errors.${rptSuffix}`
       );
       if (!this.cancelled && processedCount > 0) {
         if (this.totals.errors === 0) {
@@ -4824,6 +4962,26 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.hydrateFrontmatter !== false).onChange(async (v) => {
           this.plugin.settings.hydrateFrontmatter = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Export Standalone Interactive Advisor HTML Brief (.html) by default")
+      .setDesc("Saves a 100% offline OLED near-black (#05070a) HTML brief with Light/Dark toggle, clickable slot filter pills, live search, collapsible verbatim quotes, and embedded zoomable SVG Visual Book to _Triage_Reports/.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.exportAdvisorBriefHtml).onChange(async (v) => {
+          this.plugin.settings.exportAdvisorBriefHtml = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Export Defense / Exam Prep Q&A Deck (.md + Anki .tsv) by default")
+      .setDesc("Generates verbatim-grounded Qualifying Exam / Defense / Viva Q&A cards (Obsidian Spaced Repetition #flashcards/triage .md and Anki .tsv) anchored to surviving Pass 1 highlight IDs and printed pages.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.exportDefenseQADeck).onChange(async (v) => {
+          this.plugin.settings.exportDefenseQADeck = v;
           await this.plugin.saveSettings();
         })
       );
@@ -5814,6 +5972,85 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const dateISO = new Date().toISOString().slice(0, 10);
     const md = TriageCore.formatNotebookLMPacketMD(items, taxonomy, { groupBy, scopeName, dateISO });
     return this.writeVaultMarkdownFile(folder, `NotebookLM Packet — ${scopeName} (${dateISO})`, md, { openAfter });
+  }
+
+  async saveAdvisorBriefHTML(
+    data,
+    {
+      scopeName = "",
+      isBatch = false,
+      visualBookSvg = "",
+      layout = "bento",
+      theme = "dark",
+      taxonomy = null,
+      activeProfiles = [],
+      provider = "",
+      model = "",
+      linkFor = null,
+    } = {}
+  ) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const dateISO = (data && data.dateISO) || new Date().toISOString().slice(0, 10);
+    const effTax = taxonomy || (data && data.taxonomy) || this.resolveActiveTaxonomy();
+    const effTheme = this.resolveEffectiveVisualBookTheme(theme || this.settings.visualBookTheme || "dark");
+    const html = TriageCore.renderAdvisorBriefHTML(data, {
+      mode: isBatch ? "batch" : "single",
+      taxonomy: effTax,
+      activeProfiles,
+      provider,
+      model,
+      dateISO,
+      visualBookSvg,
+      visualBookCore: VisualBookCore,
+      layout: layout || this.settings.visualBookLayout || "bento",
+      visualTheme: effTheme,
+      includeColorKey: true,
+      includeObjectiveBriefs: true,
+      linkFor,
+    });
+    const baseLabel = String(scopeName || (data && (data.scopeName || data.title)) || "Triage").trim();
+    const filename = `Advisor Brief — ${baseLabel} (${dateISO})`;
+    return this.writeVaultTextFileWithExt(folder, filename, ".html", html, { openAfter: false });
+  }
+
+  async saveDefenseQADeckFiles(
+    data,
+    {
+      scopeName = "",
+      taxonomy = null,
+      activeProfiles = [],
+      pdfPath = "",
+      linkFor = null,
+      cfg = null,
+      useLlm = false,
+      openAfter = false,
+    } = {}
+  ) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const effTax = taxonomy || (data && data.taxonomy) || this.resolveActiveTaxonomy();
+    const llmFn =
+      useLlm && cfg
+        ? (prompt) => TriageCore.callLLM(cfg, prompt, httpObsidian)
+        : null;
+    const deck = await TriageCore.generateDefenseQADeck(data, {
+      taxonomy: effTax,
+      activeProfiles,
+      llm: llmFn,
+      offlineOnly: !llmFn,
+      linkFor,
+      pdfPath,
+    });
+    const baseLabel = String(scopeName || (data && (data.scopeName || data.title)) || "Defense Prep").trim();
+    const md = TriageCore.formatDefenseQAMarkdown(deck, effTax, {
+      scopeName: baseLabel,
+      dateISO,
+      pdfPath,
+    });
+    const tsv = TriageCore.formatDefenseQAAnkiTSV(deck, effTax, { pdfPath });
+    const mdFile = await this.writeVaultMarkdownFile(folder, `Defense Q&A — ${baseLabel} (${dateISO})`, md, { openAfter });
+    const tsvFile = await this.writeVaultTextFileWithExt(folder, `Defense Q&A Anki — ${baseLabel} (${dateISO})`, ".tsv", tsv, { openAfter: false });
+    return { mdFile, tsvFile, deck };
   }
 
   async importMethodologyText(rawText, { scope = "both" } = {}) {
@@ -7584,6 +7821,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         defaultDest: this.settings.destination,
         visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        exportAdvisorBriefHtml: !!this.settings.exportAdvisorBriefHtml,
+        exportDefenseQADeck: !!this.settings.exportDefenseQADeck,
         visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
         visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
@@ -7600,6 +7839,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           generateVisualBook,
           generatePdf,
+          exportAdvisorBriefHtml,
+          exportDefenseQADeck,
           visualBookIncludeTaxonomyKey,
           visualBookIncludeObjectiveBrief,
           visualBookLayout,
@@ -7610,6 +7851,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
             this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
+          this.settings.exportAdvisorBriefHtml = !!exportAdvisorBriefHtml;
+          this.settings.exportDefenseQADeck = !!exportDefenseQADeck;
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
@@ -7691,6 +7934,76 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+          }
+          if (exportAdvisorBriefHtml) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const briefFile = await this.saveAdvisorBriefHTML(
+                {
+                  title: noteMeta.title || pdfFile.basename,
+                  subtitle: noteMeta.subtitle,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  citation: noteMeta.citation,
+                  plan: filteredPlan,
+                  synthesis,
+                  audit: finalAudit,
+                  taxonomy,
+                  activeProfiles,
+                  provider: cfg.provider,
+                  model: cfg.model,
+                },
+                {
+                  scopeName: noteMeta.title || pdfFile.basename,
+                  isBatch: false,
+                  layout: visualBookLayout,
+                  theme: visualBookTheme,
+                  taxonomy,
+                  activeProfiles,
+                  provider: cfg.provider,
+                  model: cfg.model,
+                }
+              );
+              new Notice(`Saved Standalone Advisor HTML Brief: ${briefFile.path}`);
+            } catch (briefErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving Advisor HTML Brief:", briefErr);
+            }
+          }
+          if (exportDefenseQADeck) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const qaRes = await this.saveDefenseQADeckFiles(
+                {
+                  title: noteMeta.title || pdfFile.basename,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  citation: noteMeta.citation,
+                  plan: filteredPlan,
+                  synthesis,
+                  taxonomy,
+                },
+                {
+                  scopeName: noteMeta.title || pdfFile.basename,
+                  taxonomy,
+                  activeProfiles,
+                  pdfPath: pdfFile.path,
+                  cfg,
+                  useLlm: true,
+                  openAfter: false,
+                }
+              );
+              new Notice(`Saved Defense Q&A Deck (${qaRes.deck.cards.length} cards): ${qaRes.mdFile.path} & ${qaRes.tsvFile.path}`);
+            } catch (qaErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving Defense Q&A Deck:", qaErr);
+            }
           }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
           if (this.settings.focusChimeEnabled) {
@@ -7834,6 +8147,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         defaultDest: this.settings.destination,
         visualBookEnabled: forceVisualBook ? hasExcalidraw : this.settings.visualBookEnabledInPreview !== false,
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
+        exportAdvisorBriefHtml: !!this.settings.exportAdvisorBriefHtml,
+        exportDefenseQADeck: !!this.settings.exportDefenseQADeck,
         visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
         visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
@@ -7850,6 +8165,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           includeSlots,
           generateVisualBook,
           generatePdf,
+          exportAdvisorBriefHtml,
+          exportDefenseQADeck,
           visualBookIncludeTaxonomyKey,
           visualBookIncludeObjectiveBrief,
           visualBookLayout,
@@ -7860,6 +8177,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             this.settings.visualBookEnabledInPreview = !!generateVisualBook;
             this.settings.visualBookAlsoExportPdf = !!generatePdf;
           }
+          this.settings.exportAdvisorBriefHtml = !!exportAdvisorBriefHtml;
+          this.settings.exportDefenseQADeck = !!exportDefenseQADeck;
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
@@ -7973,6 +8292,93 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             });
             if (action === "apply" && canPushHighlights) {
               new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
+            }
+          }
+          if (exportAdvisorBriefHtml) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
+              const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const briefFile = await this.saveAdvisorBriefHTML(
+                {
+                  title: noteMeta.title || docTitle,
+                  subtitle: noteMeta.subtitle,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  citation: noteMeta.citation,
+                  plan: filteredPlan,
+                  synthesis,
+                  audit: finalAudit,
+                  taxonomy,
+                  activeProfiles,
+                  provider: cfg.provider,
+                  model: cfg.model,
+                },
+                {
+                  scopeName: noteMeta.title || docTitle,
+                  isBatch: false,
+                  layout: visualBookLayout,
+                  theme: visualBookTheme,
+                  taxonomy,
+                  activeProfiles,
+                  provider: cfg.provider,
+                  model: cfg.model,
+                  linkFor: (h) => {
+                    const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
+                    return annKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}&annotation=${annKey}`
+                      : attKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`
+                      : "";
+                  },
+                }
+              );
+              new Notice(`Saved Standalone Advisor HTML Brief: ${briefFile.path}`);
+            } catch (briefErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving Zotero Advisor HTML Brief:", briefErr);
+            }
+          }
+          if (exportDefenseQADeck) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
+              const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const qaRes = await this.saveDefenseQADeckFiles(
+                {
+                  title: noteMeta.title || docTitle,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  citation: noteMeta.citation,
+                  plan: filteredPlan,
+                  synthesis,
+                  taxonomy,
+                },
+                {
+                  scopeName: noteMeta.title || docTitle,
+                  taxonomy,
+                  activeProfiles,
+                  linkFor: (h) => {
+                    const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
+                    return annKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}&annotation=${annKey}`
+                      : attKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`
+                      : "";
+                  },
+                  cfg,
+                  useLlm: true,
+                  openAfter: false,
+                }
+              );
+              new Notice(`Saved Defense Q&A Deck (${qaRes.deck.cards.length} cards): ${qaRes.mdFile.path} & ${qaRes.tsvFile.path}`);
+            } catch (qaErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving Zotero Defense Q&A Deck:", qaErr);
             }
           }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });

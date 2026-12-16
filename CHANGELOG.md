@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.11.0 · 2026-12-16
+
+- **🌐 Standalone Interactive Advisor / Committee HTML Brief (`renderAdvisorBriefHTML` in canonical `triage-core.js`):**
+  - Added single-paper and full-batch offline interactive HTML brief generation (zero extra LLM calls, zero external CDNs, 100% self-contained CSS/JS/SVG).
+  - Defaults to eye-safe OLED near-black (`#05070a` page, `#0b0e14` surface, `#10141c` card, `#c2c7d0` soft prose, inline `color-scheme: dark` with zero white flash) with a **`☀️ Light / 🌙 Dark`** toggle and clean light-paper **`@media print`** stylesheet.
+  - Features clickable true-color taxonomy slot filter pills with live counts, instant keyword search, paper selector (batch mode), collapsible/expandable verbatim quote drawers with printed pages, `[AI]` rationales, and optional `zotero://` links, zoomable/pannable embedded pure-vector SVG Visual Book, and (for batches) an Executive Screening Summary table with 9-color sparkbars, PRISMA tier pills, Self-Audit health badges, and embedded PRISMA Flow SVG.
+  - Wired **`🌐 Export Standalone HTML Brief (.html)`** into `TriagePreviewModal`, `BatchTriageModal`, Settings, and the post-batch footer (`🌐 Advisor Brief (.html)`), saving via `app.vault.create/modify` in the configured `_Triage_Reports/` folder (`isDesktopOnly: false`).
+- **🎓 Verbatim-Grounded Defense / Qualifying Exam / Viva Prep Q&A Deck (`buildDefenseQAPrompt`, `parseAndValidateDefenseQA`, `buildOfflineDefenseQADeck`, `generateDefenseQADeck`, `formatDefenseQAMarkdown`, `formatDefenseQAAnkiTSV`):**
+  - Added 4 doctoral critique & recall archetypes (*Operationalization & Construct* `Slot 5`, *Methodological Scrutiny* `Slot 6` + `Slot 2`, *Empirical Finding & Evidence* `Slot 4`, *Knowledge Gap & Committee Defense* `Slot 7` + `🎯 Why It Matters`).
+  - Strict grounding guard automatically drops any Q&A card lacking a surviving verified Pass 1 `highlightId` or printed `pageLabel`, with a 100% offline deterministic fallback requiring zero LLM calls.
+  - Dual export to **Obsidian Spaced Repetition Markdown (`.md`)** (`#flashcards/triage`, `?` multi-line + `::` single-line cards with clickable `zotero://` / `[[PDF#page=X]]` back-links) and **Anki-importable 5-column `.tsv`** (`#separator:tab`, `#html:true`, `#tags column:4`, true-color circular dot badges, escaped tabs/newlines).
+  - Wired **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)`** into `TriagePreviewModal`, `BatchTriageModal`, Settings, and post-batch footer export (`🎓 Defense Q&A (.md / .tsv)`).
+
 ## 1.10.0 · 2026-12-16
 
 - **4 Unlockable "Atelier" Collector Visual Book Themes (`visual-book-core.js`):**
