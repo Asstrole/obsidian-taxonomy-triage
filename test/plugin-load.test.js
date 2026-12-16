@@ -231,6 +231,9 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         "clear-ai-highlights-zotero",
         "copy-palette-json",
         "import-palette-json",
+        "browse-discipline-presets",
+        "launch-live-playground",
+        "unlock-atelier-epoche",
       ]) {
         assert.ok(ids.includes(expected), `missing command ${expected}`);
       }
@@ -384,6 +387,34 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       ]);
       assert.ok(setProps.some(([k, v]) => k === "--tpt-obj-1-rgb" && v === "255, 212, 0"));
       assert.ok(setProps.some(([k, v]) => k === "--tpt-obj-2-rgb" && v === "56, 189, 248"));
+
+      // v1.10.0 Atelier unlock, Suite Health Strip, Milestone Shimmer & 60-Second Playground
+      delete globalThis.__ASSTROLE_ATELIER_UNLOCKED__;
+      plugin.settings.atelierUnlocked = false;
+      assert.equal(plugin.getVisualBookThemeOptions().length, 3, "locked state lists 3 base themes");
+      for (let k = 0; k < 4; k++) assert.equal(plugin.recordSparkleClick(), false);
+      assert.equal(plugin.recordSparkleClick(), true, "5th rapid click unlocks Atelier themes");
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(plugin.isAtelierUnlocked(), true);
+      assert.equal(plugin.getVisualBookThemeOptions().length, 7, "unlocked state lists 3 base + 4 Atelier themes");
+      assert.equal(plugin.resolveEffectiveVisualBookTheme("cyanotype"), "cyanotype");
+      assert.equal(plugin.resolveEffectiveVisualBookTheme("parchment"), "parchment");
+      assert.equal(plugin.resolveEffectiveVisualBookTheme("bauhaus"), "bauhaus");
+      assert.equal(plugin.resolveEffectiveVisualBookTheme("synthwave"), "synthwave");
+
+      const suiteStatus = plugin.getSuiteHealthStatus();
+      assert.equal(suiteStatus.companions.length, 4);
+      assert.equal(suiteStatus.companions.find((c) => c.id === "triage").active, true);
+
+      const msHit = await plugin.recordTriagedPapersAndCheckMilestone(10, { showNotice: false });
+      assert.ok(msHit && msHit.milestone === 10 && msHit.aphorism.includes("10"), "10th paper triggers milestone");
+      const msDup = await plugin.recordTriagedPapersAndCheckMilestone(2, { showNotice: false });
+      assert.equal(msDup, null, "12th paper does not re-trigger 10th milestone");
+
+      mockApp.workspace.openLinkText = async () => {};
+      const pgFile = await plugin.launchLivePlayground();
+      assert.ok(pgFile && pgFile.path.includes("_Taxonomy_Playground/60-Second Researcher Suite Playground.md"));
+      assert.ok(pgFile._content.includes("## 1.") && pgFile._content.includes("## 2.") && pgFile._content.includes("## 3."));
 
       removedProps.length = 0;
       plugin.onunload();

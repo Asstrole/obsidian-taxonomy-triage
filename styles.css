@@ -1569,3 +1569,296 @@
 .tpt-picker-actions button {
   white-space: nowrap;
 }
+
+/* ── v1.10.0 Unified Suite Health Strip, Prismatic Atelier Unlock, Milestone Shimmer & Discipline Preset Gallery ── */
+
+.tpt-suite-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 13px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.42), rgba(30, 41, 59, 0.24));
+  transition: box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.theme-light .tpt-suite-strip {
+  background: linear-gradient(135deg, rgba(240, 249, 255, 0.86), rgba(248, 250, 252, 0.94));
+  border-color: rgba(14, 116, 144, 0.28);
+}
+
+.tpt-suite-strip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tpt-suite-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-suite-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.tpt-suite-pill.is-active {
+  border-color: rgba(52, 211, 153, 0.48);
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--text-normal);
+}
+
+.tpt-suite-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.55);
+}
+
+.tpt-suite-pill.is-active .tpt-suite-dot {
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.72);
+}
+
+.tpt-suite-provider {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tpt-suite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-sparkle-btn {
+  padding: 2px 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+@keyframes tptPrismaticPulse {
+  0% {
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.6), 0 0 16px rgba(56, 189, 248, 0.35);
+    border-color: #38bdf8;
+  }
+  33% {
+    box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.75), 0 0 24px rgba(232, 121, 249, 0.45);
+    border-color: #e879f9;
+  }
+  66% {
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.75), 0 0 24px rgba(250, 204, 21, 0.45);
+    border-color: #facc15;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
+}
+
+.is-prismatic-shimmer {
+  animation: tptPrismaticPulse 1.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tpt-complete-banner {
+  position: relative;
+  overflow: hidden;
+  flex-wrap: wrap;
+}
+
+.tpt-complete-badge.is-clickable {
+  cursor: pointer;
+  user-select: none;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.tpt-complete-badge.is-clickable:hover {
+  filter: brightness(1.08);
+  transform: translateY(-0.5px);
+}
+
+@keyframes tptGoldenConstellationSweep {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.3), 0 0 0 rgba(250, 204, 21, 0);
+  }
+  40% {
+    box-shadow: inset 0 0 0 1.5px rgba(250, 204, 21, 0.92), 0 0 22px rgba(250, 204, 21, 0.38);
+    border-color: rgba(250, 204, 21, 0.92);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55), 0 0 0 rgba(250, 204, 21, 0);
+  }
+}
+
+@keyframes tptConstellationTrace {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0.15;
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.tpt-complete-banner.is-milestone-shimmer {
+  animation: tptGoldenConstellationSweep 2.1s ease-out;
+}
+
+.tpt-milestone-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tpt-milestone-path {
+  fill: none;
+  stroke: #facc15;
+  stroke-width: 1.6;
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: tptConstellationTrace 2.1s ease-out forwards;
+}
+
+.tpt-milestone-star {
+  fill: #fde047;
+  opacity: 0.85;
+}
+
+.tpt-milestone-aphorism {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.48);
+  color: var(--text-normal);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.tpt-milestone-aphorism-text {
+  flex: 1 1 auto;
+}
+
+.tpt-milestone-dismiss {
+  padding: 0 6px;
+  height: 20px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.modal.tpt-preset-modal {
+  width: min(860px, 94vw);
+  max-width: 880px;
+}
+
+.tpt-preset-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 64vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 12px;
+}
+
+.tpt-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tpt-preset-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tpt-preset-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tpt-preset-desc {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.tpt-preset-slots,
+.tpt-preset-objs,
+.tpt-preset-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-preset-slot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.tpt-preset-slot-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tpt-swatch-color, #ffd400);
+  flex-shrink: 0;
+}
+
+.tpt-preset-obj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.tpt-complete-banner[hidden],
+.tpt-milestone-aphorism[hidden] {
+  display: none;
+}

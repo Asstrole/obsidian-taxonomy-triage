@@ -87,6 +87,13 @@ const DEFAULT_SETTINGS = {
   mdPermitLayering: false,
   lastBatchCheckpoint: null,
   migratedV130: false,
+  // v1.10.0 Creative Craft, Atelier Collector Themes, Milestones & Studio Focus Chime
+  atelierUnlocked: false,
+  showAtelierThemes: true,
+  totalTriagedCount: 0,
+  shownMilestones: [],
+  enableMilestoneShimmer: true,
+  focusChimeEnabled: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
   anthropicApiKey: "",
@@ -119,6 +126,63 @@ function setObsTip(el, text, pos = "top") {
   } else {
     el.removeAttribute?.("aria-label");
     el.removeAttribute?.("data-tooltip-position");
+  }
+}
+
+function synthesizeStudioFocusChime() {
+  try {
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const Ctx = g && (g.AudioContext || g.webkitAudioContext);
+    if (typeof Ctx !== "function") return false;
+    const ctx = new Ctx();
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const playRhodesDyad = (freqs, startOffset, durationSec, peakGain) => {
+      const t0 = now + startOffset;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, t0);
+      master.gain.linearRampToValueAtTime(peakGain, t0 + 0.018);
+      master.gain.exponentialRampToValueAtTime(0.0008, t0 + durationSec);
+      master.connect(ctx.destination);
+      for (const f of freqs) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t0);
+        const bodyGain = ctx.createGain();
+        bodyGain.gain.setValueAtTime(0.5, t0);
+        osc.connect(bodyGain);
+        bodyGain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + durationSec + 0.04);
+
+        // Subtle Rhodes bell tine harmonic (rapid 90ms decay)
+        const tine = ctx.createOscillator();
+        tine.type = "triangle";
+        tine.frequency.setValueAtTime(f * 3, t0);
+        const tineGain = ctx.createGain();
+        tineGain.gain.setValueAtTime(0.045, t0);
+        tineGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.095);
+        tine.connect(tineGain);
+        tineGain.connect(master);
+        tine.start(t0);
+        tine.stop(t0 + 0.12);
+      }
+    };
+    // Warm 2-note pentatonic cadence: C5+G5 -> E5+A5
+    playRhodesDyad([523.25, 783.99], 0.0, 1.05, 0.11);
+    playRhodesDyad([659.25, 880.0], 0.21, 1.35, 0.12);
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try {
+          if (typeof ctx.close === "function") ctx.close();
+        } catch (_) {}
+      }, 1800);
+    }
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -638,8 +702,9 @@ class AuditDetailsModal extends Modal {
 }
 
 class QuickStartModal extends Modal {
-  constructor(app) {
+  constructor(app, plugin = null) {
     super(app);
+    this.plugin = plugin;
   }
   onOpen() {
     const { contentEl } = this;
@@ -647,24 +712,24 @@ class QuickStartModal extends Modal {
     contentEl.createEl("h2", { text: "🧠 Taxonomy PDF Triage — 60-Second Quick Start" });
     const sections = [
       [
-        "1. Two-Pass Verbatim Workflow",
+        "1. Instant Zero-Download Live Playground",
+        "Click '🧪 Try 60-Second Live Playground' below to open a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs so you can test Alt+1..9 coding, ✨ AI Zing, Offline Visual Books, and collector themes right now — zero downloads or API key required for offline visuals.",
+      ],
+      [
+        "2. Two-Pass Verbatim Workflow",
         "Pass 1 reads each PDF chunk-by-chunk and verifies every quote verbatim against the PDF text layer using your active color taxonomy. Pass 2 synthesizes structured colored callouts, color-coded 🎯 Why It Matters blocks for each checked Research Objective, and Excalidraw / Shareable PDF Visual Books.",
       ],
       [
-        "2. Visual Book Layouts (Hover over Layout: to Preview)",
-        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.\n• Seminar Slide Deck (16:9): Paginated 5-slide committee presentation PDF (Title & Thesis, Framework & Methods, Key Findings, Gaps & Implications, Why It Matters) + Marp / Obsidian Slides .md.",
+        "3. Visual Book Layouts & Collector Atelier Themes",
+        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.\n• Seminar Slide Deck (16:9): Paginated 5-slide committee presentation PDF + Marp / Obsidian Slides .md.\n• Scholar Easter Egg (Epoché!): Press Alt+Shift+E (or rapid-click ✨ 5×) to unlock 4 collector Atelier themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave).",
       ],
       [
-        "3. Execution Controls (Pacing & 🎯 Re-Synthesize)",
-        "• Pacing: Pause inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.\n• 🎯 Re-Synthesize: Already triaged a paper? Click Re-Synthesize to reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with updated Objectives or a different Model in seconds.",
+        "4. Execution Controls (Pacing, 🎯 Re-Synthesize & Focus Chime)",
+        "• Pacing: Pause inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.\n• 🎯 Re-Synthesize: Reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with updated Objectives or a different Model in seconds.\n• Studio Focus Chime: Click the ✅ COMPLETE badge after a batch (or toggle in Settings) for a gentle WebAudio Rhodes pentatonic chime when background runs finish.",
       ],
       [
-        "4. Reusable Research Objectives & Methodology Packs",
-        "Click '⚙️ Manage / Create / Import Objectives…' to define custom lenses, attach vault notes or Zotero articles, distill a Framework Brief, and export/import portable Markdown Methodology Packs shared seamlessly between Obsidian and Zotero.",
-      ],
-      [
-        "5. Try-It-Out Starter Pack (CC-BY 4.0) & Walkthrough Video",
-        "Want a 2-minute sandbox? Download the free open-access CC-BY 4.0 Starter Pack (3 peer-reviewed PDFs + pre-primed dual-objective Methodology Pack) and watch the 60-second walkthrough on the Releases page.",
+        "5. 5 Built-In Discipline Methodology Presets",
+        "Click '📚 Browse Discipline Presets…' to load ready-made 9-slot codebooks + 2 pre-primed Research Objectives for Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, or Biomedical synthesis.",
       ],
     ];
     for (const [heading, body] of sections) {
@@ -673,13 +738,96 @@ class QuickStartModal extends Modal {
     }
     const linkRow = contentEl.createDiv({ cls: "tpt-modal-desc" });
     const relLink = linkRow.createEl("a", {
-      text: "📦 Open Starter Pack & Walkthrough Video (Shared Companion Releases)",
+      text: "📦 Open CC-BY PDF Starter Pack & Walkthrough Video (Shared Companion Releases)",
       href: "https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest",
     });
     relLink.setAttribute("target", "_blank");
     relLink.setAttribute("rel", "noopener noreferrer");
     const acts = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    if (this.plugin) {
+      const presetBtn = acts.createEl("button", { text: "📚 Browse Discipline Presets…" });
+      presetBtn.addEventListener("click", () => {
+        this.close();
+        this.plugin.openDisciplinePresetsModal();
+      });
+      const playBtn = acts.createEl("button", { text: "🧪 Try 60-Second Live Playground" });
+      playBtn.addEventListener("click", async () => {
+        this.close();
+        await this.plugin.launchLivePlayground();
+      });
+    }
     acts.createEl("button", { cls: "mod-cta", text: "Got It" }).addEventListener("click", () => this.close());
+  }
+}
+
+class DisciplinePresetGalleryModal extends Modal {
+  constructor(app, plugin, { onComplete = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.onComplete = typeof onComplete === "function" ? onComplete : null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass?.("tpt-preset-modal");
+    contentEl.createEl("h2", { text: "📚 Curated Discipline Methodology Presets" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Zero-PII starter packs with 9 tailored semantic color slots and 2 pre-primed Research Objectives. Import the full pack, only the Research Objectives, or only the 9-color Taxonomy.",
+    });
+
+    const gallery = contentEl.createDiv({ cls: "tpt-preset-gallery" });
+    const packs = typeof TriageCore.getBuiltinDisciplinePacks === "function" ? TriageCore.getBuiltinDisciplinePacks() : [];
+
+    for (const pack of packs) {
+      const card = gallery.createDiv({ cls: "tpt-preset-card" });
+      const head = card.createDiv({ cls: "tpt-preset-head" });
+      head.createDiv({ cls: "tpt-preset-title", text: `${pack.icon || "📚"} ${pack.title}` });
+      head.createSpan({ cls: "tpt-stat-pill", text: `${(pack.slots || []).length} slots · ${(pack.objectives || []).length} objectives` });
+      if (pack.summary) {
+        card.createDiv({ cls: "tpt-preset-desc", text: pack.summary });
+      }
+
+      const slotsRow = card.createDiv({ cls: "tpt-preset-slots" });
+      for (const s of pack.slots || []) {
+        const chip = slotsRow.createSpan({ cls: "tpt-preset-slot-chip" });
+        const dot = chip.createSpan({ cls: "tpt-preset-slot-dot" });
+        setCssVar(dot, "--tpt-swatch-color", s.hex || "#FFD400");
+        chip.createSpan({ text: `${s.num}. ${s.name}` });
+        setObsTip(chip, `${s.hex} — ${s.label || s.name}`);
+      }
+
+      const objsRow = card.createDiv({ cls: "tpt-preset-objs" });
+      for (const obj of pack.objectives || []) {
+        const oChip = objsRow.createSpan({ cls: "tpt-preset-obj-chip" });
+        const oDot = oChip.createSpan({ cls: "tpt-preset-slot-dot" });
+        setCssVar(oDot, "--tpt-swatch-color", obj.color || "#FFD400");
+        const lCount = Array.isArray(obj.lensEntries) ? obj.lensEntries.length : 0;
+        oChip.createSpan({ text: `🎯 ${obj.name}${lCount ? ` (${lCount} lenses)` : ""}` });
+        setObsTip(oChip, obj.objective || obj.name);
+      }
+
+      const actRow = card.createDiv({ cls: "tpt-preset-card-actions" });
+      const applyPack = async (scope) => {
+        try {
+          const md = TriageCore.buildDisciplinePackMarkdown(pack.id);
+          await this.plugin.importMethodologyText(md, { scope });
+          if (scope !== "objectives") {
+            await this.plugin.syncPaletteAcrossSuite({ pushOwn: true });
+          }
+          if (this.onComplete) this.onComplete(this.plugin.settings.researchProfiles);
+          this.close();
+        } catch (e) {
+          new Notice(`Preset import failed: ${e.message}`);
+        }
+      };
+      actRow.createEl("button", { text: "Import Full Pack", cls: "mod-cta" }).addEventListener("click", () => applyPack("both"));
+      actRow.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => applyPack("objectives"));
+      actRow.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => applyPack("palette"));
+    }
+
+    const footer = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
   }
 }
 
@@ -701,6 +849,12 @@ class MethodologyImportModal extends Modal {
 
     const pickRow = contentEl.createDiv({ cls: "tpt-profile-actions" });
     const pickBtn = pickRow.createEl("button", { text: "📄 Pick Vault .md Note…" });
+    const presetGalleryBtn = pickRow.createEl("button", { text: "📚 Browse 5 Discipline Presets…" });
+    presetGalleryBtn.addEventListener("click", () => {
+      const doneCb = this.onComplete;
+      this.close();
+      this.plugin.openDisciplinePresetsModal(doneCb);
+    });
     const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
     ta.placeholder = "Paste Research Objective Markdown, Taxonomy Codebook Markdown, Full Methodology Pack, or JSON — or click '📄 Pick Vault .md Note…' above…";
 
@@ -884,6 +1038,7 @@ class OfflineVisualBookModal extends Modal {
     sourceSummary,
     defaultLayout,
     defaultTheme,
+    themeOptions = null,
     defaultExportExcalidraw = true,
     defaultExportPdf = false,
     defaultIncludeTaxonomyKey = false,
@@ -896,6 +1051,13 @@ class OfflineVisualBookModal extends Modal {
     this.sourceSummary = sourceSummary;
     this.layout = defaultLayout || "bento";
     this.theme = defaultTheme || "auto";
+    this.themeOptions = Array.isArray(themeOptions) && themeOptions.length
+      ? themeOptions
+      : [
+          ["auto", "Match Obsidian"],
+          ["dark", "Dark"],
+          ["light", "Light"],
+        ];
     this.exportExcalidraw = Boolean(defaultExportExcalidraw);
     this.exportPdf = Boolean(defaultExportPdf);
     this.includeTaxonomyKey = Boolean(defaultIncludeTaxonomyKey);
@@ -963,16 +1125,14 @@ class OfflineVisualBookModal extends Modal {
 
     new Setting(contentEl)
       .setName("Canvas theme")
-      .addDropdown((dd) =>
-        dd
-          .addOption("auto", "Match Obsidian")
-          .addOption("dark", "Dark")
-          .addOption("light", "Light")
-          .setValue(this.theme)
-          .onChange((v) => {
-            this.theme = v;
-          })
-      );
+      .addDropdown((dd) => {
+        for (const [val, lbl] of this.themeOptions) {
+          dd.addOption(val, lbl);
+        }
+        dd.setValue(this.theme).onChange((v) => {
+          this.theme = v;
+        });
+      });
 
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
@@ -1013,9 +1173,11 @@ class TriagePreviewModal extends Modal {
     hasExcalidraw = true,
     visualBookLayout,
     visualBookTheme,
+    themeOptions = null,
     researchProfiles,
     activeResearchProfileId,
     onManageObjectives,
+    onBrowsePresets = null,
     onConfirm,
   }) {
     super(app);
@@ -1032,9 +1194,17 @@ class TriagePreviewModal extends Modal {
     this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
+    this.themeOptions = Array.isArray(themeOptions) && themeOptions.length
+      ? themeOptions
+      : [
+          ["auto", "Match Obsidian"],
+          ["dark", "Dark"],
+          ["light", "Light"],
+        ];
     this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles).filter((p) => !p.archived);
     this.activeResearchProfileId = String(activeResearchProfileId || "");
     this.onManageObjectives = typeof onManageObjectives === "function" ? onManageObjectives : null;
+    this.onBrowsePresets = typeof onBrowsePresets === "function" ? onBrowsePresets : null;
     this.selectedProfileIds = new Set(
       this.researchProfiles.filter((p) => p.enabled !== false).map((p) => p.id)
     );
@@ -1159,6 +1329,20 @@ class TriagePreviewModal extends Modal {
         })
       );
     }
+    if (this.onBrowsePresets) {
+      objSetting.addButton((b) =>
+        b.setButtonText("📚 Presets…").onClick(() => {
+          const prevIds = new Set(this.researchProfiles.map((p) => p.id));
+          this.onBrowsePresets((updated) => {
+            this.researchProfiles = TriageCore.normalizeResearchProfiles(updated).filter((p) => !p.archived);
+            for (const p of this.researchProfiles) {
+              if (p.enabled !== false && !prevIds.has(p.id)) this.selectedProfileIds.add(p.id);
+            }
+            renderPreviewObjectives();
+          });
+        })
+      );
+    }
     objSetting.addButton((b) =>
       b.setButtonText("? Guide").onClick(() => {
         new ObjectivesGuideModal(this.app).open();
@@ -1248,11 +1432,7 @@ class TriagePreviewModal extends Modal {
     const thmGrp = vbControls.createDiv({ cls: "tpt-vb-control-group" });
     thmGrp.createSpan({ text: "Theme:" });
     const thmSel = thmGrp.createEl("select", { cls: "dropdown" });
-    for (const [val, lbl] of [
-      ["auto", "Match Obsidian"],
-      ["dark", "Dark"],
-      ["light", "Light"],
-    ]) {
+    for (const [val, lbl] of this.themeOptions) {
       const opt = thmSel.createEl("option", { value: val, text: lbl });
       if (val === vbTheme) opt.selected = true;
     }
@@ -1431,9 +1611,16 @@ class BatchTriageModal extends Modal {
     // Live Provider & Model Switcher (auto-fetches local Ollama models & hides cloud presets when local)
     this.fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
     const swWrap = head.createDiv({ cls: "tpt-batch-switcher" });
+    const sparkleBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-sparkle-btn", text: "✨" });
+    setObsTip(sparkleBtn, "AI Triage Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(this.modalEl || this.contentEl, () => {
+        if (typeof this.populateThemeSelect === "function") this.populateThemeSelect();
+      });
+    });
     const quickStartBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-help-btn", text: "? Quick Start" });
-    setObsTip(quickStartBtn, "Open a plain-English 60-second walkthrough of Pass 1, Pass 2, Visual Layouts, Pacing, and Research Objectives");
-    quickStartBtn.addEventListener("click", () => new QuickStartModal(this.app).open());
+    setObsTip(quickStartBtn, "Open a plain-English 60-second walkthrough of the Live Playground, Pass 1 & 2, Visual Layouts, Pacing, and Presets");
+    quickStartBtn.addEventListener("click", () => new QuickStartModal(this.app, this.plugin).open());
 
     this.provSel = swWrap.createEl("select");
     setObsTip(this.provSel, "Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)");
@@ -1554,8 +1741,33 @@ class BatchTriageModal extends Modal {
     this.progPanelEl.createDiv({ cls: "tpt-prog-kicker", text: "Triage Progress" });
     this.completeBannerEl = this.progPanelEl.createDiv({ cls: "tpt-complete-banner" });
     this.completeBannerEl.hidden = true;
-    this.completeBadgeEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-badge", text: "✅ COMPLETE" });
+    this.completeBadgeEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-badge is-clickable", text: "✅ COMPLETE" });
+    this.syncCompleteBadgeChimeState = (kind = "ok") => {
+      if (!this.completeBadgeEl) return;
+      const chimeIcon = this.plugin.settings.focusChimeEnabled ? " 🔔" : " 🔕";
+      this.completeBadgeEl.setText(kind === "ok" ? `✅ COMPLETE${chimeIcon}` : `⚠️ FINISHED WITH ISSUES${chimeIcon}`);
+      setObsTip(
+        this.completeBadgeEl,
+        this.plugin.settings.focusChimeEnabled
+          ? "Studio Focus Chime ON (plays warm WebAudio Rhodes chord when batches finish — click to mute)"
+          : "Studio Focus Chime muted (click to enable warm WebAudio Rhodes chord on batch completion)"
+      );
+    };
+    this.completeBadgeEl.addEventListener("click", async () => {
+      this.plugin.settings.focusChimeEnabled = !this.plugin.settings.focusChimeEnabled;
+      await this.plugin.saveSettings();
+      const isWarn = this.progPanelEl?.classList?.contains?.("is-complete-warn");
+      this.syncCompleteBadgeChimeState(isWarn ? "warn" : "ok");
+      if (this.plugin.settings.focusChimeEnabled) {
+        this.plugin.playStudioFocusChime({ force: true });
+        new Notice("🔔 Studio Focus Chime enabled for batch completion.");
+      } else {
+        new Notice("🔕 Studio Focus Chime muted.");
+      }
+    });
     this.completeTextEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-text", text: "" });
+    this.milestoneAphorismEl = this.completeBannerEl.createDiv({ cls: "tpt-milestone-aphorism" });
+    this.milestoneAphorismEl.hidden = true;
 
     const progTop = this.progPanelEl.createDiv({ cls: "tpt-batch-prog-top" });
     const initialTriagedCount = targets.filter((t) => t.alreadyTriaged).length;
@@ -1765,6 +1977,14 @@ class BatchTriageModal extends Modal {
     const objLbl = objHead.createSpan({ cls: "tpt-profile-sublabel tpt-obj-kicker", text: "🎯 Research Objectives / Project Lenses" });
     setObsTip(objLbl, "Checked Research Objectives generate color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence");
     const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnPresetsObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "📚 Browse Discipline Presets…" });
+    setObsTip(this.btnPresetsObj, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    this.btnPresetsObj.addEventListener("click", () => {
+      const prevIds = new Set(TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles).map((p) => p.id));
+      this.plugin.openDisciplinePresetsModal((updated) => {
+        this.renderObjectivesChips(updated, { autoSelectNew: true, prevIds });
+      });
+    });
     this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create / Import Objectives…" });
     setObsTip(this.btnManageObj, "Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs");
     const guideBtn = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
@@ -2022,18 +2242,22 @@ class BatchTriageModal extends Modal {
     this.bindLayoutPreviewPopover(layField, layoutPop, eyeBtn);
 
     const thmLbl = row2.createEl("label", { cls: "tpt-batch-field" });
-    setObsTip(thmLbl, "Choose Auto, Dark, or Light background theme for Visual Books");
+    setObsTip(thmLbl, "Choose Auto, Dark, Light, or unlocked Atelier Collector themes for Visual Books");
     thmLbl.createSpan({ text: "Theme: " });
     this.themeSel = thmLbl.createEl("select");
-    for (const [val, txt] of [
-      ["auto", "Auto"],
-      ["dark", "Dark"],
-      ["light", "Light"],
-    ]) {
-      const opt = this.themeSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.themeSel.value = this.plugin.settings.visualBookTheme || "auto";
+    this.populateThemeSelect = () => {
+      if (!this.themeSel) return;
+      const cur = this.themeSel.value || this.plugin.settings.visualBookTheme || "auto";
+      this.themeSel.empty();
+      const opts = this.plugin.getVisualBookThemeOptions({ shortAuto: true, currentTheme: cur });
+      const valid = new Set(opts.map(([v]) => v));
+      for (const [val, txt] of opts) {
+        const opt = this.themeSel.createEl("option", { text: txt });
+        opt.value = val;
+      }
+      this.themeSel.value = valid.has(cur) ? cur : "auto";
+    };
+    this.populateThemeSelect();
 
     const rowDocs = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
     const visKeyLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
@@ -2760,6 +2984,7 @@ class BatchTriageModal extends Modal {
       this.mdDensitySel,
       this.mdTipCb,
       this.mdPermitLayerCb,
+      this.btnPresetsObj,
       this.btnManageObj,
       this.btnAddToQueue,
       this.btnClearTriage,
@@ -2930,15 +3155,71 @@ class BatchTriageModal extends Modal {
     this.progPanelEl.removeClass("is-complete-ok", "is-complete-warn");
     if (this.queueCardEl) this.queueCardEl.removeClass("is-complete-ok", "is-complete-warn");
     if (!kind) {
-      if (this.completeBannerEl) this.completeBannerEl.hidden = true;
+      if (this.completeBannerEl) {
+        this.completeBannerEl.hidden = true;
+        this.completeBannerEl.removeClass("is-milestone-shimmer");
+      }
+      if (this.milestoneAphorismEl) this.milestoneAphorismEl.hidden = true;
       return;
     }
     const cls = kind === "ok" ? "is-complete-ok" : "is-complete-warn";
     this.progPanelEl.addClass(cls);
     if (this.queueCardEl) this.queueCardEl.addClass(cls);
     if (this.completeBannerEl) this.completeBannerEl.hidden = false;
-    if (this.completeBadgeEl) this.completeBadgeEl.setText(kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES");
+    if (typeof this.syncCompleteBadgeChimeState === "function") {
+      this.syncCompleteBadgeChimeState(kind);
+    } else if (this.completeBadgeEl) {
+      this.completeBadgeEl.setText(kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES");
+    }
     if (this.completeTextEl) this.completeTextEl.setText(bannerText || "");
+  }
+
+  triggerMilestoneBannerShimmer(aphorismText) {
+    if (!this.completeBannerEl || !aphorismText) return;
+    try {
+      this.completeBannerEl.querySelectorAll?.(".tpt-milestone-svg")?.forEach?.((n) => n.remove());
+      if (typeof document !== "undefined" && typeof document.createElementNS === "function") {
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", "0 0 360 44");
+        svg.setAttribute("preserveAspectRatio", "none");
+        svg.setAttribute("class", "tpt-milestone-svg");
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("d", "M 12 32 L 78 12 L 154 28 L 236 10 L 312 26 L 348 14");
+        path.setAttribute("class", "tpt-milestone-path");
+        svg.appendChild(path);
+        for (const [cx, cy] of [[12, 32], [78, 12], [154, 28], [236, 10], [312, 26], [348, 14]]) {
+          const star = document.createElementNS(NS, "circle");
+          star.setAttribute("cx", String(cx));
+          star.setAttribute("cy", String(cy));
+          star.setAttribute("r", "2.4");
+          star.setAttribute("class", "tpt-milestone-star");
+          svg.appendChild(star);
+        }
+        this.completeBannerEl.appendChild(svg);
+        if (typeof setTimeout === "function") {
+          setTimeout(() => {
+            try {
+              svg.remove();
+            } catch (_) {}
+          }, 2250);
+        }
+      }
+      this.completeBannerEl.removeClass("is-milestone-shimmer");
+      void this.completeBannerEl.offsetWidth;
+      this.completeBannerEl.addClass("is-milestone-shimmer");
+    } catch (_) {}
+
+    if (this.milestoneAphorismEl) {
+      this.milestoneAphorismEl.empty();
+      this.milestoneAphorismEl.hidden = false;
+      this.milestoneAphorismEl.createSpan({ cls: "tpt-milestone-aphorism-text", text: `✦ ${aphorismText}` });
+      const disBtn = this.milestoneAphorismEl.createEl("button", { cls: "tpt-mini-btn tpt-milestone-dismiss", text: "×" });
+      setObsTip(disBtn, "Dismiss milestone note");
+      disBtn.addEventListener("click", () => {
+        this.milestoneAphorismEl.hidden = true;
+      });
+    }
   }
 
   setRowAuditBadge(r, audit) {
@@ -3549,7 +3830,7 @@ class BatchTriageModal extends Modal {
             scopeName,
             dateISO: new Date().toISOString().slice(0, 10),
             timestampISO: new Date().toISOString(),
-            pluginVersion: this.plugin.manifest?.version || "1.9.0",
+            pluginVersion: this.plugin.manifest?.version || "1.10.0",
             provider: cfg.provider,
             model: cfg.model,
             mode,
@@ -3624,6 +3905,15 @@ class BatchTriageModal extends Modal {
             `${this.totals.done - this.totals.errors}/${this.totals.total} succeeded · ${this.totals.errors} error${this.totals.errors === 1 ? "" : "s"} (click Details… on red rows)`
           );
         }
+        if (doneItems.length > 0) {
+          const ms = await this.plugin.recordTriagedPapersAndCheckMilestone(doneItems.length, { showNotice: false });
+          if (ms && ms.aphorism) {
+            this.triggerMilestoneBannerShimmer(ms.aphorism);
+          }
+        }
+        if (this.plugin.settings.focusChimeEnabled) {
+          this.plugin.playStudioFocusChime();
+        }
       }
     }
   }
@@ -3645,9 +3935,93 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  renderSuiteHealthStrip(containerEl) {
+    const status = this.plugin.getSuiteHealthStatus();
+    const strip = containerEl.createDiv({ cls: "tpt-suite-strip" });
+    const top = strip.createDiv({ cls: "tpt-suite-strip-top" });
+    const pills = top.createDiv({ cls: "tpt-suite-pills" });
+    for (const comp of status.companions) {
+      const pill = pills.createSpan({
+        cls: `tpt-suite-pill${comp.active ? " is-active" : ""}`,
+      });
+      pill.createSpan({ cls: "tpt-suite-dot" });
+      pill.createSpan({
+        text: `${comp.label}${comp.version ? ` v${comp.version}` : ""}`,
+      });
+      setObsTip(pill, comp.tooltip);
+    }
+    top.createSpan({
+      cls: "tpt-suite-provider",
+      text: `AI Provider: ${status.providerSummary}`,
+    });
+
+    const acts = strip.createDiv({ cls: "tpt-suite-actions" });
+    const sparkleBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn tpt-sparkle-btn",
+      text: "✨",
+    });
+    setObsTip(
+      sparkleBtn,
+      this.plugin.isAtelierUnlocked()
+        ? "Atelier Collector Themes unlocked! (Click 5× or press Alt+Shift+E to shimmer)"
+        : "Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"
+    );
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(strip, () => this.display());
+    });
+
+    const syncBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "🔄 Sync Palette Across Suite",
+    });
+    setObsTip(syncBtn, "Synchronize your 9-slot semantic color palette across Note-Taker, PDF Triage, and Constellation");
+    syncBtn.addEventListener("click", async () => {
+      const n = await this.plugin.syncPaletteAcrossSuite();
+      new Notice(
+        n > 0
+          ? `Synced 9-slot taxonomy palette across ${n} companion plugin${n === 1 ? "" : "s"}.`
+          : "Palette ready (install Taxonomy Note-Taker or Constellation for cross-suite sync)."
+      );
+      this.display();
+    });
+
+    const presetBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "📚 Discipline Presets",
+    });
+    setObsTip(presetBtn, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetBtn.addEventListener("click", () => {
+      this.plugin.openDisciplinePresetsModal(() => this.display());
+    });
+
+    const playBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "🧪 Try 60-Second Live Playground",
+    });
+    setObsTip(playBtn, "Create & open a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs — zero downloads required");
+    playBtn.addEventListener("click", async () => {
+      await this.plugin.launchLivePlayground();
+    });
+
+    const qsBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn tpt-help-btn",
+      text: "? Quick Start",
+    });
+    qsBtn.addEventListener("click", () => {
+      new QuickStartModal(this.app, this.plugin).open();
+    });
+  }
+
   display() {
     const { containerEl } = this;
     containerEl.empty();
+
+    this.renderSuiteHealthStrip(containerEl);
 
     new Setting(containerEl).setName("Privacy").setHeading();
     const priv = containerEl.createDiv({ cls: "tpt-privacy-box" });
@@ -4037,6 +4411,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .addButton((b) =>
         b.setButtonText("Copy palette JSON").onClick(async () => {
           await this.plugin.copyPaletteJson();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("📚 Discipline Presets…").onClick(() => {
+          this.plugin.openDisciplinePresetsModal(() => this.display());
         })
       )
       .addButton((b) =>
@@ -4451,16 +4830,65 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Canvas theme")
-      .addDropdown((dd) =>
-        dd
-          .addOption("auto", "Match Obsidian theme")
-          .addOption("dark", "Dark canvas")
-          .addOption("light", "Light paper canvas")
-          .setValue(this.plugin.settings.visualBookTheme)
-          .onChange(async (v) => {
-            this.plugin.settings.visualBookTheme = v;
+      .setDesc(
+        this.plugin.isAtelierUnlocked()
+          ? "Includes 4 unlocked Atelier Collector Visual Book themes (Cyanotype, Parchment, Bauhaus, Synthwave)."
+          : "Choose Match Obsidian, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier themes)."
+      )
+      .addDropdown((dd) => {
+        for (const [val, lbl] of this.plugin.getVisualBookThemeOptions({
+          currentTheme: this.plugin.settings.visualBookTheme,
+        })) {
+          dd.addOption(val, lbl);
+        }
+        dd.setValue(this.plugin.settings.visualBookTheme).onChange(async (v) => {
+          this.plugin.settings.visualBookTheme = v;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    if (this.plugin.isAtelierUnlocked()) {
+      new Setting(containerEl)
+        .setName("Show Atelier Collector Visual Book themes")
+        .setDesc("Display the 4 museum-grade Atelier themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave) in theme pickers.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (v) => {
+            this.plugin.settings.showAtelierThemes = v;
+            if (!v && VisualBookCore.ATELIER_THEME_IDS.includes(String(this.plugin.settings.visualBookTheme || "").toLowerCase())) {
+              this.plugin.settings.visualBookTheme = "auto";
+            }
             await this.plugin.saveSettings();
+            this.plugin.propagateAtelierStateToSuite(true, v);
+            this.display();
           })
+        );
+    }
+
+    new Setting(containerEl)
+      .setName("Milestone Constellation Shimmer & scholarly aphorisms")
+      .setDesc(
+        `Traces a subtle 2-second golden constellation shimmer across the completion banner on your 10th, 50th, and 100th triaged paper (total triaged so far: ${Number(this.plugin.settings.totalTriagedCount) || 0}).`
+      )
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.enableMilestoneShimmer !== false).onChange(async (v) => {
+          this.plugin.settings.enableMilestoneShimmer = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Studio Focus Chime on batch completion")
+      .setDesc("Synthesizes a quiet, pure-WebAudio 2-note Rhodes pentatonic chord when a background batch completes (zero audio files; muted by default; also toggleable by clicking the ✅ COMPLETE badge).")
+      .addButton((b) =>
+        b.setButtonText("▶ Preview Chime").onClick(() => {
+          this.plugin.playStudioFocusChime({ force: true });
+        })
+      )
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.focusChimeEnabled).onChange(async (v) => {
+          this.plugin.settings.focusChimeEnabled = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
@@ -4667,6 +5095,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "manage-research-objectives",
       name: "🎯 Manage Research Objectives / Project Lenses…",
       callback: () => this.openResearchObjectivesModal(),
+    });
+
+    this.addCommand({
+      id: "browse-discipline-presets",
+      name: "📚 Browse Discipline Methodology Presets…",
+      callback: () => this.openDisciplinePresetsModal(),
+    });
+
+    this.addCommand({
+      id: "launch-live-playground",
+      name: "🧪 Launch 60-Second Live Playground (Zero-Download Sandbox)",
+      callback: () =>
+        this.launchLivePlayground().catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Playground failed: ${e.message}`);
+        }),
+    });
+
+    this.addCommand({
+      id: "unlock-atelier-epoche",
+      name: "✨ Epoché: Unlock Atelier Collector Visual Book Themes",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "E" }],
+      callback: () => {
+        this.unlockAtelierThemes();
+      },
     });
 
     this.addCommand({
@@ -4998,6 +5451,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
     }
     this.settings.researchProfiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+    this.settings.totalTriagedCount = Math.max(0, Math.floor(Number(this.settings.totalTriagedCount) || 0));
+    if (!Array.isArray(this.settings.shownMilestones)) {
+      this.settings.shownMilestones = [];
+    }
+    if (globalThis.__ASSTROLE_ATELIER_UNLOCKED__ === true && !this.settings.atelierUnlocked) {
+      this.settings.atelierUnlocked = true;
+      dirty = true;
+    } else if (this.settings.atelierUnlocked) {
+      globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    }
     if (dirty) {
       try {
         await this.saveData(this.settings);
@@ -5486,6 +5949,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (!this.settings.activeResearchProfileId) this.settings.activeResearchProfileId = nextId;
       await this.saveSettings();
       refresh();
+    });
+    const presetBtn = toolbar.createEl("button", { text: "📚 Browse Discipline Presets…" });
+    setObsTip(presetBtn, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetBtn.addEventListener("click", () => {
+      this.openDisciplinePresetsModal(() => refresh());
     });
     const impBtn = toolbar.createEl("button", { text: "📂 Import (.md / Note / Pack / JSON)…" });
     setObsTip(impBtn, "Import an Objective (.md), Full Methodology Pack, Batch Report, or JSON — selectively import Objectives, Taxonomy, or Both");
@@ -7121,9 +7589,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
+        onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
@@ -7221,6 +7691,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+          }
+          await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
+          if (this.settings.focusChimeEnabled) {
+            this.playStudioFocusChime();
           }
         },
       }).open();
@@ -7365,9 +7839,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
+        onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
@@ -7498,6 +7974,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             if (action === "apply" && canPushHighlights) {
               new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
             }
+          }
+          await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
+          if (this.settings.focusChimeEnabled) {
+            this.playStudioFocusChime();
           }
         },
       }).open();
@@ -7785,7 +8265,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   resolveEffectiveVisualBookTheme(pref) {
     const p = String(pref || this.settings.visualBookTheme || "auto").toLowerCase();
-    if (p === "dark" || p === "light") return p;
+    if (
+      p === "dark" ||
+      p === "light" ||
+      p === "cyanotype" ||
+      p === "parchment" ||
+      p === "bauhaus" ||
+      p === "synthwave"
+    ) {
+      return p;
+    }
     try {
       if (typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light")) {
         return "light";
@@ -8494,6 +8983,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       sourceSummary: sourceLabel,
       defaultLayout: this.settings.visualBookLayout,
       defaultTheme: this.settings.visualBookTheme,
+      themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
       defaultExportExcalidraw: hasExcalidraw,
       defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
       defaultIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
@@ -8581,6 +9071,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         sourceSummary: "Taxonomy Digest (Layer 1)",
         defaultLayout: this.settings.visualBookLayout,
         defaultTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         defaultExportExcalidraw: hasExcalidraw,
         defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
         hasExcalidraw,
@@ -8672,6 +9163,248 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } else {
       await this.analyzeZoteroPdf(zCtx, { forceVisualBook: true });
     }
+  }
+
+  // ── v1.10.0 Atelier Collector Themes, Milestones, Focus Chime, Presets & Playground ──
+
+  isAtelierUnlocked() {
+    return Boolean(this.settings.atelierUnlocked || globalThis.__ASSTROLE_ATELIER_UNLOCKED__);
+  }
+
+  isAtelierThemesVisible(currentTheme = "") {
+    const cur = String(currentTheme || "").toLowerCase();
+    const atelierIds = Array.isArray(VisualBookCore.ATELIER_THEME_IDS)
+      ? VisualBookCore.ATELIER_THEME_IDS
+      : ["cyanotype", "parchment", "bauhaus", "synthwave"];
+    if (atelierIds.includes(cur)) return true;
+    return this.isAtelierUnlocked() && this.settings.showAtelierThemes !== false;
+  }
+
+  getVisualBookThemeOptions({ shortAuto = false, currentTheme = "" } = {}) {
+    const opts = [
+      ["auto", shortAuto ? "Auto" : "Match Obsidian theme"],
+      ["dark", shortAuto ? "Dark" : "Dark canvas"],
+      ["light", shortAuto ? "Light" : "Light paper canvas"],
+    ];
+    if (this.isAtelierThemesVisible(currentTheme)) {
+      opts.push(
+        ["cyanotype", "📐 1890s Blueprint Cyanotype"],
+        ["parchment", "📜 Illuminated Manuscript Parchment"],
+        ["bauhaus", "🟥 Swiss Bauhaus Grid"],
+        ["synthwave", "🌃 Obsidian Synthwave"]
+      );
+    }
+    return opts;
+  }
+
+  propagateAtelierStateToSuite(unlocked, showThemes = true) {
+    if (unlocked) globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    const plugins = this.app?.plugins?.plugins || {};
+    for (const id of ["taxonomy-notetaker", "taxonomy-constellation"]) {
+      const p = plugins[id];
+      if (p && p.settings) {
+        p.settings.atelierUnlocked = Boolean(unlocked);
+        p.settings.showAtelierThemes = Boolean(showThemes);
+        if (typeof p.saveSettings === "function") {
+          Promise.resolve(p.saveSettings()).catch(() => {});
+        }
+      }
+    }
+  }
+
+  playPrismaticShimmer(targetEl = null) {
+    const el =
+      targetEl ||
+      (typeof document !== "undefined" && typeof document.querySelector === "function"
+        ? document.querySelector(".tpt-suite-strip")
+        : null);
+    if (!el || !el.classList) return;
+    el.classList.remove("is-prismatic-shimmer");
+    void el.offsetWidth;
+    el.classList.add("is-prismatic-shimmer");
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try {
+          el.classList.remove("is-prismatic-shimmer");
+        } catch (_) {}
+      }, 1550);
+    }
+  }
+
+  async unlockAtelierThemes({ targetEl = null, silent = false } = {}) {
+    const wasUnlocked = this.isAtelierUnlocked();
+    this.settings.atelierUnlocked = true;
+    this.settings.showAtelierThemes = true;
+    await this.saveSettings();
+    this.propagateAtelierStateToSuite(true, true);
+    this.playPrismaticShimmer(targetEl);
+    if (!silent) {
+      new Notice(
+        wasUnlocked
+          ? "✨ Epoché! Atelier Collector Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
+          : "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes across the Researcher Suite!",
+        5500
+      );
+    }
+    return true;
+  }
+
+  recordSparkleClick(targetEl = null, onUnlocked = null) {
+    const now = Date.now();
+    this._sparkleTapTimes = (this._sparkleTapTimes || []).filter((t) => now - t <= 2200);
+    this._sparkleTapTimes.push(now);
+    if (this._sparkleTapTimes.length >= 5) {
+      this._sparkleTapTimes = [];
+      this.unlockAtelierThemes({ targetEl })
+        .then(() => {
+          if (typeof onUnlocked === "function") onUnlocked();
+        })
+        .catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  playStudioFocusChime({ force = false } = {}) {
+    if (!force && !this.settings.focusChimeEnabled) return false;
+    return synthesizeStudioFocusChime();
+  }
+
+  async recordTriagedPapersAndCheckMilestone(addedCount = 1, { showNotice = false } = {}) {
+    const inc = Math.max(0, Math.floor(Number(addedCount) || 0));
+    if (!inc) return null;
+    const prev = Math.max(0, Math.floor(Number(this.settings.totalTriagedCount) || 0));
+    const next = prev + inc;
+    this.settings.totalTriagedCount = next;
+    const shown = Array.isArray(this.settings.shownMilestones) ? this.settings.shownMilestones : [];
+    const hit =
+      typeof TriageCore.resolveTriageMilestone === "function"
+        ? TriageCore.resolveTriageMilestone(prev, next, shown, next)
+        : null;
+    if (hit && !shown.includes(hit.milestone)) {
+      this.settings.shownMilestones = [...shown, hit.milestone];
+    }
+    await this.saveSettings();
+    if (!hit || this.settings.enableMilestoneShimmer === false) return null;
+    if (showNotice && hit.aphorism) {
+      new Notice(`✦ ${hit.aphorism}`, 6500);
+    }
+    return hit;
+  }
+
+  openDisciplinePresetsModal(onComplete = null) {
+    const modal = new DisciplinePresetGalleryModal(this.app, this, { onComplete });
+    modal.open();
+    return modal;
+  }
+
+  getSuiteHealthStatus() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const bridgePlugin =
+      plugins["zotlit-zotflow-bridge"] ||
+      plugins["obsidian-zotlit-zotflow-bridge"] ||
+      plugins["zotflow"] ||
+      null;
+    const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const constPlugin = plugins["taxonomy-constellation"] || null;
+
+    const companions = [
+      {
+        id: "bridge",
+        label: "Bridge",
+        active: Boolean(bridgePlugin),
+        version: bridgePlugin?.manifest?.version || "",
+        tooltip: bridgePlugin
+          ? "Zotero ⇄ Obsidian literature bridge active"
+          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+      },
+      {
+        id: "notetaker",
+        label: "Note-Taker",
+        active: Boolean(ntPlugin),
+        version: ntPlugin?.manifest?.version || "",
+        tooltip: ntPlugin
+          ? "Taxonomy Note-Taker active (floating 9-slot semantic palette & Summary Cards)"
+          : "Optional: install Taxonomy Note-Taker for Alt+1..9 live manual coding & below-selection ✨ Zing bar",
+      },
+      {
+        id: "triage",
+        label: "Triage",
+        active: true,
+        version: this.manifest?.version || "1.10.0",
+        tooltip: "Taxonomy PDF Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
+      },
+      {
+        id: "constellation",
+        label: "Constellation",
+        active: Boolean(constPlugin),
+        version: constPlugin?.manifest?.version || "",
+        tooltip: constPlugin
+          ? "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)"
+          : "Optional: install Taxonomy Constellation for cross-corpus synthesis & Swanson bridge discovery",
+      },
+    ];
+
+    const cfg = this.getLlmConfig();
+    let providerSummary = "";
+    if (cfg.provider === "anthropic") {
+      providerSummary = `Anthropic Claude (${cfg.model})`;
+    } else if (cfg.provider === "openai") {
+      providerSummary = `${TriageCore.isLocalLLM(cfg) ? "Local LLM" : "OpenAI-Compatible"} (${cfg.model})`;
+    } else {
+      providerSummary = `Google Gemini (${cfg.model})`;
+    }
+    return { companions, providerSummary };
+  }
+
+  async syncPaletteAcrossSuite({ pushOwn = false } = {}) {
+    const plugins = this.app?.plugins?.plugins || {};
+    const nt = plugins["taxonomy-notetaker"];
+    let synced = 0;
+
+    if (nt && !pushOwn && this.settings.paletteSource === "auto" && Array.isArray(nt.settings?.slots)) {
+      await this.syncPaletteFromNoteTaker();
+      synced++;
+    } else if (nt && Array.isArray(nt.settings?.slots)) {
+      const tax = this.resolveActiveTaxonomy();
+      for (const s of tax.slots) {
+        const dst = nt.settings.slots.find((x) => String(x.num) === String(s.num));
+        if (dst) {
+          dst.hex = s.hex;
+          dst.name = s.name;
+          dst.label = s.label || "";
+        }
+      }
+      if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      synced++;
+    }
+
+    const constellation = plugins["taxonomy-constellation"];
+    if (constellation) {
+      const tax = this.resolveActiveTaxonomy();
+      const payload = TriageCore.buildPaletteJSON(tax.slots, { researchProfiles: this.settings.researchProfiles });
+      if (typeof constellation.refreshCompanionPalette === "function") {
+        await constellation.refreshCompanionPalette(payload);
+      }
+      synced++;
+    }
+    return synced;
+  }
+
+  async launchLivePlayground() {
+    const tax = this.resolveActiveTaxonomy();
+    const md =
+      typeof TriageCore.buildPlaygroundSampleMarkdown === "function"
+        ? TriageCore.buildPlaygroundSampleMarkdown({ taxonomy: tax })
+        : "# 🧪 60-Second Researcher Suite Playground\n";
+    const file = await this.writeVaultMarkdownFile(
+      "_Taxonomy_Playground",
+      "60-Second Researcher Suite Playground",
+      md,
+      { openAfter: true }
+    );
+    new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, Offline Visual Book, or Alt+Shift+E!");
+    return file;
   }
 }
 

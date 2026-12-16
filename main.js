@@ -5734,6 +5734,412 @@ const TriageCore = (() => {
     };
   }
 
+  // ── v1.10.0 Curated Zero-PII Discipline Methodology Packs, Milestones & Playground ──
+
+  const BUILTIN_DISCIPLINE_PACKS = [
+    {
+      id: "experimental-cognitive-psychology",
+      icon: "🧠",
+      name: "Experimental & Cognitive Psychology",
+      discipline: "Psychology & Behavioral Sciences",
+      summary: "9-slot experimental coding palette + 2 pre-primed objectives for cognitive mechanisms, internal validity, power, and replication boundaries.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Hypothesis", label: "Primary directional predictions, preregistered aims, and central claims" },
+        { num: "2", hex: "#F19837", name: "Confounds & Moderators", label: "Boundary conditions, demand characteristics, and alternative explanations" },
+        { num: "3", hex: "#FF6666", name: "Nulls & Replication Risk", label: "Failed replications, underpowered cells, and reversal warnings" },
+        { num: "4", hex: "#5FB236", name: "Empirical Effects", label: "Observed effect sizes, confidence intervals, manipulation checks, and outcomes" },
+        { num: "5", hex: "#2EA8E5", name: "Cognitive Mechanism", label: "Latent constructs, process models, mediators, and theoretical architecture" },
+        { num: "6", hex: "#9956BE", name: "Design & Stimuli", label: "Sample size, randomization, task paradigm, stimuli, and exclusion rules" },
+        { num: "7", hex: "#E56EEE", name: "Ecological & Open Gaps", label: "Unresolved mechanism questions, cross-cultural transfer, and longitudinal gaps" },
+        { num: "8", hex: "#7E8386", name: "Prior Paradigm Context", label: "Classic benchmark tasks, meta-analytic baselines, and historical lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Operational Definition", label: "Exact measurement scale, response-time cutoffs, and scoring formulas" },
+      ],
+      profiles: [
+        {
+          id: "preset_psych_mechanism",
+          name: "Cognitive Mechanism & Internal Validity",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Evaluate how experimental manipulations isolate the target cognitive process from task artifacts and competing explanations.",
+          contextBrief: "Prioritizes clear causal chain evidence: whether manipulation checks confirm construct activation, whether process-tracing or mediation distinguishes competing cognitive models, and whether stimulus controls rule out perceptual or response-bias confounds.",
+          lensEntries: [
+            { name: "Construct & Manipulation Fidelity", description: "How cleanly the experimental task operationalizes the target cognitive construct" },
+            { name: "Process & Mediator Evidence", description: "Behavioral, computational, or physiological evidence isolating the underlying mechanism" },
+            { name: "Competing Explanations", description: "Rival accounts such as speed-accuracy trade-offs, demand effects, or stimulus familiarity" },
+          ],
+        },
+        {
+          id: "preset_psych_replication",
+          name: "Statistical Power & Generalizability",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Assess effect stability, sample adequacy, and boundary conditions across populations and ecological settings.",
+          contextBrief: "Examines statistical precision (sample power, effect-size intervals, multiple-comparison discipline) alongside external validity constraints across participant demographics, task modalities, and naturalistic decision environments.",
+          lensEntries: [
+            { name: "Power & Effect Precision", description: "Sample adequacy, effect magnitude, variance, and sensitivity analyses" },
+            { name: "Boundary Moderators", description: "Task parameters or individual differences where the effect attenuates or reverses" },
+            { name: "Ecological Transfer", description: "Extent to which laboratory task performance generalizes to real-world settings" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "qualitative-phenomenology-rta",
+      icon: "🪶",
+      name: "Qualitative Phenomenology & Reflexive Thematic Analysis",
+      discipline: "Qualitative Inquiry & Interpretive Social Science",
+      summary: "Interpretive 9-slot palette + 2 pre-primed objectives for lived-experience meaning-making, positionality, thick description, and negative cases.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Salient Lived Anchor", label: "Core experiential turning points and central interpretive insights" },
+        { num: "2", hex: "#F19837", name: "Tensions & Reflexivity", label: "Ambivalence, researcher positionality, contradiction, and interpretive doubt" },
+        { num: "3", hex: "#FF6666", name: "Rupture & Divergent Case", label: "Disconfirming accounts, negative cases, and structural breakdowns" },
+        { num: "4", hex: "#5FB236", name: "Emergent Themes", label: "Developed thematic patterns, situated meanings, and cross-participant resonances" },
+        { num: "5", hex: "#2EA8E5", name: "Sensitizing Concepts", label: "Phenomenological, hermeneutic, or sociocultural theoretical lenses" },
+        { num: "6", hex: "#9956BE", name: "Elicitation & Analytic Craft", label: "Interview/ethnographic design, purposive sampling, coding, and bracketing" },
+        { num: "7", hex: "#E56EEE", name: "Silences & Unasked Openings", label: "Unvoiced populations, temporal blind spots, and directions for deeper inquiry" },
+        { num: "8", hex: "#7E8386", name: "Lifeworld & Archive Context", label: "Institutional setting, historical milieu, and situated background" },
+        { num: "9", hex: "#FFFFFF", name: "Verbatim Voice Standout", label: "Vivid participant idioms, metaphors, and direct experiential expressions" },
+      ],
+      profiles: [
+        {
+          id: "preset_qual_lifeworld",
+          name: "Lived Experience & Situated Meaning-Making",
+          enabled: true,
+          color: "#E56EEE",
+          objective: "Explore how participants construct, negotiate, and narrate meaning within their concrete social and material lifeworlds.",
+          contextBrief: "Focuses on rich experiential texture rather than variable reduction: how embodied routines, institutional encounters, and intersubjective norms shape participants' lived sense-making, identity work, and moments of aporia or transition.",
+          lensEntries: [
+            { name: "Embodied Lifeworld Texture", description: "Concrete sensory, temporal, and relational dimensions of participants' accounts" },
+            { name: "Identity & Meaning Negotiation", description: "How participants interpret tensions between personal agency and social expectations" },
+            { name: "Divergent & Negative Voices", description: "Accounts that complicate or resist the dominant thematic narrative" },
+          ],
+        },
+        {
+          id: "preset_qual_trustworthiness",
+          name: "Methodological Integrity & Reflexive Depth",
+          enabled: true,
+          color: "#F19837",
+          objective: "Examine analytic transparency, researcher reflexivity, and contextual transferability across qualitative interpretations.",
+          contextBrief: "Evaluates qualitative rigor on constructivist terms: reflexive accounting of researcher positionality, clarity of theme development beyond topic summaries, and thick contextual grounding supporting reader transferability.",
+          lensEntries: [
+            { name: "Reflexivity & Bracketing", description: "Explicit reflection on how researcher standpoint and elicitation shaped data co-construction" },
+            { name: "Analytic Depth vs. Topic Summary", description: "Whether themes capture shared latent meaning rather than surface interview questions" },
+            { name: "Thick Contextual Grounding", description: "Sufficiency of setting and participant context to judge transferability" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "legal-governance-policy",
+      icon: "⚖️",
+      name: "Legal, Governance & Policy Analysis",
+      discipline: "Law, Regulation & Public Policy",
+      summary: "Doctrinal & regulatory 9-slot palette + 2 pre-primed objectives for statutory rules, jurisdictional splits, enforcement, and distributional equity.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Holding & Mandate", label: "Controlling legal holding, statutory command, or primary policy directive" },
+        { num: "2", hex: "#F19837", name: "Doctrinal Friction", label: "Circuit splits, constitutional tensions, ambiguity, and competing canons" },
+        { num: "3", hex: "#FF6666", name: "Prohibitions & Remedies", label: "Mandatory exclusions, sanctions, injunctive relief, and liability thresholds" },
+        { num: "4", hex: "#5FB236", name: "Compliance & Policy Effects", label: "Empirical regulatory outcomes, institutional behavior, and enforcement yield" },
+        { num: "5", hex: "#2EA8E5", name: "Doctrinal Test & Standard", label: "Multi-prong legal tests, standards of review, and statutory definitions" },
+        { num: "6", hex: "#9956BE", name: "Jurisdiction & Posture", label: "Forum, standing, procedural posture, agency mandate, and evidentiary record" },
+        { num: "7", hex: "#E56EEE", name: "Regulatory Gaps & Reform", label: "Statutory loopholes, emerging technology gaps, and de lege ferenda proposals" },
+        { num: "8", hex: "#7E8386", name: "Precedent & Legislative History", label: "Foundational cases, treaty lineage, committee reports, and prior rulemaking" },
+        { num: "9", hex: "#FFFFFF", name: "Operative Clause", label: "Exact statutory text, treaty article, or contractual provision" },
+      ],
+      profiles: [
+        {
+          id: "preset_law_doctrine",
+          name: "Doctrinal Architecture & Institutional Authority",
+          enabled: true,
+          color: "#FFD400",
+          objective: "Analyze the controlling legal standard, allocation of institutional competence, and remedial scope across authorities.",
+          contextBrief: "Maps how courts, legislatures, and administrative agencies allocate interpretive authority, define multi-factor doctrinal tests, resolve jurisdictional overlaps, and structure enforceable remedies.",
+          lensEntries: [
+            { name: "Controlling Standard & Elements", description: "Exact legal test, burden allocation, and threshold definitions" },
+            { name: "Institutional Competence", description: "Allocation of authority among courts, agencies, states, and private actors" },
+            { name: "Enforcement & Remedies", description: "Sanctions, safe harbors, private rights of action, and compliance mechanisms" },
+          ],
+        },
+        {
+          id: "preset_law_equity",
+          name: "Regulatory Implementation & Distributional Impact",
+          enabled: true,
+          color: "#FF6666",
+          objective: "Examine administrative feasibility, compliance evasion risks, and distributional consequences across affected stakeholders.",
+          contextBrief: "Bridges black-letter rules with real-world governance: administrative capacity bottlenecks, strategic regulatory arbitrage, and asymmetric compliance burdens on smaller or marginalized constituencies.",
+          lensEntries: [
+            { name: "Administrative Feasibility", description: "Agency monitoring capacity, evidentiary burdens, and implementation costs" },
+            { name: "Arbitrage & Loophole Risk", description: "Where statutory drafting leaves room for formal compliance that defeats substantive intent" },
+            { name: "Distributional & Civic Equity", description: "Differential effects across stakeholders, market entrants, and vulnerable groups" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "cs-ai-hci",
+      icon: "💻",
+      name: "Computer Science, AI & Human-Computer Interaction (HCI)",
+      discipline: "Computing, Machine Learning & Interactive Systems",
+      summary: "Systems & HCI 9-slot palette + 2 pre-primed objectives for architectural novelty, ablation rigor, compute trade-offs, and human-AI calibration.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Contribution", label: "Primary algorithmic, architectural, or interaction design breakthrough" },
+        { num: "2", hex: "#F19837", name: "Failure Modes & Risks", label: "Hallucinations, adversarial fragility, overreliance, and socio-technical trade-offs" },
+        { num: "3", hex: "#FF6666", name: "Hard Bounds & Safety", label: "Complexity lower bounds, threat models, privacy invariants, and critical constraints" },
+        { num: "4", hex: "#5FB236", name: "Benchmarks & User Outcomes", label: "Quantitative metrics, ablation deltas, latency/throughput, and user study findings" },
+        { num: "5", hex: "#2EA8E5", name: "Architecture & Formalism", label: "Model components, objective functions, data structures, and interaction abstractions" },
+        { num: "6", hex: "#9956BE", name: "Evaluation & Baselines", label: "Datasets, baseline configurations, hyperparameters, and user-study protocols" },
+        { num: "7", hex: "#E56EEE", name: "Scaling & Open Bottlenecks", label: "Out-of-distribution limits, deployment bottlenecks, and open research problems" },
+        { num: "8", hex: "#7E8386", name: "Prior Systems & Baselines", label: "Comparative systems, prior SOTA benchmarks, and design lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Reproducibility Spec", label: "Exact loss terms, hardware budget, prompt/interface specs, and open-source artifacts" },
+      ],
+      profiles: [
+        {
+          id: "preset_cs_architecture",
+          name: "Algorithmic Novelty & Ablation Rigor",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Separate genuine architectural or algorithmic gains from compute scaling, data leakage, or weak baseline tuning.",
+          contextBrief: "Scrutinizes technical attribution: which specific component drives the ablation delta, whether baselines received matched tuning and compute budgets, and how memory, latency, and tail-case behavior scale under realistic workloads.",
+          lensEntries: [
+            { name: "Component Attribution (Ablations)", description: "Evidence isolating which module or design choice produces the observed gain" },
+            { name: "Baseline Parity & Leakage Guards", description: "Fairness of baseline tuning, dataset contamination checks, and variance reporting" },
+            { name: "Systems Efficiency & Scaling", description: "Compute, memory, latency, and cost trade-offs as input size or traffic grows" },
+          ],
+        },
+        {
+          id: "preset_cs_hci",
+          name: "Human-Centered Interaction, Agency & Robustness",
+          enabled: true,
+          color: "#9956BE",
+          objective: "Evaluate how interactive systems shape user mental models, error recovery, calibrated trust, and real-world workflow fit.",
+          contextBrief: "Examines human-in-the-loop dynamics: how interface affordances communicate uncertainty, preserve user agency and inspectability, mitigate automation bias, and hold up outside short laboratory sessions.",
+          lensEntries: [
+            { name: "Mental Models & Inspectability", description: "How clearly users can inspect provenance, system state, and failure boundaries" },
+            { name: "Calibrated Reliance & Recovery", description: "Support for detecting system errors and recovering gracefully without workflow lock-in" },
+            { name: "Longitudinal Workflow Ecological Fit", description: "Evidence beyond novelty effects in realistic domain tasks" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "biomedical-clinical-evidence",
+      icon: "🩺",
+      name: "Biomedical & Clinical Evidence Synthesis",
+      discipline: "Medicine, Public Health & Translational Science",
+      summary: "PICO & GRADE-aligned 9-slot palette + 2 pre-primed objectives for primary clinical endpoints, mechanistic biomarkers, risk of bias, and safety.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Clinical Takeaway", label: "Practice-changing conclusion, guideline implication, or primary trial verdict" },
+        { num: "2", hex: "#F19837", name: "Adverse Events & Bias", label: "Toxicity signals, attrition, unblinding, confounding, and risk-of-bias flags" },
+        { num: "3", hex: "#FF6666", name: "Contraindications & Safety", label: "Severe adverse events, stopping rules, black-box warnings, and exclusion hazards" },
+        { num: "4", hex: "#5FB236", name: "Clinical Endpoints", label: "Primary/secondary efficacy outcomes, hazard/odds ratios, CIs, and NNT/NNH" },
+        { num: "5", hex: "#2EA8E5", name: "Mechanism & Biomarkers", label: "Pathophysiology, molecular target engagement, pharmacokinetics, and surrogates" },
+        { num: "6", hex: "#9956BE", name: "PICO & Trial Design", label: "Cohort inclusion criteria, randomization, dosing regimen, comparator, and follow-up" },
+        { num: "7", hex: "#E56EEE", name: "Translational & Follow-Up Gaps", label: "Long-term durability unknowns, underrepresented cohorts, and next-phase trial needs" },
+        { num: "8", hex: "#7E8386", name: "Prior Trials & Standard of Care", label: "Historical standard-of-care benchmarks, prior phase results, and systematic reviews" },
+        { num: "9", hex: "#FFFFFF", name: "Protocol & Dosing Threshold", label: "Exact assay cutoff, dosing schedule, staging criteria, or diagnostic threshold" },
+      ],
+      profiles: [
+        {
+          id: "preset_biomed_pico",
+          name: "PICO Efficacy & Clinical Magnitude",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Evaluate clinical versus statistical significance across PICO elements, comparator fidelity, and prespecified subgroups.",
+          contextBrief: "Distinguishes surrogate shifts from patient-centered clinical benefit: whether comparator arms reflect current standard of care, whether absolute risk reductions and confidence intervals cross minimal clinically important differences, and whether subgroup claims are prespecified.",
+          lensEntries: [
+            { name: "Cohort & Comparator Fidelity", description: "Representativeness of enrolled patients and appropriateness of the control arm" },
+            { name: "Clinical Effect Magnitude", description: "Absolute risk difference, confidence interval precision, and patient-relevant endpoints" },
+            { name: "Subgroup & Biomarker Stratification", description: "Credibility of responder heterogeneity and target-engagement biomarkers" },
+          ],
+        },
+        {
+          id: "preset_biomed_safety",
+          name: "Risk of Bias, Safety & Translational Readiness",
+          enabled: true,
+          color: "#F19837",
+          objective: "Assess internal risk of bias (randomization, attrition, selective reporting), adverse-event profile, and real-world care feasibility.",
+          contextBrief: "Applies structured critical appraisal: completeness of follow-up, intention-to-treat vs. per-protocol divergence, grade 3+ or delayed adverse events, and practical monitoring requirements in routine clinical settings.",
+          lensEntries: [
+            { name: "Internal Risk of Bias", description: "Allocation concealment, blinding integrity, missing-data handling, and outcome switching" },
+            { name: "Safety & Tolerability Profile", description: "Adverse-event incidence, treatment discontinuation, and dose-limiting toxicities" },
+            { name: "Clinical Implementation Feasibility", description: "Diagnostic prerequisites, monitoring burden, and generalizability to routine care" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  function getBuiltinDisciplinePacks() {
+    return BUILTIN_DISCIPLINE_PACKS.map((p) => {
+      const slots = p.slots.map((s) => ({
+        num: String(s.num),
+        id: `slot-${s.num}`,
+        enabled: true,
+        hex: validHex(s.hex, "#FFD400"),
+        name: s.name,
+        label: s.label,
+        emoji: "●",
+      }));
+      const profiles = normalizeResearchProfiles(JSON.parse(JSON.stringify(p.profiles)));
+      return {
+        id: p.id,
+        icon: p.icon,
+        name: p.name,
+        title: p.name,
+        discipline: p.discipline,
+        summary: p.summary,
+        slots,
+        taxonomy: {
+          source: "preset",
+          slots,
+        },
+        profiles,
+        objectives: profiles,
+      };
+    });
+  }
+
+  function getDisciplinePackById(packId) {
+    const id = String(packId || "").trim().toLowerCase();
+    return getBuiltinDisciplinePacks().find((p) => p.id === id) || null;
+  }
+
+  function buildDisciplinePackMarkdown(packId) {
+    const pack = typeof packId === "object" && packId ? packId : getDisciplinePackById(packId);
+    if (!pack) return "";
+    return formatMethodologyPackMD({
+      title: `${pack.name} — Methodology Pack`,
+      taxonomy: pack.taxonomy,
+      profiles: pack.profiles,
+      pluginVersion: "1.10.0",
+    });
+  }
+
+  const MILESTONE_THRESHOLDS = [10, 50, 100, 250, 500];
+
+  const MILESTONE_APHORISMS = {
+    10: [
+      "10 papers triaged. A pattern is no longer an anecdote, though Reviewer 2 still has follow-up questions.",
+      "10 papers triaged. Your margin notes have officially outgrown the back of an envelope.",
+    ],
+    50: [
+      "50 papers triaged. Popper still wants to know what would falsify it.",
+      "50 papers triaged. Kuhn would call this normal science; your literature matrix calls it progress.",
+    ],
+    100: [
+      "100 papers triaged. Lakatos would admire the protective belt around your research programme.",
+      "100 papers triaged. At this altitude, even the footnotes start citing one another.",
+    ],
+    250: [
+      "250 papers triaged. Borges envisioned an infinite library; you are indexing yours with page numbers.",
+    ],
+    500: [
+      "500 papers triaged. Your synthesis corpus now qualifies as its own epistemic archive.",
+    ],
+    swanson: [
+      "First Swanson A-B-C bridge discovered: two non-citing literatures just connected across an unshared concept.",
+      "Swanson A-B-C bridge mapped: Don Swanson linked dietary fish oil and Raynaud syndrome this way in 1986.",
+    ],
+  };
+
+  function resolveTriageMilestone(prevTotal, nextTotal, alreadyShown = [], rotationSeed = 0) {
+    const prev = Math.max(0, Math.floor(Number(prevTotal) || 0));
+    const next = Math.max(0, Math.floor(Number(nextTotal) || 0));
+    if (next <= prev) return null;
+    const seen = new Set((Array.isArray(alreadyShown) ? alreadyShown : []).map((x) => Number(x)));
+    let hit = null;
+    for (const m of MILESTONE_THRESHOLDS) {
+      if (prev < m && next >= m && !seen.has(m)) {
+        hit = m;
+      }
+    }
+    if (!hit) return null;
+    const pool = MILESTONE_APHORISMS[hit] || MILESTONE_APHORISMS[50];
+    const idx = Math.abs(Math.floor(Number(rotationSeed) || 0)) % pool.length;
+    return {
+      milestone: hit,
+      totalTriaged: next,
+      aphorism: pool[idx],
+    };
+  }
+
+  function buildPlaygroundSampleMarkdown({ taxonomy = null, dateISO = "" } = {}) {
+    const tax = taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length ? taxonomy : resolveTaxonomy();
+    const slotHex = (num, fb) => {
+      const found = tax.slots.find((s) => String(s.num) === String(num));
+      return validHex(found && found.hex, fb);
+    };
+    const h4 = slotHex("4", "#5FB236").toLowerCase();
+    const h5 = slotHex("5", "#2EA8E5").toLowerCase();
+    const h2 = slotHex("2", "#F19837").toLowerCase();
+    const h7 = slotHex("7", "#E56EEE").toLowerCase();
+    const iso = dateISO || new Date().toISOString().slice(0, 10);
+
+    return [
+      "---",
+      'title: "60-Second Live Playground — Urban Microclimate Sensors & Civic Adaptation"',
+      'citekey: "sandbox2026microclimate"',
+      "year: 2026",
+      `created: "${iso}"`,
+      "tags:",
+      "  - taxonomy-playground",
+      "  - cc-by-sandbox",
+      "---",
+      "",
+      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "",
+      "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
+      "> 1. **10s — Manual Palette (`Alt+1..9`):** Highlight any sentence in **Paragraph 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
+      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Paragraph 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key).",
+      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy PDF Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
+      "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to unlock the 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
+      "",
+      "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
+      "",
+      "Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].",
+      "",
+      "## 2. Empirical Cooling & Governance Dynamics *(Select this paragraph to test `✨ Zing`)*",
+      "",
+      " Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points while directly informing hyperlocal misting-station hours [p. 21].",
+      "",
+      "## 3. Pre-Coded Synthesis Paragraph *(Ready right now for Summary Card, Offline Visual Book & Constellation!)*",
+      "",
+      `<span style="background-color: ${h5}40" title="Framework & Concepts">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}40" title="Empirical Findings">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}40" title="Tensions & Limits">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}40" title="Knowledge Gaps">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].`,
+      "",
+    ].join("\n");
+  }
+
+  function buildPlaygroundSampleZoteroHTML({ taxonomy = null } = {}) {
+    const tax = taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length ? taxonomy : resolveTaxonomy();
+    const slotHex = (num, fb) => {
+      const found = tax.slots.find((s) => String(s.num) === String(num));
+      return validHex(found && found.hex, fb);
+    };
+    const h4 = slotHex("4", "#5FB236").toLowerCase();
+    const h5 = slotHex("5", "#2EA8E5").toLowerCase();
+    const h2 = slotHex("2", "#F19837").toLowerCase();
+    const h7 = slotHex("7", "#E56EEE").toLowerCase();
+
+    return [
+      "<h1>🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)</h1>",
+      "<blockquote>",
+      "<p><strong>Try Every Feature Right Here in 60 Seconds (Zero Downloads Required):</strong></p>",
+      "<ol>",
+      "<li><p><strong>10s — Manual Palette (Alt+1..9):</strong> Select any sentence in <em>Section 1</em> below to pop up the floating 9-color palette (or press <code>Alt+6</code> for Methods, <code>Alt+4</code> for Findings, <code>Alt+7</code> for Gaps).</p></li>",
+      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy PDF Triage is installed).</p></li>",
+      "<li><p><strong>40s — Summary Card:</strong> Click the <strong>📊 Card</strong> button on the floating palette to compile Section 3's pre-coded highlights into a structured summary block immediately!</p></li>",
+      "<li><p><strong>55s — Atelier Easter Egg (Epoché!):</strong> Press <strong>Alt+Shift+E</strong> (or rapid-click the <strong>✨</strong> sparkle icon 5×) to shimmer-unlock the 4 museum-grade <strong>Atelier Visual Book Themes</strong>.</p></li>",
+      "</ol>",
+      "</blockquote>",
+      "<h2>1. Methods &amp; Deployment Scope (Select text here to test Alt+1..9)</h2>",
+      "<p>Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].</p>",
+      "<h2>2. Empirical Cooling &amp; Governance Dynamics (Select this paragraph to test ✨ Zing)</h2>",
+      "<p>Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points [p. 21].</p>",
+      "<h2>3. Pre-Coded Synthesis Paragraph (Ready for 📊 Summary Card!)</h2>",
+      `<p><span style="background-color: ${h5}80">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}80">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}80">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}80">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].</p>`,
+    ].join("");
+  }
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -5853,6 +6259,15 @@ const TriageCore = (() => {
     applyMarkdownHighlights,
     markdownSpansToTriagePlan,
     runMarkdownTriage,
+    BUILTIN_DISCIPLINE_PACKS,
+    getBuiltinDisciplinePacks,
+    getDisciplinePackById,
+    buildDisciplinePackMarkdown,
+    MILESTONE_THRESHOLDS,
+    MILESTONE_APHORISMS,
+    resolveTriageMilestone,
+    buildPlaygroundSampleMarkdown,
+    buildPlaygroundSampleZoteroHTML,
   };
 });
 
@@ -5921,11 +6336,290 @@ const VisualBookCore = (() => {
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
 
+  function ensureContrast(fgHex, bgHex, minRatio = 4.6, darkFallback = "#0f172a", lightFallback = "#f8fafc") {
+    if (contrastRatio(fgHex, bgHex) >= minRatio) return fgHex;
+    const cDark = contrastRatio(darkFallback, bgHex);
+    const cLight = contrastRatio(lightFallback, bgHex);
+    if (cDark >= minRatio && cLight >= minRatio) {
+      return relativeLuminance(bgHex) > 0.35 ? darkFallback : lightFallback;
+    }
+    return cDark >= cLight ? darkFallback : lightFallback;
+  }
+
+  const VISUAL_BOOK_THEMES = [
+    {
+      id: "dark",
+      label: "Dark",
+      menuLabel: "🌙 Scholarly Dark",
+      atelier: false,
+      excalidrawTheme: "dark",
+      description: "Deep slate scholarly canvas with luminous category accents.",
+    },
+    {
+      id: "light",
+      label: "Light",
+      menuLabel: "☀️ Warm Paper Light",
+      atelier: false,
+      excalidrawTheme: "light",
+      description: "Clean warm archival paper with high-contrast ink.",
+    },
+    {
+      id: "cyanotype",
+      label: "📐 1890s Blueprint Cyanotype",
+      menuLabel: "📐 1890s Blueprint Cyanotype (Atelier)",
+      atelier: true,
+      excalidrawTheme: "dark",
+      description: "Prussian-blue drafting paper, subtle architectural hairlines, crisp chalk-white ink & precision tick marks.",
+    },
+    {
+      id: "parchment",
+      label: "📜 Illuminated Manuscript Parchment",
+      menuLabel: "📜 Illuminated Manuscript Parchment (Atelier)",
+      atelier: true,
+      excalidrawTheme: "light",
+      description: "Warm archival vellum, deep sepia typography, rubricated margins & gold-leaf objective medallions.",
+    },
+    {
+      id: "bauhaus",
+      label: "🟥 Swiss Bauhaus Grid",
+      menuLabel: "🟥 Swiss Bauhaus Grid (Atelier)",
+      atelier: true,
+      excalidrawTheme: "light",
+      description: "High-contrast modernist grid rules, geometric primary accents & bold typographic hierarchy.",
+    },
+    {
+      id: "synthwave",
+      label: "🌃 Obsidian Synthwave",
+      menuLabel: "🌃 Obsidian Synthwave (Atelier)",
+      atelier: true,
+      excalidrawTheme: "dark",
+      description: "Midnight indigo slate with crisp cyan/magenta neon hairlines.",
+    },
+  ];
+
+  const ATELIER_THEME_IDS = ["cyanotype", "parchment", "bauhaus", "synthwave"];
+
+  function normalizeThemeName(themeName) {
+    const raw = String(themeName || "dark").trim().toLowerCase();
+    if (raw === "light" || raw === "cyanotype" || raw === "parchment" || raw === "bauhaus" || raw === "synthwave") {
+      return raw;
+    }
+    return "dark";
+  }
+
   function getCanvasTheme(themeName) {
-    const isLight = String(themeName || "dark").toLowerCase() === "light";
-    if (isLight) {
+    const mode = normalizeThemeName(themeName);
+    if (mode === "cyanotype") {
+      return {
+        theme: "cyanotype",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: null,
+        canvasBg: "#0a2948",
+        gridMinor: "#103962",
+        gridMajor: "#184c80",
+        ornamentPrimary: "#7ec8fa",
+        ornamentSecondary: "#2c6fa8",
+        heroBg: "#0e355c",
+        heroBorder: "#8ed0fc",
+        heroAccent: "#e6f5ff",
+        heroTitle: "#f5fbff",
+        heroSubtitle: "#b6defa",
+        thesisBg: "#12406e",
+        thesisBorder: "#7ec8fa",
+        thesisText: "#f5fbff",
+        badgeBg: "#144677",
+        badgeBorder: "#8ed0fc",
+        badgeText: "#f2f9ff",
+        linkBadgeBg: "#164d82",
+        linkBadgeBorder: "#a8dcff",
+        linkBadgeText: "#f5fbff",
+        diagramBg: "#0c3054",
+        diagramBorder: "#5698cf",
+        diagramHeaderBg: "#12406e",
+        diagramTitle: "#f5fbff",
+        diagramMuted: "#aed8f5",
+        arrowNeutral: "#9fd2f7",
+        edgeLabelBg: "#0e355c",
+        edgeLabelText: "#f2f9ff",
+        footerBg: "#0c2f52",
+        footerBorder: "#4583b8",
+        footerText: "#ebf7ff",
+        footerMuted: "#a8d4f2",
+        objective: {
+          border: "#dff2ff",
+          cardBg: "#103b66",
+          headerBg: "#174b80",
+          quoteBg: "#0b2c4d",
+          quoteBorder: "#6dbaf0",
+          headerText: "#ffffff",
+          bodyText: "#f0f9ff",
+          mutedText: "#b8dff8",
+          pillBg: "#1d5894",
+          pillText: "#ffffff",
+        },
+      };
+    }
+    if (mode === "parchment") {
+      return {
+        theme: "parchment",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        canvasBg: "#f3e7ce",
+        gridMinor: "#e6d6b5",
+        gridMajor: "#d4be94",
+        ornamentPrimary: "#9e2a2b",
+        ornamentSecondary: "#c59b27",
+        heroBg: "#fbf5e6",
+        heroBorder: "#8c2d19",
+        heroAccent: "#9e2a2b",
+        heroTitle: "#241608",
+        heroSubtitle: "#5c4024",
+        thesisBg: "#f5ebd4",
+        thesisBorder: "#b0821e",
+        thesisText: "#291a0a",
+        badgeBg: "#efe1c1",
+        badgeBorder: "#9e7322",
+        badgeText: "#2b1b0a",
+        linkBadgeBg: "#f7ecd2",
+        linkBadgeBorder: "#8c2d19",
+        linkBadgeText: "#6e1d1b",
+        diagramBg: "#faf3e3",
+        diagramBorder: "#bfa577",
+        diagramHeaderBg: "#efe2c4",
+        diagramTitle: "#241608",
+        diagramMuted: "#5c4024",
+        arrowNeutral: "#6e4e2e",
+        edgeLabelBg: "#fbf5e6",
+        edgeLabelText: "#2b1b0a",
+        footerBg: "#eadbc0",
+        footerBorder: "#bfa577",
+        footerText: "#2b1b0a",
+        footerMuted: "#5c4024",
+        objective: {
+          border: "#a67812",
+          cardBg: "#fcf5e1",
+          headerBg: "#f2e0b1",
+          quoteBg: "#fffdf7",
+          quoteBorder: "#c59b27",
+          headerText: "#4a2e05",
+          bodyText: "#241608",
+          mutedText: "#5e4019",
+          pillBg: "#e8d196",
+          pillText: "#3b2303",
+        },
+      };
+    }
+    if (mode === "bauhaus") {
+      return {
+        theme: "bauhaus",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: null,
+        canvasBg: "#f2f0e8",
+        gridMinor: "#dedad0",
+        gridMajor: "#111111",
+        ornamentPrimary: "#d92b2b",
+        ornamentSecondary: "#1b4db8",
+        ornamentTertiary: "#f2b705",
+        heroBg: "#ffffff",
+        heroBorder: "#111111",
+        heroAccent: "#d92b2b",
+        heroTitle: "#111111",
+        heroSubtitle: "#3f3f46",
+        thesisBg: "#f7f5ee",
+        thesisBorder: "#111111",
+        thesisText: "#111111",
+        badgeBg: "#111111",
+        badgeBorder: "#111111",
+        badgeText: "#ffffff",
+        linkBadgeBg: "#eef2ff",
+        linkBadgeBorder: "#1b4db8",
+        linkBadgeText: "#153b8f",
+        diagramBg: "#ffffff",
+        diagramBorder: "#111111",
+        diagramHeaderBg: "#ece9df",
+        diagramTitle: "#111111",
+        diagramMuted: "#3f3f46",
+        arrowNeutral: "#18181b",
+        edgeLabelBg: "#ffffff",
+        edgeLabelText: "#111111",
+        footerBg: "#e6e3d8",
+        footerBorder: "#111111",
+        footerText: "#111111",
+        footerMuted: "#3f3f46",
+        objective: {
+          border: "#111111",
+          cardBg: "#ffffff",
+          headerBg: "#fde68a",
+          quoteBg: "#f8f7f2",
+          quoteBorder: "#111111",
+          headerText: "#111111",
+          bodyText: "#111111",
+          mutedText: "#3f3f46",
+          pillBg: "#d92b2b",
+          pillText: "#ffffff",
+        },
+      };
+    }
+    if (mode === "synthwave") {
+      return {
+        theme: "synthwave",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        canvasBg: "#0b0719",
+        gridMinor: "#181036",
+        gridMajor: "#2b1959",
+        ornamentPrimary: "#00f0ff",
+        ornamentSecondary: "#ff2a85",
+        heroBg: "#140d2b",
+        heroBorder: "#00f0ff",
+        heroAccent: "#ff2a85",
+        heroTitle: "#f8f5ff",
+        heroSubtitle: "#c2b5e8",
+        thesisBg: "#1c123b",
+        thesisBorder: "#ff2a85",
+        thesisText: "#f5f0ff",
+        badgeBg: "#211545",
+        badgeBorder: "#00f0ff",
+        badgeText: "#e6fbff",
+        linkBadgeBg: "#28134a",
+        linkBadgeBorder: "#ff2a85",
+        linkBadgeText: "#ffd1e6",
+        diagramBg: "#110b24",
+        diagramBorder: "#4e2f91",
+        diagramHeaderBg: "#1b1238",
+        diagramTitle: "#f8f5ff",
+        diagramMuted: "#b9addb",
+        arrowNeutral: "#00d9eb",
+        edgeLabelBg: "#150e2e",
+        edgeLabelText: "#f0ebff",
+        footerBg: "#110a22",
+        footerBorder: "#43277d",
+        footerText: "#ede6ff",
+        footerMuted: "#b3a5d6",
+        objective: {
+          border: "#ffb800",
+          cardBg: "#1e132c",
+          headerBg: "#2e1b3f",
+          quoteBg: "#140c21",
+          quoteBorder: "#d97706",
+          headerText: "#ffe58f",
+          bodyText: "#f8f2ff",
+          mutedText: "#dfC896".toLowerCase(),
+          pillBg: "#422352",
+          pillText: "#ffe58f",
+        },
+      };
+    }
+    if (mode === "light") {
       return {
         theme: "light",
+        excalidrawTheme: "light",
+        isAtelier: false,
+        cardRoundness: { type: 3 },
         canvasBg: "#f7f6f1",
         heroBg: "#ffffff",
         heroBorder: "#1e293b",
@@ -5969,6 +6663,9 @@ const VisualBookCore = (() => {
     }
     return {
       theme: "dark",
+      excalidrawTheme: "dark",
+      isAtelier: false,
+      cardRoundness: { type: 3 },
       canvasBg: "#12151e",
       heroBg: "#1b2030",
       heroBorder: "#44506d",
@@ -6013,10 +6710,118 @@ const VisualBookCore = (() => {
 
   function computeSlotPalette(slotHex, themeName) {
     const raw = validHex(slotHex, "#64748B");
-    const isLight = String(themeName || "dark").toLowerCase() === "light";
+    const mode = normalizeThemeName(themeName);
     const lum = relativeLuminance(raw);
 
-    if (isLight) {
+    if (mode === "cyanotype") {
+      // Harmonize slot pigment with chalk-cyan on Prussian drafting paper while preserving slot hue identity
+      const border = lum < 0.20 ? mixHex(raw, "#bfe6ff", 0.42) : mixHex(raw, "#ccebff", 0.68);
+      const cardBg = mixHex(border, "#0d3257", 0.11);
+      const headerBg = mixHex(border, "#123f6d", 0.20);
+      const quoteBg = "#092542";
+      const quoteBorder = mixHex(border, "#27649b", 0.48);
+      const headerText = ensureContrast(mixHex(border, "#ffffff", 0.28), headerBg, 5.2, "#071d33", "#f5fbff");
+      const pillBg = mixHex(border, "#0f3861", 0.24);
+      const pillText = ensureContrast("#f5fbff", pillBg, 4.8, "#071d33", "#f5fbff");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#edf7ff",
+        mutedText: "#b0daf7",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "parchment") {
+      // Translate slot hex into archival manuscript pigment with deep sepia legibility on warm vellum
+      const border = lum > 0.72
+        ? mixHex(raw, "#5c3a18", 0.38)
+        : lum > 0.48
+        ? mixHex(raw, "#4a2c11", 0.62)
+        : mixHex(raw, "#3b230d", 0.78);
+      const cardBg = lum > 0.92 ? "#fbf4e3" : mixHex(border, "#fcf6e8", 0.07);
+      const headerBg = lum > 0.92 ? "#ede0c2" : mixHex(border, "#f2e5c9", 0.18);
+      const quoteBg = "#fffdf7";
+      const quoteBorder = mixHex(border, "#c9b38c", 0.52);
+      const headerText = ensureContrast(mixHex(border, "#241608", 0.34), headerBg, 5.2, "#241608", "#fffdf7");
+      const pillBg = mixHex(border, "#efe1c2", 0.22);
+      const pillText = ensureContrast(headerText, pillBg, 4.8, "#241608", "#fffdf7");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#241608",
+        mutedText: "#593e22",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "bauhaus") {
+      // Stark modernist geometry: bold graphic border + crisp black ink + inverted counter pill
+      const border = lum > 0.74
+        ? mixHex(raw, "#111111", 0.42)
+        : lum > 0.52
+        ? mixHex(raw, "#111111", 0.68)
+        : raw.toLowerCase();
+      const cardBg = "#ffffff";
+      const headerBg = lum > 0.90 ? "#eae7dc" : mixHex(raw, "#f7f5ee", 0.22);
+      const quoteBg = "#f6f4ec";
+      const quoteBorder = "#18181b";
+      const headerText = ensureContrast("#111111", headerBg, 5.5, "#111111", "#ffffff");
+      const pillBg = "#111111";
+      const pillText = "#ffffff";
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#111111",
+        mutedText: "#3f3f46",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "synthwave") {
+      // Luminous neon accents against midnight indigo slate
+      const border = lum < 0.16 ? mixHex(raw, "#00f0ff", 0.46) : raw.toLowerCase();
+      const cardBg = mixHex(border, "#140d2b", 0.11);
+      const headerBg = mixHex(border, "#1d133d", 0.24);
+      const quoteBg = "#0f0921";
+      const quoteBorder = mixHex(border, "#352169", 0.48);
+      const headerText = ensureContrast(mixHex(border, "#ffffff", 0.36), headerBg, 5.2, "#0b0719", "#f8f5ff");
+      const pillBg = mixHex(border, "#170f33", 0.28);
+      const pillText = ensureContrast("#f8f5ff", pillBg, 4.8, "#0b0719", "#f8f5ff");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#f1ecff",
+        mutedText: "#b8acd9",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "light") {
       // Ensure borders & headers remain legible on warm paper even for #FFFFFF or bright yellow
       const border = lum > 0.72 ? mixHex(raw, "#334155", 0.44) : lum > 0.55 ? mixHex(raw, "#1e293b", 0.65) : raw.toLowerCase();
       const cardBg = lum > 0.92 ? "#f8fafc" : mixHex(raw, "#ffffff", 0.08);
@@ -6336,6 +7141,8 @@ const VisualBookCore = (() => {
     const updatedTs = 1760000000000;
     const elements = [];
     const topLevelCards = [];
+    const themeObj = getCanvasTheme(themeName);
+    const defaultRoundness = themeObj.cardRoundness !== undefined ? themeObj.cardRoundness : { type: 3 };
 
     function addRect({
       x,
@@ -6347,13 +7154,14 @@ const VisualBookCore = (() => {
       strokeWidth = 2,
       strokeStyle = "solid",
       fillStyle = "solid",
-      roundness = { type: 3 },
+      roundness = defaultRoundness,
       opacity = 100,
       groupIds = [],
       link = null,
       boundElements = [],
       customData = undefined,
       topCardKind = "",
+      locked = false,
     }) {
       const id = ids.id("r");
       const el = {
@@ -6381,7 +7189,7 @@ const VisualBookCore = (() => {
         boundElements: [...boundElements],
         updated: updatedTs,
         link: normalizeExcalidrawLink(link),
-        locked: false,
+        locked: Boolean(locked),
       };
       if (customData || topCardKind) {
         el.customData = Object.assign(
@@ -6541,7 +7349,7 @@ const VisualBookCore = (() => {
         strokeColor,
         backgroundColor,
         strokeWidth,
-        roundness: { type: 3 },
+        roundness: defaultRoundness,
         groupIds,
         link,
         customData,
@@ -6654,7 +7462,7 @@ const VisualBookCore = (() => {
       addText,
       addBoundPill,
       addArrow,
-      theme: getCanvasTheme(themeName),
+      theme: themeObj,
     };
   }
 
@@ -6748,18 +7556,110 @@ const VisualBookCore = (() => {
     });
 
     // Top accent rule inside hero banner
-    builder.addRect({
-      x: x + 2,
-      y: y + 2,
-      width: width - 4,
-      height: 6,
-      strokeColor: "transparent",
-      backgroundColor: T.heroAccent,
-      strokeWidth: 0,
-      roundness: null,
-      groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
-    });
+    if (T.theme === "bauhaus") {
+      const wA = Math.floor((width - 4) * 0.46);
+      const wB = Math.floor((width - 4) * 0.30);
+      const wC = Math.max(8, width - 4 - wA - wB);
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: wA,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#d92b2b",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2 + wA,
+        y: y + 2,
+        width: wB,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#f2b705",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2 + wA + wB,
+        y: y + 2,
+        width: wC,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#1b4db8",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else if (T.theme === "parchment") {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 4,
+        strokeColor: "transparent",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2,
+        y: y + 6,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#c59b27",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else if (T.theme === "synthwave") {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#00f0ff",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2,
+        y: y + 5,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#ff2a85",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 6,
+        strokeColor: "transparent",
+        backgroundColor: T.heroAccent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    }
 
     let curY = y + padTop;
 
@@ -7563,16 +8463,18 @@ const VisualBookCore = (() => {
     if (!items.length) return null;
 
     const pal = resolveObjectivePalette(projectConnections, builder.theme);
+    const isParchment = builder.theme.theme === "parchment";
     const gid = builder.ids.id("grp");
     const padLeft = 28;
     const padRight = 24;
     const innerW = width - padLeft - padRight;
+    const titleOffsetLeft = isParchment ? 26 : 0;
 
     const projectTitle = String(projectConnections.projectTitle || "Research Objectives").trim();
     const headerTitle = `🎯 Why It Matters — ${projectTitle}`;
     const countText = `${items.length} lens${items.length === 1 ? "" : "es"}`;
     const countPillW = measureLineWidth(countText, 13) + 22;
-    const titleLines = wrapTextToWidth(headerTitle, innerW - countPillW - 16, 19);
+    const titleLines = wrapTextToWidth(headerTitle, innerW - countPillW - 16 - titleOffsetLeft, 19);
     const titleBlk = measureTextBlock(titleLines, 19, 1.22);
     const headerPadTop = 14;
     const headerH = headerPadTop + titleBlk.height + 14;
@@ -7640,22 +8542,53 @@ const VisualBookCore = (() => {
       customData: { tptParentCardId: cardRect.id },
     });
 
+    if (isParchment) {
+      // Concentric gold-leaf & vermilion illuminated objective medallion
+      builder.addEllipse({
+        x: x + padLeft,
+        y: y + headerPadTop + 2,
+        width: 18,
+        height: 18,
+        strokeColor: "#8c620a",
+        backgroundColor: "#f2cd5c",
+        strokeWidth: 1.6,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion" },
+      });
+      builder.addEllipse({
+        x: x + padLeft + 5,
+        y: y + headerPadTop + 7,
+        width: 8,
+        height: 8,
+        strokeColor: "#8c620a",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0.9,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion-core" },
+      });
+    }
+
     builder.addText({
-      x: x + padLeft,
+      x: x + padLeft + titleOffsetLeft,
       y: y + headerPadTop,
-      width: Math.min(titleBlk.width, innerW - countPillW - 16),
+      width: Math.min(titleBlk.width, innerW - countPillW - 16 - titleOffsetLeft),
       height: titleBlk.height,
       text: titleLines.join("\n"),
       fontSize: 19,
       lineHeight: 1.22,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: {
-        tptParentCardId: cardRect.id,
-        tptFontWeight: "bold",
-        tptSwatchColor: pal.border,
-        tptSwatchRing: pal.headerText,
-      },
+      customData: isParchment
+        ? {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+          }
+        : {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+            tptSwatchColor: pal.border,
+            tptSwatchRing: pal.headerText,
+          },
     });
 
     builder.addBoundPill({
@@ -7832,15 +8765,17 @@ const VisualBookCore = (() => {
     if (!goal && !brief && !lensEntries.length) return null;
 
     const T = builder.theme;
+    const isParchment = T.theme === "parchment";
     const hex = validHex(profile.color, "#FFD400");
     const pal = computeSlotPalette(hex, T.theme);
     const gid = builder.ids.id("grp");
     const padLeft = 28;
     const padRight = 24;
     const innerW = width - padLeft - padRight;
+    const titleOffsetLeft = isParchment ? 26 : 0;
 
     const titleText = `📋 Research Objective Brief — ${String(profile.name || "Research Objective").trim()}`;
-    const titleLines = wrapTextToWidth(titleText, innerW, 18);
+    const titleLines = wrapTextToWidth(titleText, innerW - titleOffsetLeft, 18);
     const titleBlk = measureTextBlock(titleLines, 18, 1.25);
     const headerH = 16 + titleBlk.height + 14;
 
@@ -7907,22 +8842,52 @@ const VisualBookCore = (() => {
       customData: { tptParentCardId: cardRect.id },
     });
 
+    if (isParchment) {
+      builder.addEllipse({
+        x: x + padLeft,
+        y: y + 17,
+        width: 18,
+        height: 18,
+        strokeColor: "#8c620a",
+        backgroundColor: "#f2cd5c",
+        strokeWidth: 1.6,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion" },
+      });
+      builder.addEllipse({
+        x: x + padLeft + 5,
+        y: y + 22,
+        width: 8,
+        height: 8,
+        strokeColor: "#8c620a",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0.9,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion-core" },
+      });
+    }
+
     builder.addText({
-      x: x + padLeft,
+      x: x + padLeft + titleOffsetLeft,
       y: y + 16,
-      width: Math.min(titleBlk.width, innerW),
+      width: Math.min(titleBlk.width, innerW - titleOffsetLeft),
       height: titleBlk.height,
       text: titleLines.join("\n"),
       fontSize: 18,
       lineHeight: 1.25,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: {
-        tptParentCardId: cardRect.id,
-        tptFontWeight: "bold",
-        tptSwatchColor: hex,
-        tptSwatchRing: pal.headerText,
-      },
+      customData: isParchment
+        ? {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+          }
+        : {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+            tptSwatchColor: hex,
+            tptSwatchRing: pal.headerText,
+          },
     });
 
     let curY = y + headerH + 14;
@@ -8462,18 +9427,52 @@ const VisualBookCore = (() => {
       customData: { tptSlideIndex: slideNum },
     });
 
-    // Top 6px accent bar
-    builder.addRect({
-      x: ox,
-      y: oy,
-      width: SLIDE_W,
-      height: 6,
-      strokeColor: "transparent",
-      backgroundColor: accent,
-      strokeWidth: 0,
-      roundness: null,
-      groupIds: [gid],
-    });
+    // Top 6px accent bar (Atelier-aware)
+    if (T.theme === "bauhaus") {
+      const wA = Math.floor(SLIDE_W * 0.46);
+      const wB = Math.floor(SLIDE_W * 0.30);
+      builder.addRect({ x: ox, y: oy, width: wA, height: 6, strokeColor: "transparent", backgroundColor: "#d92b2b", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox + wA, y: oy, width: wB, height: 6, strokeColor: "transparent", backgroundColor: "#f2b705", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox + wA + wB, y: oy, width: SLIDE_W - wA - wB, height: 6, strokeColor: "transparent", backgroundColor: "#1b4db8", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "parchment") {
+      builder.addRect({ x: ox, y: oy, width: SLIDE_W, height: 4, strokeColor: "transparent", backgroundColor: "#9e2a2b", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox, y: oy + 4, width: SLIDE_W, height: 2, strokeColor: "transparent", backgroundColor: "#c59b27", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "synthwave") {
+      builder.addRect({ x: ox, y: oy, width: SLIDE_W, height: 3, strokeColor: "transparent", backgroundColor: "#00f0ff", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox, y: oy + 3, width: SLIDE_W, height: 3, strokeColor: "transparent", backgroundColor: "#ff2a85", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else {
+      builder.addRect({
+        x: ox,
+        y: oy,
+        width: SLIDE_W,
+        height: 6,
+        strokeColor: "transparent",
+        backgroundColor: accent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+      });
+    }
+
+    // Subtle Atelier slide-body drafting/rubric rules behind panels
+    if (T.theme === "cyanotype") {
+      for (let gx = 120; gx < SLIDE_W - 60; gx += 120) {
+        builder.addRect({ x: ox + gx, y: oy + 94, width: 1, height: SLIDE_H - 144, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+        builder.addRect({ x: ox + gx, y: oy + 86, width: 1, height: 6, strokeColor: "transparent", backgroundColor: T.ornamentPrimary, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+      for (let gy = 170; gy < SLIDE_H - 60; gy += 100) {
+        builder.addRect({ x: ox + 20, y: oy + gy, width: SLIDE_W - 40, height: 1, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+    } else if (T.theme === "parchment") {
+      builder.addRect({ x: ox + 10, y: oy + 10, width: SLIDE_W - 20, height: SLIDE_H - 20, strokeColor: "#c59b27", backgroundColor: "transparent", strokeWidth: 1, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "synthwave") {
+      for (let gx = 160; gx < SLIDE_W - 80; gx += 160) {
+        builder.addRect({ x: ox + gx, y: oy + 94, width: 1, height: SLIDE_H - 144, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+      for (let gy = 180; gy < SLIDE_H - 60; gy += 110) {
+        builder.addRect({ x: ox + 20, y: oy + gy, width: SLIDE_W - 40, height: 1, strokeColor: "transparent", backgroundColor: T.gridMajor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+    }
 
     // Header band background
     builder.addRect({
@@ -9423,7 +10422,8 @@ const VisualBookCore = (() => {
 
   function renderSlideDeckMarpMD(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
+    const themeObj = getCanvasTheme(themeName);
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
       (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
     );
@@ -9531,8 +10531,9 @@ const VisualBookCore = (() => {
       "marp: true",
       "paginate: true",
       "size: 16:9",
-      `theme: ${themeName === "dark" ? "default" : "default"}`,
-      themeName === "dark" ? "class: invert" : "",
+      "theme: default",
+      themeObj.excalidrawTheme === "dark" ? "class: invert" : "",
+      `tpt_theme: ${yamlQuote(themeName)}`,
       `title: ${yamlQuote(title)}`,
       citekey ? `citekey: ${yamlQuote(citekey.replace(/^@/, ""))}` : "",
       `generated: ${yamlQuote(dateISO)}`,
@@ -9556,11 +10557,257 @@ const VisualBookCore = (() => {
     return `"${String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
   }
 
+  function prependAtelierBackdrop(builder, bounds, layout) {
+    const T = builder.theme;
+    if (!T || !T.isAtelier || layout === "slides") return;
+    const W = Math.ceil(Number(bounds?.width) || 1200);
+    const H = Math.ceil(Number(bounds?.height) || 900);
+    const m = 28; // Outer margin frame [-28 .. W+28] x [-28 .. H+28], inside 56px SVG/PDF padding
+    const splitIdx = builder.elements.length;
+    const gid = builder.ids.id("atl");
+    const cd = { tptRole: "atelier-ornament", tptAtelierTheme: T.theme };
+
+    const addLineRect = (x, y, w, h, color) =>
+      builder.addRect({
+        x,
+        y,
+        width: w,
+        height: h,
+        strokeColor: "transparent",
+        backgroundColor: color,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+
+    if (T.theme === "cyanotype") {
+      // Architectural blueprint drafting grid (80px minor, 240px major)
+      for (let gx = 0; gx <= W; gx += 80) {
+        addLineRect(gx, -m + 8, 1, H + (m - 8) * 2, gx % 240 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      for (let gy = 0; gy <= H; gy += 80) {
+        addLineRect(-m + 8, gy, W + (m - 8) * 2, 1, gy % 240 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      // Double architectural drafting border
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 1,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Precision architectural ruler tick marks along top, bottom, left, right margins
+      for (let tx = 0; tx <= W; tx += 80) {
+        const major = tx % 240 === 0;
+        const tickLen = major ? 12 : 7;
+        const tickW = major ? 2 : 1;
+        addLineRect(tx, -m, tickW, tickLen, T.ornamentPrimary);
+        addLineRect(tx, H + m - tickLen, tickW, tickLen, T.ornamentPrimary);
+      }
+      for (let ty = 0; ty <= H; ty += 80) {
+        const major = ty % 240 === 0;
+        const tickLen = major ? 12 : 7;
+        const tickH = major ? 2 : 1;
+        addLineRect(-m, ty, tickLen, tickH, T.ornamentPrimary);
+        addLineRect(W + m - tickLen, ty, tickLen, tickH, T.ornamentPrimary);
+      }
+      // 4 Corner registration targets
+      for (const [cx, cy] of [
+        [-m, -m],
+        [W + m, -m],
+        [-m, H + m],
+        [W + m, H + m],
+      ]) {
+        builder.addEllipse({
+          x: cx - 7,
+          y: cy - 7,
+          width: 14,
+          height: 14,
+          strokeColor: T.ornamentPrimary,
+          backgroundColor: T.canvasBg,
+          strokeWidth: 1.5,
+          groupIds: [gid],
+          customData: cd,
+        });
+        addLineRect(cx - 10, cy, 20, 1, T.ornamentPrimary);
+        addLineRect(cx, cy - 10, 1, 20, T.ornamentPrimary);
+      }
+    } else if (T.theme === "parchment") {
+      // Rubricated vermilion & burnished gold double folio frame
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 2.2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 1.4,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Illuminated gold-leaf & vermilion corner rosette medallions
+      for (const [cx, cy] of [
+        [-m + 4, -m + 4],
+        [W + m - 4, -m + 4],
+        [-m + 4, H + m - 4],
+        [W + m - 4, H + m - 4],
+      ]) {
+        builder.addEllipse({
+          x: cx - 8,
+          y: cy - 8,
+          width: 16,
+          height: 16,
+          strokeColor: "#8c620a",
+          backgroundColor: "#f2cd5c",
+          strokeWidth: 1.5,
+          groupIds: [gid],
+          customData: cd,
+        });
+        builder.addEllipse({
+          x: cx - 3,
+          y: cy - 3,
+          width: 6,
+          height: 6,
+          strokeColor: "#8c620a",
+          backgroundColor: "#9e2a2b",
+          strokeWidth: 0.8,
+          groupIds: [gid],
+          customData: cd,
+        });
+      }
+    } else if (T.theme === "bauhaus") {
+      // Swiss modernist structural grid lines behind cards
+      for (let gx = 160; gx < W; gx += 160) {
+        addLineRect(gx, -m, 1, H + m * 2, T.gridMinor);
+      }
+      for (let gy = 160; gy < H; gy += 160) {
+        addLineRect(-m, gy, W + m * 2, 1, T.gridMinor);
+      }
+      // Stark 3px jet-black outer exhibition frame
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: "#111111",
+        backgroundColor: "transparent",
+        strokeWidth: 3,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Asymmetric primary geometric blocks in outer margin header & footer
+      addLineRect(-m + 2, -m + 2, 96, 11, "#d92b2b");
+      addLineRect(-m + 98, -m + 2, 68, 11, "#f2b705");
+      addLineRect(-m + 166, -m + 2, 52, 11, "#1b4db8");
+      builder.addEllipse({
+        x: W + m - 22,
+        y: -m + 5,
+        width: 14,
+        height: 14,
+        strokeColor: "#111111",
+        backgroundColor: "#d92b2b",
+        strokeWidth: 1.8,
+        groupIds: [gid],
+        customData: cd,
+      });
+      addLineRect(W + m - 180, H + m - 13, 178, 11, "#1b4db8");
+      addLineRect(W + m - 244, H + m - 13, 64, 11, "#f2b705");
+    } else if (T.theme === "synthwave") {
+      // Nocturnal horizon perspective grid behind cards
+      for (let gx = 0; gx <= W; gx += 100) {
+        addLineRect(gx, -m + 8, 1, H + (m - 8) * 2, gx % 300 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      for (let gy = 0; gy <= H; gy += 100) {
+        addLineRect(-m + 8, gy, W + (m - 8) * 2, 1, gy % 300 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      // Dual neon-magenta + electric-cyan perimeter hairlines
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 1.4,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Electric-cyan corner laser brackets
+      const bLen = 36;
+      addLineRect(-m - 2, -m - 2, bLen, 4, T.ornamentPrimary);
+      addLineRect(-m - 2, -m - 2, 4, bLen, T.ornamentPrimary);
+      addLineRect(W + m - bLen + 2, -m - 2, bLen, 4, T.ornamentPrimary);
+      addLineRect(W + m - 2, -m - 2, 4, bLen, T.ornamentPrimary);
+      addLineRect(-m - 2, H + m - 2, bLen, 4, T.ornamentSecondary);
+      addLineRect(-m - 2, H + m - bLen + 2, 4, bLen, T.ornamentSecondary);
+      addLineRect(W + m - bLen + 2, H + m - 2, bLen, 4, T.ornamentSecondary);
+      addLineRect(W + m - 2, H + m - bLen + 2, 4, bLen, T.ornamentSecondary);
+    }
+
+    const backdropEls = builder.elements.splice(splitIdx);
+    if (backdropEls.length) {
+      builder.elements.unshift(...backdropEls);
+    }
+  }
+
   function buildCanvasLayout(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
     const layoutRaw = String(opts.layout || "bento").toLowerCase();
     const layout = layoutRaw === "radial" || layoutRaw === "flow" || layoutRaw === "slides" ? layoutRaw : "bento";
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
     const maxQuotesPerCard = opts.maxQuotesPerCard === Infinity ? Infinity : Math.max(1, Number(opts.maxQuotesPerCard) || 12);
 
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
@@ -9594,6 +10841,10 @@ const VisualBookCore = (() => {
       bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
     }
 
+    if (builder.theme.isAtelier && layout !== "slides") {
+      prependAtelierBackdrop(builder, bounds, layout);
+    }
+
     return { builder, bounds, layout, themeName, groups, safeInput };
   }
 
@@ -9601,7 +10852,7 @@ const VisualBookCore = (() => {
     const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
 
     const appState = {
-      theme: builder.theme.theme,
+      theme: builder.theme.excalidrawTheme || (builder.theme.theme === "light" ? "light" : "dark"),
       viewBackgroundColor: builder.theme.canvasBg,
       currentItemFontFamily: DEFAULT_FONT_FAMILY,
       gridSize: null,
@@ -9812,7 +11063,8 @@ const VisualBookCore = (() => {
   function renderVisualBoardSVG(input, opts = {}) {
     const { builder, bounds, layout, themeName, groups } = buildCanvasLayout(input, opts);
     const T = builder.theme;
-    const pad = Math.max(16, Number(opts.padding) || 40);
+    const defaultPad = T.isAtelier && layout !== "slides" ? 56 : 40;
+    const pad = Math.max(16, Number(opts.padding) || defaultPad);
     const width = Math.ceil(bounds.width + pad * 2);
     const height = Math.ceil(bounds.height + pad * 2);
     const byId = new Map(builder.elements.map((e) => [e.id, e]));
@@ -10470,7 +11722,7 @@ const VisualBookCore = (() => {
 
   function renderSlideDeckPDF(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
       (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
     );
@@ -10516,7 +11768,8 @@ const VisualBookCore = (() => {
       return renderSlideDeckPDF(input, opts);
     }
     const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
-    const pad = Math.max(16, Number(opts.padding) || 40);
+    const defaultPad = builder.theme.isAtelier && layout !== "slides" ? 56 : 40;
+    const pad = Math.max(16, Number(opts.padding) || defaultPad);
     const canvasW = bounds.width + pad * 2;
     const canvasH = bounds.height + pad * 2;
     // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
@@ -10970,6 +12223,10 @@ const VisualBookCore = (() => {
   }
 
   return {
+    VISUAL_BOOK_THEMES,
+    ATELIER_THEME_IDS,
+    normalizeThemeName,
+    ensureContrast,
     validHex,
     hexToRgb,
     rgbToHex,
@@ -11091,6 +12348,13 @@ const DEFAULT_SETTINGS = {
   mdPermitLayering: false,
   lastBatchCheckpoint: null,
   migratedV130: false,
+  // v1.10.0 Creative Craft, Atelier Collector Themes, Milestones & Studio Focus Chime
+  atelierUnlocked: false,
+  showAtelierThemes: true,
+  totalTriagedCount: 0,
+  shownMilestones: [],
+  enableMilestoneShimmer: true,
+  focusChimeEnabled: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
   anthropicApiKey: "",
@@ -11123,6 +12387,63 @@ function setObsTip(el, text, pos = "top") {
   } else {
     el.removeAttribute?.("aria-label");
     el.removeAttribute?.("data-tooltip-position");
+  }
+}
+
+function synthesizeStudioFocusChime() {
+  try {
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const Ctx = g && (g.AudioContext || g.webkitAudioContext);
+    if (typeof Ctx !== "function") return false;
+    const ctx = new Ctx();
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const playRhodesDyad = (freqs, startOffset, durationSec, peakGain) => {
+      const t0 = now + startOffset;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, t0);
+      master.gain.linearRampToValueAtTime(peakGain, t0 + 0.018);
+      master.gain.exponentialRampToValueAtTime(0.0008, t0 + durationSec);
+      master.connect(ctx.destination);
+      for (const f of freqs) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t0);
+        const bodyGain = ctx.createGain();
+        bodyGain.gain.setValueAtTime(0.5, t0);
+        osc.connect(bodyGain);
+        bodyGain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + durationSec + 0.04);
+
+        // Subtle Rhodes bell tine harmonic (rapid 90ms decay)
+        const tine = ctx.createOscillator();
+        tine.type = "triangle";
+        tine.frequency.setValueAtTime(f * 3, t0);
+        const tineGain = ctx.createGain();
+        tineGain.gain.setValueAtTime(0.045, t0);
+        tineGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.095);
+        tine.connect(tineGain);
+        tineGain.connect(master);
+        tine.start(t0);
+        tine.stop(t0 + 0.12);
+      }
+    };
+    // Warm 2-note pentatonic cadence: C5+G5 -> E5+A5
+    playRhodesDyad([523.25, 783.99], 0.0, 1.05, 0.11);
+    playRhodesDyad([659.25, 880.0], 0.21, 1.35, 0.12);
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try {
+          if (typeof ctx.close === "function") ctx.close();
+        } catch (_) {}
+      }, 1800);
+    }
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -11642,8 +12963,9 @@ class AuditDetailsModal extends Modal {
 }
 
 class QuickStartModal extends Modal {
-  constructor(app) {
+  constructor(app, plugin = null) {
     super(app);
+    this.plugin = plugin;
   }
   onOpen() {
     const { contentEl } = this;
@@ -11651,24 +12973,24 @@ class QuickStartModal extends Modal {
     contentEl.createEl("h2", { text: "🧠 Taxonomy PDF Triage — 60-Second Quick Start" });
     const sections = [
       [
-        "1. Two-Pass Verbatim Workflow",
+        "1. Instant Zero-Download Live Playground",
+        "Click '🧪 Try 60-Second Live Playground' below to open a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs so you can test Alt+1..9 coding, ✨ AI Zing, Offline Visual Books, and collector themes right now — zero downloads or API key required for offline visuals.",
+      ],
+      [
+        "2. Two-Pass Verbatim Workflow",
         "Pass 1 reads each PDF chunk-by-chunk and verifies every quote verbatim against the PDF text layer using your active color taxonomy. Pass 2 synthesizes structured colored callouts, color-coded 🎯 Why It Matters blocks for each checked Research Objective, and Excalidraw / Shareable PDF Visual Books.",
       ],
       [
-        "2. Visual Book Layouts (Hover over Layout: to Preview)",
-        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.\n• Seminar Slide Deck (16:9): Paginated 5-slide committee presentation PDF (Title & Thesis, Framework & Methods, Key Findings, Gaps & Implications, Why It Matters) + Marp / Obsidian Slides .md.",
+        "3. Visual Book Layouts & Collector Atelier Themes",
+        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.\n• Seminar Slide Deck (16:9): Paginated 5-slide committee presentation PDF + Marp / Obsidian Slides .md.\n• Scholar Easter Egg (Epoché!): Press Alt+Shift+E (or rapid-click ✨ 5×) to unlock 4 collector Atelier themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave).",
       ],
       [
-        "3. Execution Controls (Pacing & 🎯 Re-Synthesize)",
-        "• Pacing: Pause inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.\n• 🎯 Re-Synthesize: Already triaged a paper? Click Re-Synthesize to reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with updated Objectives or a different Model in seconds.",
+        "4. Execution Controls (Pacing, 🎯 Re-Synthesize & Focus Chime)",
+        "• Pacing: Pause inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.\n• 🎯 Re-Synthesize: Reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with updated Objectives or a different Model in seconds.\n• Studio Focus Chime: Click the ✅ COMPLETE badge after a batch (or toggle in Settings) for a gentle WebAudio Rhodes pentatonic chime when background runs finish.",
       ],
       [
-        "4. Reusable Research Objectives & Methodology Packs",
-        "Click '⚙️ Manage / Create / Import Objectives…' to define custom lenses, attach vault notes or Zotero articles, distill a Framework Brief, and export/import portable Markdown Methodology Packs shared seamlessly between Obsidian and Zotero.",
-      ],
-      [
-        "5. Try-It-Out Starter Pack (CC-BY 4.0) & Walkthrough Video",
-        "Want a 2-minute sandbox? Download the free open-access CC-BY 4.0 Starter Pack (3 peer-reviewed PDFs + pre-primed dual-objective Methodology Pack) and watch the 60-second walkthrough on the Releases page.",
+        "5. 5 Built-In Discipline Methodology Presets",
+        "Click '📚 Browse Discipline Presets…' to load ready-made 9-slot codebooks + 2 pre-primed Research Objectives for Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, or Biomedical synthesis.",
       ],
     ];
     for (const [heading, body] of sections) {
@@ -11677,13 +12999,96 @@ class QuickStartModal extends Modal {
     }
     const linkRow = contentEl.createDiv({ cls: "tpt-modal-desc" });
     const relLink = linkRow.createEl("a", {
-      text: "📦 Open Starter Pack & Walkthrough Video (Shared Companion Releases)",
+      text: "📦 Open CC-BY PDF Starter Pack & Walkthrough Video (Shared Companion Releases)",
       href: "https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest",
     });
     relLink.setAttribute("target", "_blank");
     relLink.setAttribute("rel", "noopener noreferrer");
     const acts = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    if (this.plugin) {
+      const presetBtn = acts.createEl("button", { text: "📚 Browse Discipline Presets…" });
+      presetBtn.addEventListener("click", () => {
+        this.close();
+        this.plugin.openDisciplinePresetsModal();
+      });
+      const playBtn = acts.createEl("button", { text: "🧪 Try 60-Second Live Playground" });
+      playBtn.addEventListener("click", async () => {
+        this.close();
+        await this.plugin.launchLivePlayground();
+      });
+    }
     acts.createEl("button", { cls: "mod-cta", text: "Got It" }).addEventListener("click", () => this.close());
+  }
+}
+
+class DisciplinePresetGalleryModal extends Modal {
+  constructor(app, plugin, { onComplete = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.onComplete = typeof onComplete === "function" ? onComplete : null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass?.("tpt-preset-modal");
+    contentEl.createEl("h2", { text: "📚 Curated Discipline Methodology Presets" });
+    contentEl.createDiv({
+      cls: "tpt-modal-desc",
+      text: "Zero-PII starter packs with 9 tailored semantic color slots and 2 pre-primed Research Objectives. Import the full pack, only the Research Objectives, or only the 9-color Taxonomy.",
+    });
+
+    const gallery = contentEl.createDiv({ cls: "tpt-preset-gallery" });
+    const packs = typeof TriageCore.getBuiltinDisciplinePacks === "function" ? TriageCore.getBuiltinDisciplinePacks() : [];
+
+    for (const pack of packs) {
+      const card = gallery.createDiv({ cls: "tpt-preset-card" });
+      const head = card.createDiv({ cls: "tpt-preset-head" });
+      head.createDiv({ cls: "tpt-preset-title", text: `${pack.icon || "📚"} ${pack.title}` });
+      head.createSpan({ cls: "tpt-stat-pill", text: `${(pack.slots || []).length} slots · ${(pack.objectives || []).length} objectives` });
+      if (pack.summary) {
+        card.createDiv({ cls: "tpt-preset-desc", text: pack.summary });
+      }
+
+      const slotsRow = card.createDiv({ cls: "tpt-preset-slots" });
+      for (const s of pack.slots || []) {
+        const chip = slotsRow.createSpan({ cls: "tpt-preset-slot-chip" });
+        const dot = chip.createSpan({ cls: "tpt-preset-slot-dot" });
+        setCssVar(dot, "--tpt-swatch-color", s.hex || "#FFD400");
+        chip.createSpan({ text: `${s.num}. ${s.name}` });
+        setObsTip(chip, `${s.hex} — ${s.label || s.name}`);
+      }
+
+      const objsRow = card.createDiv({ cls: "tpt-preset-objs" });
+      for (const obj of pack.objectives || []) {
+        const oChip = objsRow.createSpan({ cls: "tpt-preset-obj-chip" });
+        const oDot = oChip.createSpan({ cls: "tpt-preset-slot-dot" });
+        setCssVar(oDot, "--tpt-swatch-color", obj.color || "#FFD400");
+        const lCount = Array.isArray(obj.lensEntries) ? obj.lensEntries.length : 0;
+        oChip.createSpan({ text: `🎯 ${obj.name}${lCount ? ` (${lCount} lenses)` : ""}` });
+        setObsTip(oChip, obj.objective || obj.name);
+      }
+
+      const actRow = card.createDiv({ cls: "tpt-preset-card-actions" });
+      const applyPack = async (scope) => {
+        try {
+          const md = TriageCore.buildDisciplinePackMarkdown(pack.id);
+          await this.plugin.importMethodologyText(md, { scope });
+          if (scope !== "objectives") {
+            await this.plugin.syncPaletteAcrossSuite({ pushOwn: true });
+          }
+          if (this.onComplete) this.onComplete(this.plugin.settings.researchProfiles);
+          this.close();
+        } catch (e) {
+          new Notice(`Preset import failed: ${e.message}`);
+        }
+      };
+      actRow.createEl("button", { text: "Import Full Pack", cls: "mod-cta" }).addEventListener("click", () => applyPack("both"));
+      actRow.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => applyPack("objectives"));
+      actRow.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => applyPack("palette"));
+    }
+
+    const footer = contentEl.createDiv({ cls: "tpt-modal-actions" });
+    footer.createEl("button", { text: "Close" }).addEventListener("click", () => this.close());
   }
 }
 
@@ -11705,6 +13110,12 @@ class MethodologyImportModal extends Modal {
 
     const pickRow = contentEl.createDiv({ cls: "tpt-profile-actions" });
     const pickBtn = pickRow.createEl("button", { text: "📄 Pick Vault .md Note…" });
+    const presetGalleryBtn = pickRow.createEl("button", { text: "📚 Browse 5 Discipline Presets…" });
+    presetGalleryBtn.addEventListener("click", () => {
+      const doneCb = this.onComplete;
+      this.close();
+      this.plugin.openDisciplinePresetsModal(doneCb);
+    });
     const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
     ta.placeholder = "Paste Research Objective Markdown, Taxonomy Codebook Markdown, Full Methodology Pack, or JSON — or click '📄 Pick Vault .md Note…' above…";
 
@@ -11888,6 +13299,7 @@ class OfflineVisualBookModal extends Modal {
     sourceSummary,
     defaultLayout,
     defaultTheme,
+    themeOptions = null,
     defaultExportExcalidraw = true,
     defaultExportPdf = false,
     defaultIncludeTaxonomyKey = false,
@@ -11900,6 +13312,13 @@ class OfflineVisualBookModal extends Modal {
     this.sourceSummary = sourceSummary;
     this.layout = defaultLayout || "bento";
     this.theme = defaultTheme || "auto";
+    this.themeOptions = Array.isArray(themeOptions) && themeOptions.length
+      ? themeOptions
+      : [
+          ["auto", "Match Obsidian"],
+          ["dark", "Dark"],
+          ["light", "Light"],
+        ];
     this.exportExcalidraw = Boolean(defaultExportExcalidraw);
     this.exportPdf = Boolean(defaultExportPdf);
     this.includeTaxonomyKey = Boolean(defaultIncludeTaxonomyKey);
@@ -11967,16 +13386,14 @@ class OfflineVisualBookModal extends Modal {
 
     new Setting(contentEl)
       .setName("Canvas theme")
-      .addDropdown((dd) =>
-        dd
-          .addOption("auto", "Match Obsidian")
-          .addOption("dark", "Dark")
-          .addOption("light", "Light")
-          .setValue(this.theme)
-          .onChange((v) => {
-            this.theme = v;
-          })
-      );
+      .addDropdown((dd) => {
+        for (const [val, lbl] of this.themeOptions) {
+          dd.addOption(val, lbl);
+        }
+        dd.setValue(this.theme).onChange((v) => {
+          this.theme = v;
+        });
+      });
 
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
@@ -12017,9 +13434,11 @@ class TriagePreviewModal extends Modal {
     hasExcalidraw = true,
     visualBookLayout,
     visualBookTheme,
+    themeOptions = null,
     researchProfiles,
     activeResearchProfileId,
     onManageObjectives,
+    onBrowsePresets = null,
     onConfirm,
   }) {
     super(app);
@@ -12036,9 +13455,17 @@ class TriagePreviewModal extends Modal {
     this.hasExcalidraw = Boolean(hasExcalidraw);
     this.visualBookLayout = visualBookLayout || "bento";
     this.visualBookTheme = visualBookTheme || "auto";
+    this.themeOptions = Array.isArray(themeOptions) && themeOptions.length
+      ? themeOptions
+      : [
+          ["auto", "Match Obsidian"],
+          ["dark", "Dark"],
+          ["light", "Light"],
+        ];
     this.researchProfiles = TriageCore.normalizeResearchProfiles(researchProfiles).filter((p) => !p.archived);
     this.activeResearchProfileId = String(activeResearchProfileId || "");
     this.onManageObjectives = typeof onManageObjectives === "function" ? onManageObjectives : null;
+    this.onBrowsePresets = typeof onBrowsePresets === "function" ? onBrowsePresets : null;
     this.selectedProfileIds = new Set(
       this.researchProfiles.filter((p) => p.enabled !== false).map((p) => p.id)
     );
@@ -12163,6 +13590,20 @@ class TriagePreviewModal extends Modal {
         })
       );
     }
+    if (this.onBrowsePresets) {
+      objSetting.addButton((b) =>
+        b.setButtonText("📚 Presets…").onClick(() => {
+          const prevIds = new Set(this.researchProfiles.map((p) => p.id));
+          this.onBrowsePresets((updated) => {
+            this.researchProfiles = TriageCore.normalizeResearchProfiles(updated).filter((p) => !p.archived);
+            for (const p of this.researchProfiles) {
+              if (p.enabled !== false && !prevIds.has(p.id)) this.selectedProfileIds.add(p.id);
+            }
+            renderPreviewObjectives();
+          });
+        })
+      );
+    }
     objSetting.addButton((b) =>
       b.setButtonText("? Guide").onClick(() => {
         new ObjectivesGuideModal(this.app).open();
@@ -12252,11 +13693,7 @@ class TriagePreviewModal extends Modal {
     const thmGrp = vbControls.createDiv({ cls: "tpt-vb-control-group" });
     thmGrp.createSpan({ text: "Theme:" });
     const thmSel = thmGrp.createEl("select", { cls: "dropdown" });
-    for (const [val, lbl] of [
-      ["auto", "Match Obsidian"],
-      ["dark", "Dark"],
-      ["light", "Light"],
-    ]) {
+    for (const [val, lbl] of this.themeOptions) {
       const opt = thmSel.createEl("option", { value: val, text: lbl });
       if (val === vbTheme) opt.selected = true;
     }
@@ -12435,9 +13872,16 @@ class BatchTriageModal extends Modal {
     // Live Provider & Model Switcher (auto-fetches local Ollama models & hides cloud presets when local)
     this.fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
     const swWrap = head.createDiv({ cls: "tpt-batch-switcher" });
+    const sparkleBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-sparkle-btn", text: "✨" });
+    setObsTip(sparkleBtn, "AI Triage Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(this.modalEl || this.contentEl, () => {
+        if (typeof this.populateThemeSelect === "function") this.populateThemeSelect();
+      });
+    });
     const quickStartBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-help-btn", text: "? Quick Start" });
-    setObsTip(quickStartBtn, "Open a plain-English 60-second walkthrough of Pass 1, Pass 2, Visual Layouts, Pacing, and Research Objectives");
-    quickStartBtn.addEventListener("click", () => new QuickStartModal(this.app).open());
+    setObsTip(quickStartBtn, "Open a plain-English 60-second walkthrough of the Live Playground, Pass 1 & 2, Visual Layouts, Pacing, and Presets");
+    quickStartBtn.addEventListener("click", () => new QuickStartModal(this.app, this.plugin).open());
 
     this.provSel = swWrap.createEl("select");
     setObsTip(this.provSel, "Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)");
@@ -12558,8 +14002,33 @@ class BatchTriageModal extends Modal {
     this.progPanelEl.createDiv({ cls: "tpt-prog-kicker", text: "Triage Progress" });
     this.completeBannerEl = this.progPanelEl.createDiv({ cls: "tpt-complete-banner" });
     this.completeBannerEl.hidden = true;
-    this.completeBadgeEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-badge", text: "✅ COMPLETE" });
+    this.completeBadgeEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-badge is-clickable", text: "✅ COMPLETE" });
+    this.syncCompleteBadgeChimeState = (kind = "ok") => {
+      if (!this.completeBadgeEl) return;
+      const chimeIcon = this.plugin.settings.focusChimeEnabled ? " 🔔" : " 🔕";
+      this.completeBadgeEl.setText(kind === "ok" ? `✅ COMPLETE${chimeIcon}` : `⚠️ FINISHED WITH ISSUES${chimeIcon}`);
+      setObsTip(
+        this.completeBadgeEl,
+        this.plugin.settings.focusChimeEnabled
+          ? "Studio Focus Chime ON (plays warm WebAudio Rhodes chord when batches finish — click to mute)"
+          : "Studio Focus Chime muted (click to enable warm WebAudio Rhodes chord on batch completion)"
+      );
+    };
+    this.completeBadgeEl.addEventListener("click", async () => {
+      this.plugin.settings.focusChimeEnabled = !this.plugin.settings.focusChimeEnabled;
+      await this.plugin.saveSettings();
+      const isWarn = this.progPanelEl?.classList?.contains?.("is-complete-warn");
+      this.syncCompleteBadgeChimeState(isWarn ? "warn" : "ok");
+      if (this.plugin.settings.focusChimeEnabled) {
+        this.plugin.playStudioFocusChime({ force: true });
+        new Notice("🔔 Studio Focus Chime enabled for batch completion.");
+      } else {
+        new Notice("🔕 Studio Focus Chime muted.");
+      }
+    });
     this.completeTextEl = this.completeBannerEl.createSpan({ cls: "tpt-complete-text", text: "" });
+    this.milestoneAphorismEl = this.completeBannerEl.createDiv({ cls: "tpt-milestone-aphorism" });
+    this.milestoneAphorismEl.hidden = true;
 
     const progTop = this.progPanelEl.createDiv({ cls: "tpt-batch-prog-top" });
     const initialTriagedCount = targets.filter((t) => t.alreadyTriaged).length;
@@ -12769,6 +14238,14 @@ class BatchTriageModal extends Modal {
     const objLbl = objHead.createSpan({ cls: "tpt-profile-sublabel tpt-obj-kicker", text: "🎯 Research Objectives / Project Lenses" });
     setObsTip(objLbl, "Checked Research Objectives generate color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence");
     const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnPresetsObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "📚 Browse Discipline Presets…" });
+    setObsTip(this.btnPresetsObj, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    this.btnPresetsObj.addEventListener("click", () => {
+      const prevIds = new Set(TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles).map((p) => p.id));
+      this.plugin.openDisciplinePresetsModal((updated) => {
+        this.renderObjectivesChips(updated, { autoSelectNew: true, prevIds });
+      });
+    });
     this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create / Import Objectives…" });
     setObsTip(this.btnManageObj, "Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs");
     const guideBtn = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
@@ -13026,18 +14503,22 @@ class BatchTriageModal extends Modal {
     this.bindLayoutPreviewPopover(layField, layoutPop, eyeBtn);
 
     const thmLbl = row2.createEl("label", { cls: "tpt-batch-field" });
-    setObsTip(thmLbl, "Choose Auto, Dark, or Light background theme for Visual Books");
+    setObsTip(thmLbl, "Choose Auto, Dark, Light, or unlocked Atelier Collector themes for Visual Books");
     thmLbl.createSpan({ text: "Theme: " });
     this.themeSel = thmLbl.createEl("select");
-    for (const [val, txt] of [
-      ["auto", "Auto"],
-      ["dark", "Dark"],
-      ["light", "Light"],
-    ]) {
-      const opt = this.themeSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.themeSel.value = this.plugin.settings.visualBookTheme || "auto";
+    this.populateThemeSelect = () => {
+      if (!this.themeSel) return;
+      const cur = this.themeSel.value || this.plugin.settings.visualBookTheme || "auto";
+      this.themeSel.empty();
+      const opts = this.plugin.getVisualBookThemeOptions({ shortAuto: true, currentTheme: cur });
+      const valid = new Set(opts.map(([v]) => v));
+      for (const [val, txt] of opts) {
+        const opt = this.themeSel.createEl("option", { text: txt });
+        opt.value = val;
+      }
+      this.themeSel.value = valid.has(cur) ? cur : "auto";
+    };
+    this.populateThemeSelect();
 
     const rowDocs = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
     const visKeyLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
@@ -13764,6 +15245,7 @@ class BatchTriageModal extends Modal {
       this.mdDensitySel,
       this.mdTipCb,
       this.mdPermitLayerCb,
+      this.btnPresetsObj,
       this.btnManageObj,
       this.btnAddToQueue,
       this.btnClearTriage,
@@ -13934,15 +15416,71 @@ class BatchTriageModal extends Modal {
     this.progPanelEl.removeClass("is-complete-ok", "is-complete-warn");
     if (this.queueCardEl) this.queueCardEl.removeClass("is-complete-ok", "is-complete-warn");
     if (!kind) {
-      if (this.completeBannerEl) this.completeBannerEl.hidden = true;
+      if (this.completeBannerEl) {
+        this.completeBannerEl.hidden = true;
+        this.completeBannerEl.removeClass("is-milestone-shimmer");
+      }
+      if (this.milestoneAphorismEl) this.milestoneAphorismEl.hidden = true;
       return;
     }
     const cls = kind === "ok" ? "is-complete-ok" : "is-complete-warn";
     this.progPanelEl.addClass(cls);
     if (this.queueCardEl) this.queueCardEl.addClass(cls);
     if (this.completeBannerEl) this.completeBannerEl.hidden = false;
-    if (this.completeBadgeEl) this.completeBadgeEl.setText(kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES");
+    if (typeof this.syncCompleteBadgeChimeState === "function") {
+      this.syncCompleteBadgeChimeState(kind);
+    } else if (this.completeBadgeEl) {
+      this.completeBadgeEl.setText(kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES");
+    }
     if (this.completeTextEl) this.completeTextEl.setText(bannerText || "");
+  }
+
+  triggerMilestoneBannerShimmer(aphorismText) {
+    if (!this.completeBannerEl || !aphorismText) return;
+    try {
+      this.completeBannerEl.querySelectorAll?.(".tpt-milestone-svg")?.forEach?.((n) => n.remove());
+      if (typeof document !== "undefined" && typeof document.createElementNS === "function") {
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", "0 0 360 44");
+        svg.setAttribute("preserveAspectRatio", "none");
+        svg.setAttribute("class", "tpt-milestone-svg");
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("d", "M 12 32 L 78 12 L 154 28 L 236 10 L 312 26 L 348 14");
+        path.setAttribute("class", "tpt-milestone-path");
+        svg.appendChild(path);
+        for (const [cx, cy] of [[12, 32], [78, 12], [154, 28], [236, 10], [312, 26], [348, 14]]) {
+          const star = document.createElementNS(NS, "circle");
+          star.setAttribute("cx", String(cx));
+          star.setAttribute("cy", String(cy));
+          star.setAttribute("r", "2.4");
+          star.setAttribute("class", "tpt-milestone-star");
+          svg.appendChild(star);
+        }
+        this.completeBannerEl.appendChild(svg);
+        if (typeof setTimeout === "function") {
+          setTimeout(() => {
+            try {
+              svg.remove();
+            } catch (_) {}
+          }, 2250);
+        }
+      }
+      this.completeBannerEl.removeClass("is-milestone-shimmer");
+      void this.completeBannerEl.offsetWidth;
+      this.completeBannerEl.addClass("is-milestone-shimmer");
+    } catch (_) {}
+
+    if (this.milestoneAphorismEl) {
+      this.milestoneAphorismEl.empty();
+      this.milestoneAphorismEl.hidden = false;
+      this.milestoneAphorismEl.createSpan({ cls: "tpt-milestone-aphorism-text", text: `✦ ${aphorismText}` });
+      const disBtn = this.milestoneAphorismEl.createEl("button", { cls: "tpt-mini-btn tpt-milestone-dismiss", text: "×" });
+      setObsTip(disBtn, "Dismiss milestone note");
+      disBtn.addEventListener("click", () => {
+        this.milestoneAphorismEl.hidden = true;
+      });
+    }
   }
 
   setRowAuditBadge(r, audit) {
@@ -14553,7 +16091,7 @@ class BatchTriageModal extends Modal {
             scopeName,
             dateISO: new Date().toISOString().slice(0, 10),
             timestampISO: new Date().toISOString(),
-            pluginVersion: this.plugin.manifest?.version || "1.9.0",
+            pluginVersion: this.plugin.manifest?.version || "1.10.0",
             provider: cfg.provider,
             model: cfg.model,
             mode,
@@ -14628,6 +16166,15 @@ class BatchTriageModal extends Modal {
             `${this.totals.done - this.totals.errors}/${this.totals.total} succeeded · ${this.totals.errors} error${this.totals.errors === 1 ? "" : "s"} (click Details… on red rows)`
           );
         }
+        if (doneItems.length > 0) {
+          const ms = await this.plugin.recordTriagedPapersAndCheckMilestone(doneItems.length, { showNotice: false });
+          if (ms && ms.aphorism) {
+            this.triggerMilestoneBannerShimmer(ms.aphorism);
+          }
+        }
+        if (this.plugin.settings.focusChimeEnabled) {
+          this.plugin.playStudioFocusChime();
+        }
       }
     }
   }
@@ -14649,9 +16196,93 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  renderSuiteHealthStrip(containerEl) {
+    const status = this.plugin.getSuiteHealthStatus();
+    const strip = containerEl.createDiv({ cls: "tpt-suite-strip" });
+    const top = strip.createDiv({ cls: "tpt-suite-strip-top" });
+    const pills = top.createDiv({ cls: "tpt-suite-pills" });
+    for (const comp of status.companions) {
+      const pill = pills.createSpan({
+        cls: `tpt-suite-pill${comp.active ? " is-active" : ""}`,
+      });
+      pill.createSpan({ cls: "tpt-suite-dot" });
+      pill.createSpan({
+        text: `${comp.label}${comp.version ? ` v${comp.version}` : ""}`,
+      });
+      setObsTip(pill, comp.tooltip);
+    }
+    top.createSpan({
+      cls: "tpt-suite-provider",
+      text: `AI Provider: ${status.providerSummary}`,
+    });
+
+    const acts = strip.createDiv({ cls: "tpt-suite-actions" });
+    const sparkleBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn tpt-sparkle-btn",
+      text: "✨",
+    });
+    setObsTip(
+      sparkleBtn,
+      this.plugin.isAtelierUnlocked()
+        ? "Atelier Collector Themes unlocked! (Click 5× or press Alt+Shift+E to shimmer)"
+        : "Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"
+    );
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(strip, () => this.display());
+    });
+
+    const syncBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "🔄 Sync Palette Across Suite",
+    });
+    setObsTip(syncBtn, "Synchronize your 9-slot semantic color palette across Note-Taker, PDF Triage, and Constellation");
+    syncBtn.addEventListener("click", async () => {
+      const n = await this.plugin.syncPaletteAcrossSuite();
+      new Notice(
+        n > 0
+          ? `Synced 9-slot taxonomy palette across ${n} companion plugin${n === 1 ? "" : "s"}.`
+          : "Palette ready (install Taxonomy Note-Taker or Constellation for cross-suite sync)."
+      );
+      this.display();
+    });
+
+    const presetBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "📚 Discipline Presets",
+    });
+    setObsTip(presetBtn, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetBtn.addEventListener("click", () => {
+      this.plugin.openDisciplinePresetsModal(() => this.display());
+    });
+
+    const playBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "🧪 Try 60-Second Live Playground",
+    });
+    setObsTip(playBtn, "Create & open a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs — zero downloads required");
+    playBtn.addEventListener("click", async () => {
+      await this.plugin.launchLivePlayground();
+    });
+
+    const qsBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn tpt-help-btn",
+      text: "? Quick Start",
+    });
+    qsBtn.addEventListener("click", () => {
+      new QuickStartModal(this.app, this.plugin).open();
+    });
+  }
+
   display() {
     const { containerEl } = this;
     containerEl.empty();
+
+    this.renderSuiteHealthStrip(containerEl);
 
     new Setting(containerEl).setName("Privacy").setHeading();
     const priv = containerEl.createDiv({ cls: "tpt-privacy-box" });
@@ -15041,6 +16672,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       .addButton((b) =>
         b.setButtonText("Copy palette JSON").onClick(async () => {
           await this.plugin.copyPaletteJson();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("📚 Discipline Presets…").onClick(() => {
+          this.plugin.openDisciplinePresetsModal(() => this.display());
         })
       )
       .addButton((b) =>
@@ -15455,16 +17091,65 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Canvas theme")
-      .addDropdown((dd) =>
-        dd
-          .addOption("auto", "Match Obsidian theme")
-          .addOption("dark", "Dark canvas")
-          .addOption("light", "Light paper canvas")
-          .setValue(this.plugin.settings.visualBookTheme)
-          .onChange(async (v) => {
-            this.plugin.settings.visualBookTheme = v;
+      .setDesc(
+        this.plugin.isAtelierUnlocked()
+          ? "Includes 4 unlocked Atelier Collector Visual Book themes (Cyanotype, Parchment, Bauhaus, Synthwave)."
+          : "Choose Match Obsidian, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier themes)."
+      )
+      .addDropdown((dd) => {
+        for (const [val, lbl] of this.plugin.getVisualBookThemeOptions({
+          currentTheme: this.plugin.settings.visualBookTheme,
+        })) {
+          dd.addOption(val, lbl);
+        }
+        dd.setValue(this.plugin.settings.visualBookTheme).onChange(async (v) => {
+          this.plugin.settings.visualBookTheme = v;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    if (this.plugin.isAtelierUnlocked()) {
+      new Setting(containerEl)
+        .setName("Show Atelier Collector Visual Book themes")
+        .setDesc("Display the 4 museum-grade Atelier themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave) in theme pickers.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (v) => {
+            this.plugin.settings.showAtelierThemes = v;
+            if (!v && VisualBookCore.ATELIER_THEME_IDS.includes(String(this.plugin.settings.visualBookTheme || "").toLowerCase())) {
+              this.plugin.settings.visualBookTheme = "auto";
+            }
             await this.plugin.saveSettings();
+            this.plugin.propagateAtelierStateToSuite(true, v);
+            this.display();
           })
+        );
+    }
+
+    new Setting(containerEl)
+      .setName("Milestone Constellation Shimmer & scholarly aphorisms")
+      .setDesc(
+        `Traces a subtle 2-second golden constellation shimmer across the completion banner on your 10th, 50th, and 100th triaged paper (total triaged so far: ${Number(this.plugin.settings.totalTriagedCount) || 0}).`
+      )
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.enableMilestoneShimmer !== false).onChange(async (v) => {
+          this.plugin.settings.enableMilestoneShimmer = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Studio Focus Chime on batch completion")
+      .setDesc("Synthesizes a quiet, pure-WebAudio 2-note Rhodes pentatonic chord when a background batch completes (zero audio files; muted by default; also toggleable by clicking the ✅ COMPLETE badge).")
+      .addButton((b) =>
+        b.setButtonText("▶ Preview Chime").onClick(() => {
+          this.plugin.playStudioFocusChime({ force: true });
+        })
+      )
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.focusChimeEnabled).onChange(async (v) => {
+          this.plugin.settings.focusChimeEnabled = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
@@ -15671,6 +17356,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "manage-research-objectives",
       name: "🎯 Manage Research Objectives / Project Lenses…",
       callback: () => this.openResearchObjectivesModal(),
+    });
+
+    this.addCommand({
+      id: "browse-discipline-presets",
+      name: "📚 Browse Discipline Methodology Presets…",
+      callback: () => this.openDisciplinePresetsModal(),
+    });
+
+    this.addCommand({
+      id: "launch-live-playground",
+      name: "🧪 Launch 60-Second Live Playground (Zero-Download Sandbox)",
+      callback: () =>
+        this.launchLivePlayground().catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`Playground failed: ${e.message}`);
+        }),
+    });
+
+    this.addCommand({
+      id: "unlock-atelier-epoche",
+      name: "✨ Epoché: Unlock Atelier Collector Visual Book Themes",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "E" }],
+      callback: () => {
+        this.unlockAtelierThemes();
+      },
     });
 
     this.addCommand({
@@ -16002,6 +17712,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
     }
     this.settings.researchProfiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles);
+    this.settings.totalTriagedCount = Math.max(0, Math.floor(Number(this.settings.totalTriagedCount) || 0));
+    if (!Array.isArray(this.settings.shownMilestones)) {
+      this.settings.shownMilestones = [];
+    }
+    if (globalThis.__ASSTROLE_ATELIER_UNLOCKED__ === true && !this.settings.atelierUnlocked) {
+      this.settings.atelierUnlocked = true;
+      dirty = true;
+    } else if (this.settings.atelierUnlocked) {
+      globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    }
     if (dirty) {
       try {
         await this.saveData(this.settings);
@@ -16490,6 +18210,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (!this.settings.activeResearchProfileId) this.settings.activeResearchProfileId = nextId;
       await this.saveSettings();
       refresh();
+    });
+    const presetBtn = toolbar.createEl("button", { text: "📚 Browse Discipline Presets…" });
+    setObsTip(presetBtn, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetBtn.addEventListener("click", () => {
+      this.openDisciplinePresetsModal(() => refresh());
     });
     const impBtn = toolbar.createEl("button", { text: "📂 Import (.md / Note / Pack / JSON)…" });
     setObsTip(impBtn, "Import an Objective (.md), Full Methodology Pack, Batch Report, or JSON — selectively import Objectives, Taxonomy, or Both");
@@ -18125,9 +19850,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
+        onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
@@ -18225,6 +19952,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+          }
+          await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
+          if (this.settings.focusChimeEnabled) {
+            this.playStudioFocusChime();
           }
         },
       }).open();
@@ -18369,9 +20100,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         hasExcalidraw,
         visualBookLayout: this.settings.visualBookLayout,
         visualBookTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         researchProfiles: this.settings.researchProfiles,
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
+        onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
         onConfirm: async ({
           action,
           destination,
@@ -18502,6 +20235,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             if (action === "apply" && canPushHighlights) {
               new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
             }
+          }
+          await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
+          if (this.settings.focusChimeEnabled) {
+            this.playStudioFocusChime();
           }
         },
       }).open();
@@ -18789,7 +20526,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   resolveEffectiveVisualBookTheme(pref) {
     const p = String(pref || this.settings.visualBookTheme || "auto").toLowerCase();
-    if (p === "dark" || p === "light") return p;
+    if (
+      p === "dark" ||
+      p === "light" ||
+      p === "cyanotype" ||
+      p === "parchment" ||
+      p === "bauhaus" ||
+      p === "synthwave"
+    ) {
+      return p;
+    }
     try {
       if (typeof document !== "undefined" && document.body?.classList?.contains?.("theme-light")) {
         return "light";
@@ -19498,6 +21244,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       sourceSummary: sourceLabel,
       defaultLayout: this.settings.visualBookLayout,
       defaultTheme: this.settings.visualBookTheme,
+      themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
       defaultExportExcalidraw: hasExcalidraw,
       defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
       defaultIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
@@ -19585,6 +21332,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         sourceSummary: "Taxonomy Digest (Layer 1)",
         defaultLayout: this.settings.visualBookLayout,
         defaultTheme: this.settings.visualBookTheme,
+        themeOptions: this.getVisualBookThemeOptions({ currentTheme: this.settings.visualBookTheme }),
         defaultExportExcalidraw: hasExcalidraw,
         defaultExportPdf: !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
         hasExcalidraw,
@@ -19676,6 +21424,248 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } else {
       await this.analyzeZoteroPdf(zCtx, { forceVisualBook: true });
     }
+  }
+
+  // ── v1.10.0 Atelier Collector Themes, Milestones, Focus Chime, Presets & Playground ──
+
+  isAtelierUnlocked() {
+    return Boolean(this.settings.atelierUnlocked || globalThis.__ASSTROLE_ATELIER_UNLOCKED__);
+  }
+
+  isAtelierThemesVisible(currentTheme = "") {
+    const cur = String(currentTheme || "").toLowerCase();
+    const atelierIds = Array.isArray(VisualBookCore.ATELIER_THEME_IDS)
+      ? VisualBookCore.ATELIER_THEME_IDS
+      : ["cyanotype", "parchment", "bauhaus", "synthwave"];
+    if (atelierIds.includes(cur)) return true;
+    return this.isAtelierUnlocked() && this.settings.showAtelierThemes !== false;
+  }
+
+  getVisualBookThemeOptions({ shortAuto = false, currentTheme = "" } = {}) {
+    const opts = [
+      ["auto", shortAuto ? "Auto" : "Match Obsidian theme"],
+      ["dark", shortAuto ? "Dark" : "Dark canvas"],
+      ["light", shortAuto ? "Light" : "Light paper canvas"],
+    ];
+    if (this.isAtelierThemesVisible(currentTheme)) {
+      opts.push(
+        ["cyanotype", "📐 1890s Blueprint Cyanotype"],
+        ["parchment", "📜 Illuminated Manuscript Parchment"],
+        ["bauhaus", "🟥 Swiss Bauhaus Grid"],
+        ["synthwave", "🌃 Obsidian Synthwave"]
+      );
+    }
+    return opts;
+  }
+
+  propagateAtelierStateToSuite(unlocked, showThemes = true) {
+    if (unlocked) globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    const plugins = this.app?.plugins?.plugins || {};
+    for (const id of ["taxonomy-notetaker", "taxonomy-constellation"]) {
+      const p = plugins[id];
+      if (p && p.settings) {
+        p.settings.atelierUnlocked = Boolean(unlocked);
+        p.settings.showAtelierThemes = Boolean(showThemes);
+        if (typeof p.saveSettings === "function") {
+          Promise.resolve(p.saveSettings()).catch(() => {});
+        }
+      }
+    }
+  }
+
+  playPrismaticShimmer(targetEl = null) {
+    const el =
+      targetEl ||
+      (typeof document !== "undefined" && typeof document.querySelector === "function"
+        ? document.querySelector(".tpt-suite-strip")
+        : null);
+    if (!el || !el.classList) return;
+    el.classList.remove("is-prismatic-shimmer");
+    void el.offsetWidth;
+    el.classList.add("is-prismatic-shimmer");
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try {
+          el.classList.remove("is-prismatic-shimmer");
+        } catch (_) {}
+      }, 1550);
+    }
+  }
+
+  async unlockAtelierThemes({ targetEl = null, silent = false } = {}) {
+    const wasUnlocked = this.isAtelierUnlocked();
+    this.settings.atelierUnlocked = true;
+    this.settings.showAtelierThemes = true;
+    await this.saveSettings();
+    this.propagateAtelierStateToSuite(true, true);
+    this.playPrismaticShimmer(targetEl);
+    if (!silent) {
+      new Notice(
+        wasUnlocked
+          ? "✨ Epoché! Atelier Collector Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
+          : "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes across the Researcher Suite!",
+        5500
+      );
+    }
+    return true;
+  }
+
+  recordSparkleClick(targetEl = null, onUnlocked = null) {
+    const now = Date.now();
+    this._sparkleTapTimes = (this._sparkleTapTimes || []).filter((t) => now - t <= 2200);
+    this._sparkleTapTimes.push(now);
+    if (this._sparkleTapTimes.length >= 5) {
+      this._sparkleTapTimes = [];
+      this.unlockAtelierThemes({ targetEl })
+        .then(() => {
+          if (typeof onUnlocked === "function") onUnlocked();
+        })
+        .catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  playStudioFocusChime({ force = false } = {}) {
+    if (!force && !this.settings.focusChimeEnabled) return false;
+    return synthesizeStudioFocusChime();
+  }
+
+  async recordTriagedPapersAndCheckMilestone(addedCount = 1, { showNotice = false } = {}) {
+    const inc = Math.max(0, Math.floor(Number(addedCount) || 0));
+    if (!inc) return null;
+    const prev = Math.max(0, Math.floor(Number(this.settings.totalTriagedCount) || 0));
+    const next = prev + inc;
+    this.settings.totalTriagedCount = next;
+    const shown = Array.isArray(this.settings.shownMilestones) ? this.settings.shownMilestones : [];
+    const hit =
+      typeof TriageCore.resolveTriageMilestone === "function"
+        ? TriageCore.resolveTriageMilestone(prev, next, shown, next)
+        : null;
+    if (hit && !shown.includes(hit.milestone)) {
+      this.settings.shownMilestones = [...shown, hit.milestone];
+    }
+    await this.saveSettings();
+    if (!hit || this.settings.enableMilestoneShimmer === false) return null;
+    if (showNotice && hit.aphorism) {
+      new Notice(`✦ ${hit.aphorism}`, 6500);
+    }
+    return hit;
+  }
+
+  openDisciplinePresetsModal(onComplete = null) {
+    const modal = new DisciplinePresetGalleryModal(this.app, this, { onComplete });
+    modal.open();
+    return modal;
+  }
+
+  getSuiteHealthStatus() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const bridgePlugin =
+      plugins["zotlit-zotflow-bridge"] ||
+      plugins["obsidian-zotlit-zotflow-bridge"] ||
+      plugins["zotflow"] ||
+      null;
+    const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const constPlugin = plugins["taxonomy-constellation"] || null;
+
+    const companions = [
+      {
+        id: "bridge",
+        label: "Bridge",
+        active: Boolean(bridgePlugin),
+        version: bridgePlugin?.manifest?.version || "",
+        tooltip: bridgePlugin
+          ? "Zotero ⇄ Obsidian literature bridge active"
+          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+      },
+      {
+        id: "notetaker",
+        label: "Note-Taker",
+        active: Boolean(ntPlugin),
+        version: ntPlugin?.manifest?.version || "",
+        tooltip: ntPlugin
+          ? "Taxonomy Note-Taker active (floating 9-slot semantic palette & Summary Cards)"
+          : "Optional: install Taxonomy Note-Taker for Alt+1..9 live manual coding & below-selection ✨ Zing bar",
+      },
+      {
+        id: "triage",
+        label: "Triage",
+        active: true,
+        version: this.manifest?.version || "1.10.0",
+        tooltip: "Taxonomy PDF Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
+      },
+      {
+        id: "constellation",
+        label: "Constellation",
+        active: Boolean(constPlugin),
+        version: constPlugin?.manifest?.version || "",
+        tooltip: constPlugin
+          ? "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)"
+          : "Optional: install Taxonomy Constellation for cross-corpus synthesis & Swanson bridge discovery",
+      },
+    ];
+
+    const cfg = this.getLlmConfig();
+    let providerSummary = "";
+    if (cfg.provider === "anthropic") {
+      providerSummary = `Anthropic Claude (${cfg.model})`;
+    } else if (cfg.provider === "openai") {
+      providerSummary = `${TriageCore.isLocalLLM(cfg) ? "Local LLM" : "OpenAI-Compatible"} (${cfg.model})`;
+    } else {
+      providerSummary = `Google Gemini (${cfg.model})`;
+    }
+    return { companions, providerSummary };
+  }
+
+  async syncPaletteAcrossSuite({ pushOwn = false } = {}) {
+    const plugins = this.app?.plugins?.plugins || {};
+    const nt = plugins["taxonomy-notetaker"];
+    let synced = 0;
+
+    if (nt && !pushOwn && this.settings.paletteSource === "auto" && Array.isArray(nt.settings?.slots)) {
+      await this.syncPaletteFromNoteTaker();
+      synced++;
+    } else if (nt && Array.isArray(nt.settings?.slots)) {
+      const tax = this.resolveActiveTaxonomy();
+      for (const s of tax.slots) {
+        const dst = nt.settings.slots.find((x) => String(x.num) === String(s.num));
+        if (dst) {
+          dst.hex = s.hex;
+          dst.name = s.name;
+          dst.label = s.label || "";
+        }
+      }
+      if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      synced++;
+    }
+
+    const constellation = plugins["taxonomy-constellation"];
+    if (constellation) {
+      const tax = this.resolveActiveTaxonomy();
+      const payload = TriageCore.buildPaletteJSON(tax.slots, { researchProfiles: this.settings.researchProfiles });
+      if (typeof constellation.refreshCompanionPalette === "function") {
+        await constellation.refreshCompanionPalette(payload);
+      }
+      synced++;
+    }
+    return synced;
+  }
+
+  async launchLivePlayground() {
+    const tax = this.resolveActiveTaxonomy();
+    const md =
+      typeof TriageCore.buildPlaygroundSampleMarkdown === "function"
+        ? TriageCore.buildPlaygroundSampleMarkdown({ taxonomy: tax })
+        : "# 🧪 60-Second Researcher Suite Playground\n";
+    const file = await this.writeVaultMarkdownFile(
+      "_Taxonomy_Playground",
+      "60-Second Researcher Suite Playground",
+      md,
+      { openAfter: true }
+    );
+    new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, Offline Visual Book, or Alt+Shift+E!");
+    return file;
   }
 }
 

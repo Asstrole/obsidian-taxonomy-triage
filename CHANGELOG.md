@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.0 · 2026-12-16
+
+- **4 Unlockable "Atelier" Collector Visual Book Themes (`visual-book-core.js`):**
+  - Added 4 museum-grade, WCAG contrast-verified collector themes across Excalidraw (`.excalidraw.md`), pure-vector `.svg`, pure-JS PDF 1.4 (`.pdf`), and 16:9 Seminar Slide Decks: **📐 1890s Blueprint Cyanotype**, **📜 Illuminated Manuscript Parchment**, **🟥 Swiss Bauhaus Grid**, and **🌃 Obsidian Synthwave**.
+  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Researcher Suite (with a clean Settings toggle to show/hide them anytime).
+- **5 Built-In Curated Discipline Methodology Packs (`triage-core.js` + `DisciplinePresetGalleryModal`):**
+  - Shipped 5 zero-PII starter Methodology Packs (`📚 Browse Discipline Presets…` across Settings, `? Quick Start`, Batch Workspace, Preview Modal, Objectives Editor, Import Modal, and Command Palette), each bundling 9 tailored color slots and 2 pre-primed Research Objectives: *Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*.
+- **Milestone Constellation Shimmer & Pure-WebAudio Studio Focus Chime:**
+  - Completing a user's **10th, 50th, 100th, 250th, or 500th** triaged paper traces a 2-second golden constellation shimmer across the `✅ COMPLETE` banner with a rotating scholarly aphorism (dismissible & toggleable).
+  - Added a zero-file **Pure-WebAudio Studio Focus Chime** synthesizing a warm 2-note Rhodes pentatonic chord (`C5+G5 -> E5+A5`, muted by default; click `✅ COMPLETE 🔔/🔕` or toggle/preview in Settings).
+- **In-App 60-Second Live Playground (`🧪`) & Unified Suite Health Strip:**
+  - Added 1-click **`🧪 Try 60-Second Live Playground`** creating a pre-coded CC-BY 4.0 sandbox note (`_Taxonomy_Playground/60-Second Researcher Suite Playground.md`) and a passive Suite Health Strip (`Bridge · Note-Taker · Triage · Constellation`) with 1-click Cross-Suite Palette Sync.
+
 ## 1.9.0 — 2026-12-16
 
 - **Universal True-Color Circular Dot Standard (Suite-Wide):**
