@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1 · 2026-12-16
+
+- **Post-Audit Hardening (`BatchTriageModal`, Advisor HTML Brief & Offline Defense Q&A):**
+  - Fixed a 1-paper batch edge case where clicking the post-batch footer **`🌐 Advisor Brief (.html)`** button passed the outer batch wrapper with `isBatch: false`, producing an empty brief; it now unwraps single-paper completed runs identically to auto-save and Zotero export.
+  - Eliminated double-period (`..`) punctuation artifacts on offline Defense Q&A cards (`buildOfflineDefenseQADeck`) when Pass 1 highlight rationales end with terminal punctuation.
+  - Improved Light-Mode and `@media print` WCAG contrast on the Batch Advisor Brief `Verified Passages` KPI via theme-aware `--kpi-gold` (`#ffd400` dark / `#b45309` light).
+
 ## 1.11.0 · 2026-12-16
 
 - **🌐 Standalone Interactive Advisor / Committee HTML Brief (`renderAdvisorBriefHTML` in canonical `triage-core.js`):**

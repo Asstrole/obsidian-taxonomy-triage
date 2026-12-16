@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-pdf-triage",
   "name": "Taxonomy PDF Triage",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "minAppVersion": "1.5.0",
   "description": "Optional AI first pass & batch queue for PDFs: verbatim-verified taxonomy highlights, colored summaries, Excalidraw & PDF Visual Books (with offline highlight mode & Zotero links). BYOK or local model.",
   "author": "Asstrole",

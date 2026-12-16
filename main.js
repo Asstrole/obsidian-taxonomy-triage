@@ -6703,7 +6703,7 @@ const TriageCore = (() => {
       const kpis = [
         { label: "Sources Identified", val: prismaStats.identified, accent: "#38BDF8" },
         { label: "Screened / Triaged", val: prismaStats.screened, accent: "#22C55E" },
-        { label: "Verified Passages", val: totalHighlights, accent: "#FFD400" },
+        { label: "Verified Passages", val: totalHighlights, accent: "var(--kpi-gold)" },
         { label: "Tier 1 Full Read", val: prismaStats.tier1, accent: "#E8590C" },
         { label: "Tier 2 Skim", val: prismaStats.tier2, accent: "#F59F00" },
         { label: "Tier 3 Parked", val: prismaStats.tier3, accent: "#64748B" },
@@ -6828,8 +6828,8 @@ const TriageCore = (() => {
       : "";
 
     const css = [
-      `:root,[data-theme="dark"]{color-scheme:dark;--bg-page:#05070a;--bg-surface:#0b0e14;--bg-card:#10141c;--bg-elev:#151b26;--bg-input:#0d1118;--text-primary:#eef2f7;--text-prose:#c2c7d0;--text-muted:#8b95a5;--border:#1e2636;--border-strong:#2c374d;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;}`,
-      `[data-theme="light"]{color-scheme:light;--bg-page:#f6f8fb;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f1f5f9;--bg-input:#ffffff;--text-primary:#0f172a;--text-prose:#334155;--text-muted:#64748b;--border:#e2e8f0;--border-strong:#cbd5e1;--accent:#0284c7;--ok:#15803d;--warn:#b45309;--err:#b91c1c;}`,
+      `:root,[data-theme="dark"]{color-scheme:dark;--bg-page:#05070a;--bg-surface:#0b0e14;--bg-card:#10141c;--bg-elev:#151b26;--bg-input:#0d1118;--text-primary:#eef2f7;--text-prose:#c2c7d0;--text-muted:#8b95a5;--border:#1e2636;--border-strong:#2c374d;--accent:#38bdf8;--kpi-gold:#ffd400;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;}`,
+      `[data-theme="light"]{color-scheme:light;--bg-page:#f6f8fb;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f1f5f9;--bg-input:#ffffff;--text-primary:#0f172a;--text-prose:#334155;--text-muted:#64748b;--border:#e2e8f0;--border-strong:#cbd5e1;--accent:#0284c7;--kpi-gold:#b45309;--ok:#15803d;--warn:#b45309;--err:#b91c1c;}`,
       `*,*::before,*::after{box-sizing:border-box;}`,
       `html,body{margin:0;padding:0;background:var(--bg-page);color:var(--text-prose);font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.58;-webkit-font-smoothing:antialiased;}`,
       `a{color:var(--accent);text-decoration:none;}a:hover{text-decoration:underline;}`,
@@ -6935,7 +6935,7 @@ const TriageCore = (() => {
       `.tpt-muted-sm{font-size:0.8rem;color:var(--text-muted);}`,
       `.tpt-footer{text-align:center;font-size:0.78rem;color:var(--text-muted);padding-top:12px;border-top:1px solid var(--border);}`,
       `@media print{`,
-      `  :root,[data-theme="dark"],[data-theme="light"]{color-scheme:light;--bg-page:#ffffff;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f8fafc;--text-primary:#111827;--text-prose:#1f2937;--text-muted:#4b5563;--border:#d1d5db;--border-strong:#9ca3af;--accent:#0369a1;}`,
+      `  :root,[data-theme="dark"],[data-theme="light"]{color-scheme:light;--bg-page:#ffffff;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f8fafc;--text-primary:#111827;--text-prose:#1f2937;--text-muted:#4b5563;--border:#d1d5db;--border-strong:#9ca3af;--accent:#0369a1;--kpi-gold:#b45309;}`,
       `  html,body{background:#ffffff;color:#1f2937;print-color-adjust:exact;-webkit-print-color-adjust:exact;}`,
       `  .no-print{display:none;}`,
       `  .tpt-topbar{position:static;border-bottom:2px solid #d1d5db;}`,
@@ -7668,10 +7668,16 @@ const TriageCore = (() => {
         });
       };
 
+      const cleanReasonLead = (raw) =>
+        stripFlowerGlyph(raw || "")
+          .replace(/^\[AI\]\s*/i, "")
+          .trim()
+          .replace(/[.?!]+$/, "");
+
       // 1. Operationalization & Construct (Slot 5)
       for (const h of validHl.filter((x) => opSlots.has(String(x.slot))).slice(0, 3)) {
         const cue = extractClozePromptCue(h.text, h.reason);
-        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        const rClean = cleanReasonLead(h.reason);
         pushOfflineCard("operationalization", [h], {
           question: `How does ${authorYear} define or operationalize the construct highlighted on p. ${h.pageLabel} (${cue})?`,
           answer: rClean
@@ -7685,7 +7691,7 @@ const TriageCore = (() => {
       const methHl = validHl.filter((x) => methSlots.has(String(x.slot)));
       for (const h of methHl.slice(0, 3)) {
         const isLim = String(h.slot) === "2";
-        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        const rClean = cleanReasonLead(h.reason);
         pushOfflineCard("methodology", [h], {
           question: isLim
             ? `What boundary tension, ethical constraint, or limitation does ${authorYear} surface on p. ${h.pageLabel}?`
@@ -7699,7 +7705,7 @@ const TriageCore = (() => {
 
       // 3. Empirical Finding & Evidence (Slot 4)
       for (const h of validHl.filter((x) => findSlots.has(String(x.slot))).slice(0, 3)) {
-        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        const rClean = cleanReasonLead(h.reason);
         const cue = extractClozePromptCue(h.text, h.reason);
         pushOfflineCard("finding", [h], {
           question: `What core empirical finding or outcome does ${authorYear} report on p. ${h.pageLabel} regarding ${cue}?`,
@@ -7739,7 +7745,7 @@ const TriageCore = (() => {
       }
       for (const h of validHl.filter((x) => gapSlots.has(String(x.slot))).slice(0, 3)) {
         if (usedHids.has(String(h.id))) continue;
-        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        const rClean = cleanReasonLead(h.reason);
         pushOfflineCard("gap_defense", [h], {
           question: `What open knowledge gap or future research need does ${authorYear} identify on p. ${h.pageLabel}, and how does our inquiry address it?`,
           answer: rClean
@@ -7756,7 +7762,7 @@ const TriageCore = (() => {
           if (usedHids.has(String(h.id))) continue;
           const slotMeta = slotByNum.get(String(h.slot));
           const sName = slotMeta ? stripFlowerGlyph(slotMeta.name) : `Slot ${h.slot}`;
-          const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+          const rClean = cleanReasonLead(h.reason);
           pushOfflineCard("finding", [h], {
             question: `What key scholarly point (${sName}) does ${authorYear} make on p. ${h.pageLabel}?`,
             answer: rClean
@@ -16554,14 +16560,22 @@ class BatchTriageModal extends Modal {
     this.btnExportHtmlBrief.addEventListener("click", async () => {
       if (!this.lastBatchReportData) return;
       try {
-        const file = await this.plugin.saveAdvisorBriefHTML(this.lastBatchReportData, {
-          scopeName: this.lastBatchScope || "Batch Triage",
-          isBatch: (this.lastBatchReportData.items || []).length > 1,
-          layout: this.lastBatchReportData.layout || this.plugin.settings.visualBookLayout || "bento",
-          theme: this.lastBatchReportData.theme || this.plugin.settings.visualBookTheme || "dark",
-          taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
-          activeProfiles: this.lastBatchReportData.activeProfiles || [],
-        });
+        const allItems = Array.isArray(this.lastBatchReportData.items) ? this.lastBatchReportData.items : [];
+        const doneItems = allItems.filter((it) => it && it.status === "done");
+        const singleMode = doneItems.length === 1 && allItems.length === 1;
+        const file = await this.plugin.saveAdvisorBriefHTML(
+          singleMode ? doneItems[0] : this.lastBatchReportData,
+          {
+            scopeName: singleMode ? doneItems[0].title || this.lastBatchScope || "Document" : this.lastBatchScope || "Batch Triage",
+            isBatch: !singleMode,
+            layout: this.lastBatchReportData.layout || this.plugin.settings.visualBookLayout || "bento",
+            theme: this.lastBatchReportData.theme || this.plugin.settings.visualBookTheme || "dark",
+            taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+            activeProfiles: this.lastBatchReportData.activeProfiles || [],
+            provider: this.lastBatchReportData.provider || "",
+            model: this.lastBatchReportData.model || "",
+          }
+        );
         new Notice(`Saved Standalone Advisor Brief: ${file.path}`);
       } catch (e) {
         new Notice(`HTML Brief export failed: ${e.message}`);
@@ -18032,7 +18046,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.11.0",
+        pluginVersion: this.plugin.manifest?.version || "1.11.1",
         provider: cfg.provider,
         model: cfg.model,
         mode,

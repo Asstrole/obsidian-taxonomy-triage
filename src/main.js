@@ -2429,14 +2429,22 @@ class BatchTriageModal extends Modal {
     this.btnExportHtmlBrief.addEventListener("click", async () => {
       if (!this.lastBatchReportData) return;
       try {
-        const file = await this.plugin.saveAdvisorBriefHTML(this.lastBatchReportData, {
-          scopeName: this.lastBatchScope || "Batch Triage",
-          isBatch: (this.lastBatchReportData.items || []).length > 1,
-          layout: this.lastBatchReportData.layout || this.plugin.settings.visualBookLayout || "bento",
-          theme: this.lastBatchReportData.theme || this.plugin.settings.visualBookTheme || "dark",
-          taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
-          activeProfiles: this.lastBatchReportData.activeProfiles || [],
-        });
+        const allItems = Array.isArray(this.lastBatchReportData.items) ? this.lastBatchReportData.items : [];
+        const doneItems = allItems.filter((it) => it && it.status === "done");
+        const singleMode = doneItems.length === 1 && allItems.length === 1;
+        const file = await this.plugin.saveAdvisorBriefHTML(
+          singleMode ? doneItems[0] : this.lastBatchReportData,
+          {
+            scopeName: singleMode ? doneItems[0].title || this.lastBatchScope || "Document" : this.lastBatchScope || "Batch Triage",
+            isBatch: !singleMode,
+            layout: this.lastBatchReportData.layout || this.plugin.settings.visualBookLayout || "bento",
+            theme: this.lastBatchReportData.theme || this.plugin.settings.visualBookTheme || "dark",
+            taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+            activeProfiles: this.lastBatchReportData.activeProfiles || [],
+            provider: this.lastBatchReportData.provider || "",
+            model: this.lastBatchReportData.model || "",
+          }
+        );
         new Notice(`Saved Standalone Advisor Brief: ${file.path}`);
       } catch (e) {
         new Notice(`HTML Brief export failed: ${e.message}`);
@@ -3907,7 +3915,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.11.0",
+        pluginVersion: this.plugin.manifest?.version || "1.11.1",
         provider: cfg.provider,
         model: cfg.model,
         mode,
