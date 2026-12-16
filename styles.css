@@ -1045,6 +1045,34 @@
   margin-bottom: 0;
 }
 
+.tpt-add-queue-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.tpt-add-queue-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.72);
+}
+
+.tpt-brow-rm {
+  opacity: 0.45;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 1.2;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+
+.tpt-brow:hover .tpt-brow-rm {
+  opacity: 0.95;
+}
+
+.tpt-brow-rm:hover {
+  color: var(--text-error);
+}
+
 .tpt-objectives-card {
   margin-top: 8px;
   border-color: rgba(250, 204, 21, 0.26);
@@ -1188,6 +1216,30 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
+}
+
+.tpt-picker-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.tpt-picker-filter-pill {
+  padding: 2px 9px;
+  font-size: var(--font-ui-smaller);
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tpt-picker-filter-pill.is-active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: var(--text-normal);
+  font-weight: 600;
 }
 
 .tpt-picker-input {

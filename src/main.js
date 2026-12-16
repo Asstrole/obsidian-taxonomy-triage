@@ -104,6 +104,19 @@ function removeCssVar(el, name) {
   }
 }
 
+function setObsTip(el, text, pos = "top") {
+  if (!el || typeof el.setAttribute !== "function") return;
+  el.removeAttribute?.("title");
+  const clean = String(text || "").trim();
+  if (clean) {
+    el.setAttribute("aria-label", clean);
+    el.setAttribute("data-tooltip-position", pos);
+  } else {
+    el.removeAttribute?.("aria-label");
+    el.removeAttribute?.("data-tooltip-position");
+  }
+}
+
 async function httpObsidian({ url, method = "GET", headers = {}, body = undefined, responseType = "text" }) {
   const req = {
     url,
@@ -162,6 +175,14 @@ class MultiSelectContextSourceModal extends Modal {
       title = "Select Context Sources",
       objectiveName = "",
       placeholder = "Type to search…",
+      subtitleText = "",
+      attachedBadgeText = "✓ Attached",
+      attachedCountLabel = "attached",
+      emptyText = "No matching sources found. Try a shorter keyword or author surname.",
+      hintText = "Drag bottom-right corner of list to expand · Double-click to attach immediately",
+      commitVerb = "Attached",
+      commitTargetName = "",
+      filterTabs = null,
       existingIds = [],
       initialQuery = "",
       onSearch,
@@ -172,6 +193,15 @@ class MultiSelectContextSourceModal extends Modal {
     this.modalTitle = title;
     this.objectiveName = objectiveName;
     this.placeholder = placeholder;
+    this.subtitleText = subtitleText;
+    this.attachedBadgeText = attachedBadgeText;
+    this.attachedCountLabel = attachedCountLabel;
+    this.emptyText = emptyText;
+    this.hintText = hintText;
+    this.commitVerb = commitVerb;
+    this.commitTargetName = commitTargetName;
+    this.filterTabs = Array.isArray(filterTabs) && filterTabs.length ? filterTabs : null;
+    this.activeFilter = this.filterTabs ? this.filterTabs[0].id : "all";
     this.attachedIds = new Set(Array.isArray(existingIds) ? existingIds.filter(Boolean) : []);
     this.initialQuery = String(initialQuery || "");
     this.onSearch = onSearch;
@@ -197,7 +227,9 @@ class MultiSelectContextSourceModal extends Modal {
     }
     contentEl.createDiv({
       cls: "tpt-picker-sub",
-      text: "Search live below. Click, Ctrl/Cmd+Click, or Shift+Click multiple items, then click + Add Selected to attach without closing.",
+      text:
+        this.subtitleText ||
+        "Search live below. Click, Ctrl/Cmd+Click, or Shift+Click multiple items, then click + Add Selected to attach without closing.",
     });
 
     const bar = contentEl.createDiv({ cls: "tpt-picker-bar" });
@@ -208,15 +240,37 @@ class MultiSelectContextSourceModal extends Modal {
     });
     this.queryInput.value = this.initialQuery;
     const clearBtn = bar.createEl("button", { text: "✕", cls: "tpt-mini-btn" });
-    clearBtn.title = "Clear search";
+    setObsTip(clearBtn, "Clear search query");
     const searchBtn = bar.createEl("button", { text: "🔍 Search", cls: "tpt-mini-btn" });
-    searchBtn.title = "Run search immediately";
+    setObsTip(searchBtn, "Run search immediately");
+
+    if (this.filterTabs) {
+      const fWrap = contentEl.createDiv({ cls: "tpt-picker-filters" });
+      this.filterBtnEls = [];
+      for (const tab of this.filterTabs) {
+        const fb = fWrap.createEl("button", {
+          cls: `tpt-picker-filter-pill${tab.id === this.activeFilter ? " is-active" : ""}`,
+          text: tab.label,
+        });
+        if (tab.tip) setObsTip(fb, tab.tip);
+        fb.addEventListener("click", () => {
+          this.activeFilter = tab.id;
+          for (const entry of this.filterBtnEls) {
+            entry.el.toggleClass("is-active", entry.id === this.activeFilter);
+          }
+          this.runSearch(this.queryInput.value);
+        });
+        this.filterBtnEls.push({ id: tab.id, el: fb });
+      }
+    }
 
     const tools = contentEl.createDiv({ cls: "tpt-picker-tools" });
     this.countEl = tools.createSpan({ cls: "tpt-picker-count", text: "Loading…" });
     const rightTools = tools.createDiv({ cls: "tpt-picker-tool-btns" });
     const selAllBtn = rightTools.createEl("button", { text: "Select All", cls: "tpt-mini-btn" });
+    setObsTip(selAllBtn, "Select all visible items that are not already added");
     const selNoneBtn = rightTools.createEl("button", { text: "Clear", cls: "tpt-mini-btn" });
+    setObsTip(selNoneBtn, "Clear current selection checkboxes");
 
     this.statusEl = contentEl.createDiv({ cls: "tpt-picker-status" });
     this.statusEl.hidden = true;
@@ -226,14 +280,17 @@ class MultiSelectContextSourceModal extends Modal {
     const foot = contentEl.createDiv({ cls: "tpt-picker-footer" });
     foot.createSpan({
       cls: "tpt-picker-hint",
-      text: "Drag bottom-right corner of list to expand · Double-click to attach immediately",
+      text: this.hintText,
     });
     const acts = foot.createDiv({ cls: "tpt-picker-actions" });
     this.addBtn = acts.createEl("button", { text: "+ Add Selected", cls: "mod-cta" });
     this.addBtn.disabled = true;
+    setObsTip(this.addBtn, "Add checked items and keep this picker open to search for more");
     this.addCloseBtn = acts.createEl("button", { text: "Add & Close" });
     this.addCloseBtn.disabled = true;
+    setObsTip(this.addCloseBtn, "Add checked items and return immediately");
     const doneBtn = acts.createEl("button", { text: "Done" });
+    setObsTip(doneBtn, "Close picker");
 
     this.queryInput.addEventListener("input", () => {
       if (this.debounceId) window.clearTimeout(this.debounceId);
@@ -288,7 +345,7 @@ class MultiSelectContextSourceModal extends Modal {
     const n = this.selectedIds.size;
     if (this.addBtn) {
       this.addBtn.disabled = this.busy || n === 0;
-      this.addBtn.setText(this.busy ? "Attaching…" : n > 0 ? `+ Add Selected (${n})` : "+ Add Selected");
+      this.addBtn.setText(this.busy ? "Adding…" : n > 0 ? `+ Add Selected (${n})` : "+ Add Selected");
     }
     if (this.addCloseBtn) {
       this.addCloseBtn.disabled = this.busy || n === 0;
@@ -296,7 +353,7 @@ class MultiSelectContextSourceModal extends Modal {
     }
     if (this.countEl) {
       const selBit = n > 0 ? ` · ${n} selected` : "";
-      const attBit = this.attachedIds.size > 0 ? ` · ${this.attachedIds.size} attached` : "";
+      const attBit = this.attachedIds.size > 0 ? ` · ${this.attachedIds.size} ${this.attachedCountLabel}` : "";
       this.countEl.setText(`${this.visibleItems.length} result${this.visibleItems.length === 1 ? "" : "s"}${selBit}${attBit}`);
     }
   }
@@ -306,7 +363,7 @@ class MultiSelectContextSourceModal extends Modal {
     const seq = ++this.searchSeq;
     if (this.countEl) this.countEl.setText("Searching…");
     try {
-      const items = await this.onSearch(String(q || "").trim());
+      const items = await this.onSearch(String(q || "").trim(), this.activeFilter);
       if (seq !== this.searchSeq) return;
       this.visibleItems = Array.isArray(items) ? items : [];
       for (const it of this.visibleItems) this.itemById.set(it.id, it);
@@ -324,7 +381,7 @@ class MultiSelectContextSourceModal extends Modal {
     if (!this.visibleItems.length) {
       this.listEl.createDiv({
         cls: "tpt-picker-empty",
-        text: "No matching sources found. Try a shorter keyword or author surname.",
+        text: this.emptyText,
       });
       this.updateFooter();
       return;
@@ -353,7 +410,7 @@ class MultiSelectContextSourceModal extends Modal {
         body.createDiv({ cls: "tpt-pick-meta", text: it.subtitle });
       }
       if (isAtt) {
-        row.createSpan({ cls: "tpt-pick-badge", text: "✓ Attached" });
+        row.createSpan({ cls: "tpt-pick-badge", text: this.attachedBadgeText });
       }
 
       row.addEventListener("click", (ev) => {
@@ -384,17 +441,26 @@ class MultiSelectContextSourceModal extends Modal {
     this.busy = true;
     this.updateFooter();
     try {
+      let res = null;
       if (typeof this.onAttachItems === "function") {
-        await this.onAttachItems(items);
+        res = await this.onAttachItems(items);
+      }
+      if (res && Array.isArray(res.addedIds)) {
+        for (const id of res.addedIds) this.attachedIds.add(id);
       }
       for (const it of items) {
-        this.attachedIds.add(it.id);
+        if (it.kind !== "folder") this.attachedIds.add(it.id);
         this.selectedIds.delete(it.id);
       }
       this.renderList();
-      this.setStatus(
-        `✅ Attached ${items.length} source${items.length === 1 ? "" : "s"} to "${this.objectiveName || "objective"}". Refine your search to add more or click Done.`
-      );
+      if (res && res.summary) {
+        this.setStatus(res.summary);
+      } else {
+        const targetBit = this.commitTargetName || this.objectiveName || "objective";
+        this.setStatus(
+          `✅ ${this.commitVerb} ${items.length} item${items.length === 1 ? "" : "s"} to "${targetBit}". Refine your search to add more or click Done.`
+        );
+      }
       if (closeAfter) {
         this.close();
       } else {
@@ -403,7 +469,7 @@ class MultiSelectContextSourceModal extends Modal {
         } catch (_) {}
       }
     } catch (e) {
-      this.setStatus(`Attach failed: ${e?.message || e}`, true);
+      this.setStatus(`Action failed: ${e?.message || e}`, true);
     } finally {
       this.busy = false;
       this.updateFooter();
@@ -1242,7 +1308,7 @@ class TriagePreviewModal extends Modal {
     });
     if (!this.isZoteroMode) {
       applyBtn.disabled = true;
-      applyBtn.title = "PDF highlights require Zotero mode";
+      setObsTip(applyBtn, "PDF highlights require Zotero mode");
     } else if (!hasHighlights) {
       applyBtn.disabled = true;
     }
@@ -1344,12 +1410,12 @@ class BatchTriageModal extends Modal {
 
     const head = contentEl.createDiv({ cls: "tpt-batch-head" });
     const titleWrap = head.createDiv({ cls: "tpt-batch-title-wrap" });
-    titleWrap.createEl("h2", {
+    this.headerTitleEl = titleWrap.createEl("h2", {
       text:
         this.opts.title ||
         `🧠 Taxonomy Triage (${targets.length} ${targets.length === 1 ? this.itemNoun : itemPlural})`,
     });
-    titleWrap.createDiv({
+    this.headerDescEl = titleWrap.createDiv({
       cls: "tpt-modal-desc",
       text: allMarkdown
         ? "Sequential 1-by-1 Markdown semantic highlighting with verbatim verification, syntax-safe wrapping, self-audit, and reversible AI spans."
@@ -1360,11 +1426,11 @@ class BatchTriageModal extends Modal {
     this.fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
     const swWrap = head.createDiv({ cls: "tpt-batch-switcher" });
     const quickStartBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-help-btn", text: "? Quick Start" });
-    quickStartBtn.title = "Open a plain-English 60-second walkthrough of Pass 1, Pass 2, Visual Layouts, Pacing, and Research Objectives";
+    setObsTip(quickStartBtn, "Open a plain-English 60-second walkthrough of Pass 1, Pass 2, Visual Layouts, Pacing, and Research Objectives");
     quickStartBtn.addEventListener("click", () => new QuickStartModal(this.app).open());
 
     this.provSel = swWrap.createEl("select");
-    this.provSel.title = "Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)";
+    setObsTip(this.provSel, "Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)");
     for (const [val, txt] of [
       ["gemini", "Gemini"],
       ["anthropic", "Claude"],
@@ -1374,9 +1440,9 @@ class BatchTriageModal extends Modal {
       opt.value = val;
     }
     this.modelSel = swWrap.createEl("select");
-    this.modelSel.title = "Choose the active AI model (for local Ollama, only models installed on your machine are listed)";
+    setObsTip(this.modelSel, "Choose the active AI model (for local Ollama, only models installed on your machine are listed)");
     this.btnFetchModels = swWrap.createEl("button", { cls: "tpt-mini-btn", text: "↻" });
-    this.btnFetchModels.title = "Refresh the live list of available models from your active provider (or installed Ollama models)";
+    setObsTip(this.btnFetchModels, "Refresh the live list of available models from your active provider (or installed Ollama models)");
 
     this.populateBatchModelSelect = async () => {
       const c = this.plugin.getLlmConfig();
@@ -1514,114 +1580,30 @@ class BatchTriageModal extends Modal {
     const qBar = this.queueCardEl.createDiv({ cls: "tpt-batch-qbar" });
     this.queueCountEl = qBar.createSpan({ cls: "tpt-profile-sublabel" });
     const qBtns = qBar.createDiv({ cls: "tpt-batch-qbtns" });
+    this.btnAddToQueue = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-add-queue-btn", text: "+ Add to Triage…" });
+    setObsTip(this.btnAddToQueue, "Search and multi-select additional PDFs, Markdown notes, or folders from your vault to add to this Triage Queue without closing");
     this.btnClearTriage = qBtns.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "🗑️ Clear Triage (Selected)" });
-    this.btnClearTriage.title = `Strip AI inline highlights and move untouched auto-generated triage summaries/Visual Books for checked ${itemPlural} to Obsidian Trash (preserves manual highlights and hand-edited canvases)`;
+    setObsTip(this.btnClearTriage, `Strip AI inline highlights and move untouched auto-generated triage summaries/Visual Books for checked ${itemPlural} to Obsidian Trash (preserves manual highlights and hand-edited canvases)`);
     this.btnSelAll = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select All" });
-    this.btnSelAll.title = `Check every ${this.itemNoun} in the queue`;
+    setObsTip(this.btnSelAll, `Check every ${this.itemNoun} in the queue`);
     this.btnSelUntriaged = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Untriaged Only" });
-    this.btnSelUntriaged.title = `Check only ${itemPlural} that do not yet have AI triage outputs`;
+    setObsTip(this.btnSelUntriaged, `Check only ${itemPlural} that do not yet have AI triage outputs`);
     this.btnSelNone = qBtns.createEl("button", { cls: "tpt-mini-btn", text: "Select None" });
-    this.btnSelNone.title = `Uncheck every ${this.itemNoun} in the queue`;
+    setObsTip(this.btnSelNone, `Uncheck every ${this.itemNoun} in the queue`);
 
-    const rowsEl = this.queueCardEl.createDiv({ cls: "tpt-batch-rows" });
+    this.rowsEl = this.queueCardEl.createDiv({ cls: "tpt-batch-rows" });
     this.rows = [];
+    this.emptyQueueEl = null;
 
     for (const t of targets) {
-      const rowEl = rowsEl.createDiv({ cls: "tpt-brow is-queued" });
-      const top = rowEl.createDiv({ cls: "tpt-brow-top" });
-      const cb = top.createEl("input", { type: "checkbox" });
-      cb.checked = true;
-      const meta = top.createDiv({ cls: "tpt-brow-meta" });
-      const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
-      titleEl.title = t.file.path;
-      meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
-      if (t.kind === "markdown") {
-        const mdPill = top.createSpan({ cls: "tpt-batch-badge tpt-badge-md", text: "MD" });
-        mdPill.title = "Markdown note";
-      }
-      let badgeEl = null;
-      if (t.alreadyTriaged) {
-        badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
-        const parts = [];
-        if (t.hasInlineAI) parts.push("Inline AI highlights");
-        if (t.hasSummary) parts.push("Summary block/note");
-        if (t.hasExcalidraw) parts.push("Excalidraw");
-        if (t.hasPdfVisual) parts.push("PDF Visual Book");
-        badgeEl.title = `Existing: ${parts.join(", ")}`;
-      }
-      const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
-      auditBtnEl.hidden = true;
-      const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
-      const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
-      errBtnEl.hidden = true;
-
-      const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
-      const rTrack = bottom.createDiv({ cls: "tpt-brow-bar-track" });
-      const progFillEl = rTrack.createDiv({ cls: "tpt-brow-bar-fill" });
-      const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
-
-      const rec = {
-        target: t,
-        checked: true,
-        state: "queued",
-        errorInfo: null,
-        auditInfo: null,
-        rowEl,
-        cbEl: cb,
-        badgeEl,
-        auditBtnEl,
-        statusEl,
-        errBtnEl,
-        progFillEl,
-        detailEl,
-      };
-      auditBtnEl.addEventListener("click", () => {
-        if (rec.auditInfo) new AuditDetailsModal(this.app, t.file.basename, rec.auditInfo).open();
-      });
-      const showErr = () => {
-        if (!rec.errorInfo) return;
-        const info = rec.errorInfo;
-        const report = [
-          `File: ${info.path}`,
-          `Model: ${info.model}`,
-          `Error: ${info.message}`,
-          info.stack ? `\nStack:\n${info.stack}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
-        const m = new Modal(this.app);
-        m.onOpen = () => {
-          m.contentEl.empty();
-          m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
-          const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
-          pre.setAttribute("tabindex", "0");
-          const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
-          acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
-            try {
-              await navigator.clipboard.writeText(report);
-              new Notice("Copied batch error details to clipboard.");
-            } catch (_) {}
-          });
-          acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
-        };
-        m.open();
-      };
-      errBtnEl.addEventListener("click", showErr);
-      statusEl.addEventListener("click", () => {
-        if (rec.state === "error") showErr();
-      });
-      detailEl.addEventListener("click", () => {
-        if (rec.state === "error") showErr();
-      });
-      cb.addEventListener("change", () => {
-        rec.checked = cb.checked;
-        this.updateQueueHeader();
-      });
-      this.rows.push(rec);
+      this.appendQueueRow(t);
     }
 
     if (!targets.length) {
-      rowsEl.createDiv({ cls: "tpt-modal-desc", text: `No ${itemPlural} found in this selection or folder.` });
+      this.emptyQueueEl = this.rowsEl.createDiv({
+        cls: "tpt-modal-desc",
+        text: `No ${itemPlural} queued yet. Click "+ Add to Triage…" above to add PDFs, Markdown notes, or folders.`,
+      });
     }
 
     // Scope Panel (Active Taxonomy Categories)
@@ -1636,7 +1618,7 @@ class BatchTriageModal extends Modal {
       cls: "tpt-profile-sublabel",
       text: `Active Taxonomy Categories (${this.selectedSlots.size}/${allSlots.length})`,
     });
-    slotLbl.title = "Click any colored pill to include (glowing) or exclude (dimmed) that category";
+    setObsTip(slotLbl, "Click any colored pill to include (glowing) or exclude (dimmed) that category");
     const slotQuick = slotsHead.createDiv({ cls: "tpt-batch-qbtns" });
     const btnSlotAll = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "All" });
     const btnSlotNone = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "None" });
@@ -1660,7 +1642,7 @@ class BatchTriageModal extends Modal {
       const dot = pill.createSpan({ cls: "tpt-cat-dot" });
       setCssVar(dot, "--tpt-swatch-color", hex);
       pill.createSpan({ text: s.name || `Slot ${num}` });
-      pill.title = `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`;
+      setObsTip(pill, `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`);
       pill.addEventListener("click", () => {
         if (this.running) return;
         if (this.selectedSlots.has(num)) this.selectedSlots.delete(num);
@@ -1689,12 +1671,12 @@ class BatchTriageModal extends Modal {
     const objSub = this.objCardEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
     const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
     const objLbl = objHead.createSpan({ cls: "tpt-profile-sublabel tpt-obj-kicker", text: "🎯 Research Objectives / Project Lenses" });
-    objLbl.title = "Checked Research Objectives generate color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence";
+    setObsTip(objLbl, "Checked Research Objectives generate color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence");
     const objBtns = objHead.createDiv({ cls: "tpt-batch-qbtns" });
     this.btnManageObj = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "⚙️ Manage / Create / Import Objectives…" });
-    this.btnManageObj.title = "Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs";
+    setObsTip(this.btnManageObj, "Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs");
     const guideBtn = objBtns.createEl("button", { cls: "tpt-mini-btn", text: "? Guide" });
-    guideBtn.title = "Show a worked example explaining how Pass 1 highlights connect to Pass 2 Research Objective synthesis";
+    setObsTip(guideBtn, "Show a worked example explaining how Pass 1 highlights connect to Pass 2 Research Objective synthesis");
     guideBtn.addEventListener("click", () => new ObjectivesGuideModal(this.app).open());
     this.objWrapEl = objSub.createDiv({ cls: "tpt-batch-chips" });
 
@@ -1749,12 +1731,18 @@ class BatchTriageModal extends Modal {
     this.cfgEl = contentEl.createDiv({ cls: "tpt-lower-deck" });
 
     const outDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-outputs" });
-    outDeck.createDiv({ cls: "tpt-deck-label", text: hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style" });
+    this.outDeckLabelEl = outDeck.createDiv({
+      cls: "tpt-deck-label",
+      text: hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style",
+    });
 
-    if (hasMarkdown) {
-      const mdRow = outDeck.createDiv({ cls: "tpt-batch-cfg-row tpt-md-style-row" });
+    // Always build Markdown Coding Style deck (shown dynamically whenever >=1 Markdown note is in the queue!)
+    this.mdStyleSectionEl = outDeck.createDiv({ cls: "tpt-md-style-deck" });
+    this.mdStyleSectionEl.hidden = !hasMarkdown;
+    {
+      const mdRow = this.mdStyleSectionEl.createDiv({ cls: "tpt-batch-cfg-row tpt-md-style-row" });
       const stLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
-      stLbl.title = "How AI semantic highlights are styled directly inside Markdown notes";
+      setObsTip(stLbl, "How AI semantic highlights are styled directly inside Markdown notes");
       stLbl.createSpan({ text: "Style: " });
       this.mdStyleSel = stLbl.createEl("select");
       for (const [val, txt] of [
@@ -1769,7 +1757,7 @@ class BatchTriageModal extends Modal {
       this.mdStyleSel.value = this.plugin.settings.mdHighlightStyle || "layered";
 
       const layModeLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
-      layModeLbl.title = "Same-Color underlines anchor phrases in the matching highlight color; Cross-Code underlines overlapping secondary categories in a contrasting color";
+      setObsTip(layModeLbl, "Same-Color underlines anchor phrases in the matching highlight color; Cross-Code underlines overlapping secondary categories in a contrasting color");
       layModeLbl.createSpan({ text: "Layered: " });
       this.mdLayeredSel = layModeLbl.createEl("select");
       for (const [val, txt] of [
@@ -1787,7 +1775,7 @@ class BatchTriageModal extends Modal {
       syncMdLayerVis();
 
       const denLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
-      denLbl.title = "Controls how much of each paragraph is highlighted (prevents rainbow walls of color)";
+      setObsTip(denLbl, "Controls how much of each paragraph is highlighted (prevents rainbow walls of color)");
       denLbl.createSpan({ text: "Density: " });
       this.mdDensitySel = denLbl.createEl("select");
       for (const [val, txt] of [
@@ -1801,19 +1789,19 @@ class BatchTriageModal extends Modal {
       this.mdDensitySel.value = this.plugin.settings.mdHighlightDensity || "balanced";
 
       const tipLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
-      tipLbl.title = "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter";
+      setObsTip(tipLbl, "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter");
       this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
       this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
       tipLbl.createSpan({ text: "💬 Hover Rationales" });
 
       const layerManLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
-      layerManLbl.title = "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights";
+      setObsTip(layerManLbl, "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights");
       this.mdPermitLayerCb = layerManLbl.createEl("input", { type: "checkbox" });
       this.mdPermitLayerCb.checked = !!this.plugin.settings.mdPermitLayering;
       layerManLbl.createSpan({ text: "🔀 Layer Over Manual" });
 
       // Live Visual Sample Preview reflecting Style / Layered / Density with active palette colors
-      const sampleBox = outDeck.createDiv({ cls: "tpt-md-sample-box" });
+      const sampleBox = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-sample-box" });
       const sampleHead = sampleBox.createDiv({ cls: "tpt-md-sample-head" });
       const sampleText = sampleBox.createDiv({ cls: "tpt-md-sample-text" });
       const activeSlots = (taxonomy.slots || []).filter((s) => s && s.enabled !== false);
@@ -1853,7 +1841,7 @@ class BatchTriageModal extends Modal {
             sp.addClass("is-ul");
             setCssVar(sp, "--tpt-sample-ul", slot.hex);
           }
-          sp.title = `${slot.name} (Slot ${slot.num})`;
+          setObsTip(sp, `${slot.name} (Slot ${slot.num})`);
           return sp;
         };
 
@@ -1909,22 +1897,22 @@ class BatchTriageModal extends Modal {
 
     const row2 = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
     const excLbl = row2.createEl("label", { cls: "tpt-batch-check" });
-    excLbl.title = "Generate an editable Excalidraw Visual Book canvas (.excalidraw.md) in your vault";
+    setObsTip(excLbl, "Generate an editable Excalidraw Visual Book canvas (.excalidraw.md) in your vault");
     this.excCb = excLbl.createEl("input", { type: "checkbox" });
     this.excCb.checked = hasExcalidraw ? this.plugin.settings.visualBookEnabledInPreview !== false : false;
     excLbl.createSpan({ text: hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (plugin not installed)" });
 
     const pdfLbl = row2.createEl("label", { cls: "tpt-batch-check" });
-    pdfLbl.title = "Export a crisp, infinitely scalable single-page vector PDF Visual Book (.pdf) that opens natively in Obsidian";
+    setObsTip(pdfLbl, "Export a crisp, infinitely scalable single-page vector PDF Visual Book (.pdf) that opens natively in Obsidian");
     this.pdfCb = pdfLbl.createEl("input", { type: "checkbox" });
     this.pdfCb.checked = !hasExcalidraw ? true : !!this.plugin.settings.visualBookAlsoExportPdf;
     pdfLbl.createSpan({ text: "📄 Shareable PDF (.pdf)" });
 
     const layField = row2.createDiv({ cls: "tpt-batch-field tpt-layout-field" });
     const layTxt = layField.createSpan({ text: "Layout:" });
-    layTxt.title = "Hover or click 👁 to visually preview Scholarly Bento, Concept Hub, and Research Flow";
+    setObsTip(layTxt, "Hover or click 👁 to visually preview Scholarly Bento, Concept Hub, and Research Flow");
     this.layoutSel = layField.createEl("select");
-    this.layoutSel.title = "Choose Visual Book diagram layout: Scholarly Bento (grid), Concept Hub (radial), or Research Flow (pipeline)";
+    setObsTip(this.layoutSel, "Choose Visual Book diagram layout: Scholarly Bento (grid), Concept Hub (radial), or Research Flow (pipeline)");
     for (const [val, txt] of [
       ["bento", "Scholarly Bento"],
       ["radial", "Concept Hub"],
@@ -1935,13 +1923,13 @@ class BatchTriageModal extends Modal {
     }
     this.layoutSel.value = this.plugin.settings.visualBookLayout || "bento";
     const eyeBtn = layField.createEl("button", { cls: "tpt-mini-btn tpt-eye-btn", text: "👁" });
-    eyeBtn.title = "Hover or click to preview Scholarly Bento, Concept Hub, and Research Flow diagram layouts";
+    setObsTip(eyeBtn, "Hover or click to preview Scholarly Bento, Concept Hub, and Research Flow diagram layouts");
     const layoutPop = layField.createDiv({ cls: "tpt-layout-popover" });
     layoutPop.hidden = true;
     this.bindLayoutPreviewPopover(layField, layoutPop, eyeBtn);
 
     const thmLbl = row2.createEl("label", { cls: "tpt-batch-field" });
-    thmLbl.title = "Choose Auto, Dark, or Light background theme for Visual Books";
+    setObsTip(thmLbl, "Choose Auto, Dark, or Light background theme for Visual Books");
     thmLbl.createSpan({ text: "Theme: " });
     this.themeSel = thmLbl.createEl("select");
     for (const [val, txt] of [
@@ -1956,19 +1944,19 @@ class BatchTriageModal extends Modal {
 
     const rowDocs = outDeck.createDiv({ cls: "tpt-batch-cfg-row" });
     const visKeyLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    visKeyLbl.title = "Embed a compact Color Taxonomy Key legend card inside generated Visual Books";
+    setObsTip(visKeyLbl, "Embed a compact Color Taxonomy Key legend card inside generated Visual Books");
     this.visKeyCb = visKeyLbl.createEl("input", { type: "checkbox" });
     this.visKeyCb.checked = !!this.plugin.settings.visualBookIncludeTaxonomyKey;
     visKeyLbl.createSpan({ text: "🎨 Color Key in Visuals" });
 
     const visBriefLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    visBriefLbl.title = "Embed your Research Objective framework brief card inside generated Visual Books";
+    setObsTip(visBriefLbl, "Embed your Research Objective framework brief card inside generated Visual Books");
     this.visBriefCb = visBriefLbl.createEl("input", { type: "checkbox" });
     this.visBriefCb.checked = !!this.plugin.settings.visualBookIncludeObjectiveBrief;
     visBriefLbl.createSpan({ text: "📋 Objective Brief in Visuals" });
 
     const repLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    repLbl.title = "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, and reloadable Methodology Pack";
+    setObsTip(repLbl, "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, and reloadable Methodology Pack");
     this.saveReportCb = repLbl.createEl("input", { type: "checkbox" });
     this.saveReportCb.checked = this.plugin.settings.saveBatchReportMd !== false;
     repLbl.createSpan({ text: "📊 Save Full Triage Report (.md)" });
@@ -1978,29 +1966,10 @@ class BatchTriageModal extends Modal {
     const row1 = runDeck.createDiv({ cls: "tpt-batch-cfg-row" });
 
     const modeLbl = row1.createEl("label", { cls: "tpt-batch-field" });
-    modeLbl.title = "Choose whether to run full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing quotes), Summary only, or Visuals only";
+    setObsTip(modeLbl, "Choose whether to run full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing quotes), Summary only, or Visuals only");
     modeLbl.createSpan({ text: "Mode: " });
     this.modeSel = modeLbl.createEl("select");
-    const modeOptions = hasMarkdown
-      ? [
-          ["inline-only", "✨ Inline Markdown Highlights Only (Zing Notes)"],
-          ["inline+summary", "✨ Inline Highlights + Summary Callout / Visuals"],
-          ["summary+visuals", "Summary Note + Visual Book(s)"],
-          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Highlights)"],
-          ["summary", "Summary Note Only"],
-          ["visuals", "Visual Book(s) Only (No Summary Note)"],
-        ]
-      : [
-          ["summary+visuals", "Summary Note + Visual Book(s)"],
-          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)"],
-          ["summary", "Summary Note Only"],
-          ["visuals", "Visual Book(s) Only (No Summary Note)"],
-        ];
-    for (const [val, txt] of modeOptions) {
-      const opt = this.modeSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.modeSel.value = this.opts.modeHint || (allMarkdown ? "inline-only" : "summary+visuals");
+    this.rebuildModeOptions(this.opts.modeHint || (allMarkdown ? "inline-only" : "summary+visuals"));
     this.modeSel.addEventListener("change", () => {
       const isResynth = this.modeSel.value === "resynthesize-objectives";
       if (this.skipCb && !this.running) this.skipCb.disabled = isResynth;
@@ -2008,10 +1977,11 @@ class BatchTriageModal extends Modal {
     });
 
     const delayLbl = row1.createEl("label", { cls: "tpt-batch-field" });
-    delayLbl.title = `Pause duration inserted between consecutive ${itemPlural} to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.`;
+    const delayTip = `Pause duration inserted between consecutive ${itemPlural} to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.`;
+    setObsTip(delayLbl, delayTip);
     delayLbl.createSpan({ text: "Pacing: " });
     this.delaySel = delayLbl.createEl("select");
-    this.delaySel.title = delayLbl.title;
+    setObsTip(this.delaySel, delayTip);
     for (const [val, txt] of [
       ["0", "0s (Local / Ollama)"],
       ["1000", `1s between ${itemPlural}`],
@@ -2024,17 +1994,17 @@ class BatchTriageModal extends Modal {
     this.delaySel.value = TriageCore.isLocalLLM(cfg) ? "0" : "2000";
 
     const skipLbl = row1.createEl("label", { cls: "tpt-batch-check" });
-    skipLbl.title = "When checked, full runs skip files that already have AI highlights, triage summaries, or visuals. Uncheck to re-run, or click 🎯 Re-Synthesize.";
+    setObsTip(skipLbl, "When checked, full runs skip files that already have AI highlights, triage summaries, or visuals. Uncheck to re-run, or click 🎯 Re-Synthesize.");
     this.skipCb = skipLbl.createEl("input", { type: "checkbox" });
     this.skipCb.checked = true;
-    skipLbl.createSpan({ text: allMarkdown ? "⏭ Skip already-triaged notes" : hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs" });
+    this.skipLblTextEl = skipLbl.createSpan({ text: allMarkdown ? "⏭ Skip already-triaged notes" : hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs" });
 
     // Footer Actions
     const footer = contentEl.createDiv({ cls: "tpt-batch-footer" });
     const leftActs = footer.createDiv({ cls: "tpt-batch-acts" });
     if (typeof this.opts.onSingleInteractivePreview === "function") {
       this.btnSinglePreview = leftActs.createEl("button", { text: "🔍 Step-by-Step Preview…" });
-      this.btnSinglePreview.title = "Run Pass 1 first and inspect or accept/reject individual highlights one-by-one before saving";
+      setObsTip(this.btnSinglePreview, "Run Pass 1 first and inspect or accept/reject individual highlights one-by-one before saving");
       this.btnSinglePreview.addEventListener("click", () => {
         if (this.running) return;
         this.close();
@@ -2063,6 +2033,10 @@ class BatchTriageModal extends Modal {
     this.btnStart = rightActs.createEl("button", { cls: "mod-cta", text: "▶ Start Batch" });
 
     this.skipCb.addEventListener("change", () => this.updateQueueHeader());
+    this.btnAddToQueue.addEventListener("click", () => {
+      if (this.running) return;
+      this.openAddToQueuePicker();
+    });
     this.btnClearTriage.addEventListener("click", async () => {
       if (this.running) return;
       const checkedRows = this.rows.filter((r) => r.checked);
@@ -2161,6 +2135,335 @@ class BatchTriageModal extends Modal {
     this.updateQueueHeader();
   }
 
+  appendQueueRow(t) {
+    if (!this.rowsEl || !t?.file) return null;
+    if (this.emptyQueueEl) {
+      this.emptyQueueEl.remove();
+      this.emptyQueueEl = null;
+    }
+    const rowEl = this.rowsEl.createDiv({ cls: "tpt-brow is-queued" });
+    const top = rowEl.createDiv({ cls: "tpt-brow-top" });
+    const cb = top.createEl("input", { type: "checkbox" });
+    cb.checked = true;
+    const meta = top.createDiv({ cls: "tpt-brow-meta" });
+    const titleEl = meta.createDiv({ cls: "tpt-brow-title", text: t.file.basename });
+    setObsTip(titleEl, t.file.path);
+    meta.createDiv({ cls: "tpt-brow-sub", text: t.file.path });
+    if (t.kind === "markdown") {
+      const mdPill = top.createSpan({ cls: "tpt-batch-badge tpt-badge-md", text: "MD" });
+      setObsTip(mdPill, "Markdown note");
+    }
+    let badgeEl = null;
+    if (t.alreadyTriaged) {
+      badgeEl = top.createSpan({ cls: "tpt-batch-badge is-triaged", text: "Triaged" });
+      const parts = [];
+      if (t.hasInlineAI) parts.push("Inline AI highlights");
+      if (t.hasSummary) parts.push("Summary block/note");
+      if (t.hasExcalidraw) parts.push("Excalidraw");
+      if (t.hasPdfVisual) parts.push("PDF Visual Book");
+      setObsTip(badgeEl, `Existing: ${parts.join(", ")}`);
+    }
+    const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
+    auditBtnEl.hidden = true;
+    const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
+    const errBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-err-btn", text: "Details…" });
+    errBtnEl.hidden = true;
+    const rmBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-brow-rm", text: "×" });
+    setObsTip(rmBtnEl, "Remove from queue (does not delete file from vault)");
+
+    const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
+    const rTrack = bottom.createDiv({ cls: "tpt-brow-bar-track" });
+    const progFillEl = rTrack.createDiv({ cls: "tpt-brow-bar-fill" });
+    const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
+
+    const rec = {
+      target: t,
+      checked: true,
+      state: "queued",
+      errorInfo: null,
+      auditInfo: null,
+      rowEl,
+      cbEl: cb,
+      badgeEl,
+      auditBtnEl,
+      statusEl,
+      errBtnEl,
+      rmBtnEl,
+      progFillEl,
+      detailEl,
+    };
+    auditBtnEl.addEventListener("click", () => {
+      if (rec.auditInfo) new AuditDetailsModal(this.app, t.file.basename, rec.auditInfo).open();
+    });
+    const showErr = () => {
+      if (!rec.errorInfo) return;
+      const info = rec.errorInfo;
+      const report = [
+        `File: ${info.path}`,
+        `Model: ${info.model}`,
+        `Error: ${info.message}`,
+        info.stack ? `\nStack:\n${info.stack}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const m = new Modal(this.app);
+      m.onOpen = () => {
+        m.contentEl.empty();
+        m.contentEl.createEl("h3", { text: `Batch Error Details — ${info.title}` });
+        const pre = m.contentEl.createEl("pre", { cls: "tpt-err-pre", text: report });
+        pre.setAttribute("tabindex", "0");
+        const acts = m.contentEl.createDiv({ cls: "tpt-modal-actions" });
+        acts.createEl("button", { text: "Copy Error Details" }).addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(report);
+            new Notice("Copied batch error details to clipboard.");
+          } catch (_) {}
+        });
+        acts.createEl("button", { cls: "mod-cta", text: "Close" }).addEventListener("click", () => m.close());
+      };
+      m.open();
+    };
+    errBtnEl.addEventListener("click", showErr);
+    statusEl.addEventListener("click", () => {
+      if (rec.state === "error") showErr();
+    });
+    detailEl.addEventListener("click", () => {
+      if (rec.state === "error") showErr();
+    });
+    cb.addEventListener("change", () => {
+      rec.checked = cb.checked;
+      this.updateQueueHeader();
+    });
+    rmBtnEl.addEventListener("click", () => {
+      if (this.running) return;
+      const idx = this.rows.indexOf(rec);
+      if (idx >= 0) this.rows.splice(idx, 1);
+      rowEl.remove();
+      if (!this.rows.length && this.rowsEl) {
+        this.emptyQueueEl = this.rowsEl.createDiv({
+          cls: "tpt-modal-desc",
+          text: 'Queue is empty. Click "+ Add to Triage…" above to add PDFs, Markdown notes, or folders.',
+        });
+      }
+      this.syncQueueCapabilities();
+    });
+    this.rows.push(rec);
+    return rec;
+  }
+
+  rebuildModeOptions(preferredVal) {
+    if (!this.modeSel) return;
+    const prev = preferredVal || this.modeSel.value;
+    this.modeSel.empty();
+    const modeOptions = this.hasMarkdown
+      ? [
+          ["inline-only", "✨ Inline Markdown Highlights Only (Zing Notes)"],
+          ["inline+summary", "✨ Inline Highlights + Summary Callout / Visuals"],
+          ["summary+visuals", "Summary Note + Visual Book(s)"],
+          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Highlights)"],
+          ["summary", "Summary Note Only"],
+          ["visuals", "Visual Book(s) Only (No Summary Note)"],
+        ]
+      : [
+          ["summary+visuals", "Summary Note + Visual Book(s)"],
+          ["resynthesize-objectives", "🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Summary Highlights)"],
+          ["summary", "Summary Note Only"],
+          ["visuals", "Visual Book(s) Only (No Summary Note)"],
+        ];
+    for (const [val, txt] of modeOptions) {
+      const opt = this.modeSel.createEl("option", { text: txt });
+      opt.value = val;
+    }
+    const valid = modeOptions.some(([v]) => v === prev);
+    this.modeSel.value = valid ? prev : this.allMarkdown ? "inline-only" : "summary+visuals";
+  }
+
+  syncQueueCapabilities({ addedCount = 0 } = {}) {
+    const targets = this.rows.map((r) => r.target);
+    this.hasMarkdown = targets.some((t) => t.kind === "markdown");
+    this.allMarkdown = targets.length > 0 && targets.every((t) => t.kind === "markdown");
+    this.itemNoun = this.allMarkdown ? "note" : this.hasMarkdown ? "file" : "PDF";
+    const itemPlural = this.allMarkdown ? "notes" : this.hasMarkdown ? "files" : "PDFs";
+
+    if (this.mdStyleSectionEl) this.mdStyleSectionEl.hidden = !this.hasMarkdown;
+    if (this.outDeckLabelEl) {
+      this.outDeckLabelEl.setText(this.hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style");
+    }
+    if (this.skipLblTextEl) {
+      this.skipLblTextEl.setText(
+        this.allMarkdown ? "⏭ Skip already-triaged notes" : this.hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs"
+      );
+    }
+    if (this.headerTitleEl) {
+      this.headerTitleEl.setText(
+        `🧠 Taxonomy Triage (${targets.length} ${targets.length === 1 ? this.itemNoun : itemPlural})`
+      );
+    }
+    if (this.headerDescEl) {
+      this.headerDescEl.setText(
+        this.allMarkdown
+          ? "Sequential 1-by-1 Markdown semantic highlighting with verbatim verification, syntax-safe wrapping, self-audit, and reversible AI spans."
+          : "Sequential 1-by-1 processing with verbatim verification, self-audit, retry backoff, scanned-PDF detection, and non-destructive Visual Book saving."
+      );
+    }
+    this.rebuildModeOptions();
+    this.totals.total = this.rows.length;
+    this.updateTotalsUI();
+    if (addedCount > 0) {
+      this.setCompletionVisual(null);
+      if (this.statusLineEl) {
+        this.statusLineEl.setText(
+          `Added ${addedCount} ${addedCount === 1 ? "file" : "files"} to queue — ${this.rows.length} total ready.`
+        );
+      }
+    }
+    this.updateQueueHeader();
+  }
+
+  openAddToQueuePicker() {
+    if (this.running) return;
+    const pdfs = this.plugin.collectAllVaultPdfs().sort((a, b) => (b.stat?.mtime || 0) - (a.stat?.mtime || 0));
+    const mds = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => !/\.excalidraw\.md$/i.test(f.path))
+      .sort((a, b) => (b.stat?.mtime || 0) - (a.stat?.mtime || 0));
+
+    const folderCounts = new Map();
+    const bumpFolder = (file, kind) => {
+      let cur = file.parent;
+      while (cur && cur.path && cur.path !== "/") {
+        let entry = folderCounts.get(cur.path);
+        if (!entry) {
+          entry = { folder: cur, pdfs: 0, mds: 0 };
+          folderCounts.set(cur.path, entry);
+        }
+        if (kind === "pdf") entry.pdfs++;
+        else entry.mds++;
+        cur = cur.parent;
+      }
+    };
+    for (const f of pdfs) bumpFolder(f, "pdf");
+    for (const f of mds) bumpFolder(f, "md");
+    const folderItems = [...folderCounts.values()]
+      .sort((a, b) => a.folder.path.localeCompare(b.folder.path))
+      .map(({ folder, pdfs: pN, mds: mN }) => {
+        const parts = [];
+        if (pN) parts.push(`${pN} PDF${pN === 1 ? "" : "s"}`);
+        if (mN) parts.push(`${mN} note${mN === 1 ? "" : "s"}`);
+        return {
+          id: `folder:${folder.path}`,
+          kind: "folder",
+          icon: "📁",
+          title: folder.name,
+          subtitle: `${folder.path} · ${parts.join(", ")}`,
+          folder,
+        };
+      });
+
+    const pdfItems = pdfs.map((f) => ({
+      id: f.path,
+      kind: "pdf",
+      icon: "📄",
+      title: f.basename,
+      subtitle: `${f.parent?.path && f.parent.path !== "/" ? f.parent.path : "Vault root"} · PDF`,
+      file: f,
+    }));
+    const mdItems = mds.map((f) => ({
+      id: f.path,
+      kind: "md",
+      icon: "📝",
+      title: f.basename,
+      subtitle: `${f.parent?.path && f.parent.path !== "/" ? f.parent.path : "Vault root"} · Markdown`,
+      file: f,
+    }));
+
+    const existingIds = this.rows.map((r) => r.target.file.path);
+
+    new MultiSelectContextSourceModal(this.app, {
+      title: "➕ Add PDFs, Notes, or Folders to Triage Queue",
+      placeholder: "Search vault PDFs, Markdown notes, or folders by name or path…",
+      subtitleText:
+        "Filter by All, PDFs, Notes (.md), or Folders. Select multiple items (Click, Ctrl/Cmd+Click, or Shift+Click) and click + Add Selected to queue them without closing.",
+      attachedBadgeText: "✓ In Queue",
+      attachedCountLabel: "in queue",
+      emptyText: "No matching PDFs, Markdown notes, or folders found.",
+      hintText: "Drag bottom-right corner of list to expand · Double-click any item to add immediately",
+      commitVerb: "Added",
+      commitTargetName: "Triage Queue",
+      existingIds,
+      filterTabs: [
+        { id: "all", label: `All (${pdfItems.length + mdItems.length})`, tip: "Show all vault PDFs and Markdown notes" },
+        { id: "pdf", label: `📄 PDFs (${pdfItems.length})`, tip: "Show only PDF documents (excludes generated Visual Book PDFs)" },
+        { id: "md", label: `📝 Notes (.md) (${mdItems.length})`, tip: "Show only Markdown notes (excludes .excalidraw.md canvases)" },
+        { id: "folder", label: `📁 Folders (${folderItems.length})`, tip: "Pick an entire folder to queue all PDFs and Markdown notes inside it" },
+      ],
+      onSearch: async (q, filterId) => {
+        const terms = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+        let pool;
+        if (filterId === "pdf") pool = pdfItems;
+        else if (filterId === "md") pool = mdItems;
+        else if (filterId === "folder") pool = folderItems;
+        else {
+          pool = [...pdfItems, ...mdItems].sort(
+            (a, b) => (b.file?.stat?.mtime || 0) - (a.file?.stat?.mtime || 0)
+          );
+        }
+        const matched = terms.length
+          ? pool.filter((it) => {
+              const hay = `${it.title} ${it.subtitle} ${it.id}`.toLowerCase();
+              return terms.every((t) => hay.includes(t));
+            })
+          : pool;
+        return matched.slice(0, 180);
+      },
+      onAttachItems: async (picked) => {
+        const existingSet = new Set(this.rows.map((r) => r.target.file.path));
+        const toAdd = [];
+        const enqueueFile = (f) => {
+          if (!(f instanceof TFile)) return;
+          const ext = String(f.extension || "").toLowerCase();
+          if (ext === "pdf" && this.plugin.isGeneratedVisualBookPdf(f)) return;
+          if (ext === "md" && /\.excalidraw\.md$/i.test(f.path)) return;
+          if (ext !== "pdf" && ext !== "md") return;
+          if (existingSet.has(f.path)) return;
+          existingSet.add(f.path);
+          toAdd.push(f);
+        };
+        const walkFolder = (folder) => {
+          for (const ch of folder?.children || []) {
+            if (ch instanceof TFile) enqueueFile(ch);
+            else if (ch instanceof TFolder) walkFolder(ch);
+          }
+        };
+        for (const it of picked) {
+          if (it.kind === "folder" && it.folder) walkFolder(it.folder);
+          else if (it.file) enqueueFile(it.file);
+        }
+        const addedIds = [];
+        for (const f of toAdd) {
+          const ext = String(f.extension || "").toLowerCase();
+          const target =
+            ext === "md"
+              ? await this.plugin.detectMarkdownTriageState(f)
+              : Object.assign({ kind: "pdf" }, this.plugin.detectPdfTriageState(f));
+          this.appendQueueRow(target);
+          addedIds.push(f.path);
+        }
+        if (addedIds.length > 0) {
+          this.syncQueueCapabilities({ addedCount: addedIds.length });
+        }
+        const skipped = Math.max(0, picked.length - addedIds.length);
+        return {
+          addedIds,
+          summary:
+            addedIds.length > 0
+              ? `✅ Added ${addedIds.length} file${addedIds.length === 1 ? "" : "s"} to the Triage Queue (now ${this.rows.length} total). Search to add more or click Done.`
+              : `ℹ️ All selected item${skipped === 1 ? " is" : "s are"} already in the Triage Queue.`,
+        };
+      },
+    }).open();
+  }
+
   makePill(parent, label, initial) {
     const pill = parent.createSpan({ cls: "tpt-pill" });
     pill.createSpan({ text: `${label}: ` });
@@ -2201,20 +2504,20 @@ class BatchTriageModal extends Modal {
         this.btnStart.className = "mod-cta";
         this.btnStart.setText(`🎯 Re-Synthesize (${plural(checked.length)})`);
         this.btnStart.disabled = checked.length === 0;
-        this.btnStart.title = "Reuse existing verified highlights and re-run Pass 2 synthesis + Visual Books";
+        setObsTip(this.btnStart, "Reuse existing verified highlights and re-run Pass 2 synthesis + Visual Books");
       } else if (triaged > 0) {
         if (this.btnResynth) {
           this.btnResynth.hidden = false;
           this.btnResynth.disabled = false;
           this.btnResynth.setText(`🎯 Re-Synthesize (${triaged} Triaged)`);
-          this.btnResynth.title = `Reuse existing verified highlights on the ${triaged} already-triaged ${noun}(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model`;
+          setObsTip(this.btnResynth, `Reuse existing verified highlights on the ${triaged} already-triaged ${noun}(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model`);
         }
         if (skipTriaged && effectiveNormal === 0) {
           if (this.btnResynth) this.btnResynth.className = "mod-cta";
           this.btnStart.className = "";
           this.btnStart.setText("▶ Start Batch (0 untriaged)");
           this.btnStart.disabled = true;
-          this.btnStart.title = `All selected ${noun}s are already triaged. Click 🎯 Re-Synthesize or uncheck 'Skip already-triaged' to re-run.`;
+          setObsTip(this.btnStart, `All selected ${noun}s are already triaged. Click 🎯 Re-Synthesize or uncheck 'Skip already-triaged' to re-run.`);
         } else {
           if (this.btnResynth) this.btnResynth.className = "tpt-resynth-btn";
           this.btnStart.className = "mod-cta";
@@ -2224,14 +2527,14 @@ class BatchTriageModal extends Modal {
               : `▶ Start Batch (${plural(checked.length)})`
           );
           this.btnStart.disabled = effectiveNormal === 0;
-          this.btnStart.title = "";
+          setObsTip(this.btnStart, "");
         }
       } else {
         if (this.btnResynth) this.btnResynth.hidden = true;
         this.btnStart.className = "mod-cta";
         this.btnStart.setText(`▶ Start Batch (${plural(checked.length)})`);
         this.btnStart.disabled = checked.length === 0;
-        this.btnStart.title = "";
+        setObsTip(this.btnStart, "");
       }
       if (this.btnClearTriage) this.btnClearTriage.disabled = checked.length === 0;
     }
@@ -2256,7 +2559,9 @@ class BatchTriageModal extends Modal {
       this.mdLayeredSel,
       this.mdDensitySel,
       this.mdTipCb,
+      this.mdPermitLayerCb,
       this.btnManageObj,
+      this.btnAddToQueue,
       this.btnClearTriage,
       this.btnSinglePreview,
       this.btnSelAll,
@@ -2276,6 +2581,7 @@ class BatchTriageModal extends Modal {
     });
     for (const r of this.rows) {
       if (r.cbEl) r.cbEl.disabled = disabled;
+      if (r.rmBtnEl) r.rmBtnEl.disabled = disabled;
     }
   }
 
@@ -2432,7 +2738,7 @@ class BatchTriageModal extends Modal {
     if (statusText != null) r.statusEl.setText(statusText);
     if (detailText != null) {
       r.detailEl.setText(detailText);
-      r.detailEl.title = detailText;
+      setObsTip(r.detailEl, detailText);
     }
     if (r.errBtnEl) r.errBtnEl.hidden = state !== "error";
     if (pct != null && r.progFillEl) {
@@ -4658,12 +4964,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     const toolbar = containerEl.createDiv({ cls: "tpt-profile-actions" });
     const guideBtn = toolbar.createEl("button", { text: "? Guide & Example" });
-    guideBtn.title = "Open a worked example explaining how Research Objectives connect verified highlights to conceptual lenses";
+    setObsTip(guideBtn, "Open a worked example explaining how Research Objectives connect verified highlights to conceptual lenses");
     guideBtn.addEventListener("click", () => {
       new ObjectivesGuideModal(this.app).open();
     });
     const addBtn = toolbar.createEl("button", { cls: "mod-cta", text: "+ Add Objective" });
-    addBtn.title = "Create a new Research Objective / Project Lens card with its own accent color and framework brief";
+    setObsTip(addBtn, "Create a new Research Objective / Project Lens card with its own accent color and framework brief");
     addBtn.addEventListener("click", async () => {
       const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
       const nextId = `prof_${Date.now().toString(36)}`;
@@ -4684,7 +4990,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       refresh();
     });
     const impBtn = toolbar.createEl("button", { text: "📂 Import (.md / Note / Pack / JSON)…" });
-    impBtn.title = "Import an Objective (.md), Full Methodology Pack, Batch Report, or JSON — selectively import Objectives, Taxonomy, or Both";
+    setObsTip(impBtn, "Import an Objective (.md), Full Methodology Pack, Batch Report, or JSON — selectively import Objectives, Taxonomy, or Both");
     impBtn.addEventListener("click", () => {
       new MethodologyImportModal(this.app, this, {
         defaultScope: "ask",
@@ -4692,12 +4998,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }).open();
     });
     const expPackBtn = toolbar.createEl("button", { text: "📦 Export Methodology Pack (.md)" });
-    expPackBtn.title = "Save your active Color Taxonomy + all active Research Objectives as one reloadable Markdown file for sharing or archival";
+    setObsTip(expPackBtn, "Save your active Color Taxonomy + all active Research Objectives as one reloadable Markdown file for sharing or archival");
     expPackBtn.addEventListener("click", async () => {
       await this.exportMethodologyPackMarkdown();
     });
     const copyJsonBtn = toolbar.createEl("button", { text: "Copy JSON" });
-    copyJsonBtn.title = "Copy raw Research Objectives JSON to your clipboard for quick transfer to Zotero";
+    setObsTip(copyJsonBtn, "Copy raw Research Objectives JSON to your clipboard for quick transfer to Zotero");
     copyJsonBtn.addEventListener("click", async () => {
       await this.copyObjectivesJson();
     });
@@ -4737,7 +5043,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const enCb = head.createEl("input", { type: "checkbox" });
       enCb.checked = !prof.archived && prof.enabled !== false;
       enCb.disabled = Boolean(prof.archived);
-      enCb.title = prof.archived ? "Restore before enabling" : "Include this objective during triage & synthesis";
+      setObsTip(enCb, prof.archived ? "Restore before enabling" : "Include this objective during triage & synthesis");
       enCb.addEventListener("change", async () => {
         prof.enabled = enCb.checked;
         await this.saveSettings();
@@ -4745,7 +5051,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       const colInp = head.createEl("input", { type: "color", cls: "tpt-profile-color-input" });
       colInp.value = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
-      colInp.title = "Block accent color in Summary Notes & Visual Books";
+      setObsTip(colInp, "Block accent color in Summary Notes & Visual Books");
       colInp.addEventListener("change", async () => {
         prof.color = colInp.value.toUpperCase();
         await this.saveSettings();
@@ -4767,7 +5073,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
 
       const expBtn = head.createEl("button", { cls: "tpt-mini-btn", text: isExpanded ? "⤡ Compact" : "⤢ Expand" });
-      expBtn.title = "Toggle taller editing areas for reading and writing longer frameworks and briefs";
+      setObsTip(expBtn, "Toggle taller editing areas for reading and writing longer frameworks and briefs");
       expBtn.addEventListener("click", () => {
         if (this._expandedObjectiveIds.has(prof.id)) this._expandedObjectiveIds.delete(prof.id);
         else this._expandedObjectiveIds.add(prof.id);
@@ -4775,7 +5081,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const dupBtn = head.createEl("button", { cls: "tpt-mini-btn", text: "📋 Duplicate" });
-      dupBtn.title = "Clone this objective into a new editable preset";
+      setObsTip(dupBtn, "Clone this objective into a new editable preset");
       dupBtn.addEventListener("click", async () => {
         const clone = JSON.parse(JSON.stringify(prof));
         clone.id = `prof_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
@@ -4788,7 +5094,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const archBtn = head.createEl("button", { cls: "tpt-mini-btn", text: prof.archived ? "♻️ Restore" : "📦 Archive" });
-      archBtn.title = prof.archived ? "Restore this objective to your active triage list" : "Hide from active triage checkboxes while keeping it safely archived for reuse";
+      setObsTip(archBtn, prof.archived ? "Restore this objective to your active triage list" : "Hide from active triage checkboxes while keeping it safely archived for reuse");
       archBtn.addEventListener("click", async () => {
         const nextArch = !prof.archived;
         prof.archived = nextArch;
@@ -4798,7 +5104,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const delBtn = head.createEl("button", { cls: "tpt-mini-btn", text: "Delete" });
-      delBtn.title = "Permanently delete this Research Objective card (use Archive if you want to reuse it later)";
+      setObsTip(delBtn, "Permanently delete this Research Objective card (use Archive if you want to reuse it later)");
       delBtn.addEventListener("click", async () => {
         this.settings.researchProfiles.splice(idx, 1);
         if (this.settings.activeResearchProfileId === prof.id) {
@@ -4848,7 +5154,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           const icon = src.kind === "obsidian-note" ? "📝" : "📚";
           chip.createSpan({ text: `${icon} ${src.title || src.path || src.key}` });
           const rm = chip.createEl("button", { cls: "tpt-source-chip-remove", text: "×" });
-          rm.title = "Remove context source";
+          setObsTip(rm, "Remove context source");
           rm.addEventListener("click", async () => {
             prof.sources.splice(sIdx, 1);
             await this.saveSettings();
@@ -4859,7 +5165,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       const actRow = card.createDiv({ cls: "tpt-profile-actions" });
       const addNoteBtn = actRow.createEl("button", { text: "+ Attach Vault Note(s)…" });
-      addNoteBtn.title = "Search and multi-select one or more Markdown notes from your Obsidian vault without closing the dialog";
+      setObsTip(addNoteBtn, "Search and multi-select one or more Markdown notes from your Obsidian vault without closing the dialog");
       addNoteBtn.addEventListener("click", () => {
         const mdFiles = this.app.vault.getMarkdownFiles().sort((a, b) => b.stat.mtime - a.stat.mtime);
         const existingIds = (prof.sources || []).filter((s) => s.kind === "obsidian-note" && s.path).map((s) => s.path);
@@ -4894,7 +5200,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item(s)…" });
-      addZotBtn.title = "Search your running Zotero Desktop library live and multi-select articles or notes without closing";
+      setObsTip(addZotBtn, "Search your running Zotero Desktop library live and multi-select articles or notes without closing");
       addZotBtn.addEventListener("click", () => {
         const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
         new MultiSelectContextSourceModal(this.app, {
@@ -4923,7 +5229,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
-      autoFindBtn.title = "Automatically scan your vault for notes matching the author names and keywords in this objective";
+      setObsTip(autoFindBtn, "Automatically scan your vault for notes matching the author names and keywords in this objective");
       autoFindBtn.addEventListener("click", async () => {
         const added = await this.autoFindVaultSourcesForProfile(prof);
         if (added > 0) {
@@ -4935,7 +5241,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const distillBtn = actRow.createEl("button", { text: "✨ Distill Sources into Framework Brief" });
-      distillBtn.title = "Use your active AI model to synthesize your attached sources and lenses into a crisp 200-350 word Primed Framework Brief";
+      setObsTip(distillBtn, "Use your active AI model to synthesize your attached sources and lenses into a crisp 200-350 word Primed Framework Brief");
       distillBtn.addEventListener("click", async () => {
         distillBtn.disabled = true;
         distillBtn.setText("Distilling…");
@@ -4967,12 +5273,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
       const docRow = card.createDiv({ cls: "tpt-profile-doc-actions" });
       const saveObjBtn = docRow.createEl("button", { cls: "tpt-mini-btn", text: "📄 Save Objective (.md)" });
-      saveObjBtn.title = "Save this Research Objective as a human-readable, reloadable Markdown file inside your vault";
+      setObsTip(saveObjBtn, "Save this Research Objective as a human-readable, reloadable Markdown file inside your vault");
       saveObjBtn.addEventListener("click", async () => {
         await this.saveObjectiveMarkdown(prof, { openAfter: true });
       });
       const copyObjBtn = docRow.createEl("button", { cls: "tpt-mini-btn", text: "📋 Copy Objective (.md)" });
-      copyObjBtn.title = "Copy this objective as a reloadable Markdown document to your clipboard";
+      setObsTip(copyObjBtn, "Copy this objective as a reloadable Markdown document to your clipboard");
       copyObjBtn.addEventListener("click", async () => {
         try {
           const md = TriageCore.formatResearchObjectiveMD(prof);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.4 — 2026-12-15
+
+- **Obsidian Native Dark Multi-Line Tooltips Across All Dialogs:**
+  - Switched every tooltip across **Triage Workspace**, **Research Objectives / Project Lenses**, **Live Multi-Select Picker**, and **Preview** dialogs from browser-native `title` bars to Obsidian's native `aria-label` + `data-tooltip-position="top"` dark multi-line tooltip pills.
+- **Live `+ Add to Triage…` Multi-Select File & Folder Picker Inside the Triage Queue:**
+  - Added a **`+ Add to Triage…`** button right next to `🗑️ Clear Triage (Selected)` inside the open `TRIAGE QUEUE` card (plus a hover `×` remove button on each row).
+  - Opens an expandable live-search multi-select picker with **`All` / `📄 PDFs` / `📝 Notes (.md)` / `📁 Folders`** filter pills, live **`✓ In Queue`** badges, `Ctrl/Cmd+Click` & `Shift+Click` range selection, stay-open **`+ Add Selected (N)`**, and automatic dynamic UI updates when mixing PDFs and Markdown notes mid-session (revealing the Markdown Coding Style deck & live preview box automatically).
+
 ## 1.8.3 — 2026-12-15
 
 - **Opt-In `🔀 Layer Over Manual` (Permit Orthogonal Layering on Manual Highlights):**
