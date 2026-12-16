@@ -1859,6 +1859,62 @@
 }
 
 .tpt-complete-banner[hidden],
-.tpt-milestone-aphorism[hidden] {
+.tpt-milestone-aphorism[hidden],
+.tpt-hidden-file-input,
+.tpt-import-preview[hidden] {
   display: none;
+}
+
+.tpt-import-preview {
+  margin-top: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-import-preview-head {
+  font-size: var(--font-ui-small);
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.tpt-import-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
+}
+
+.tpt-import-preview-slot {
+  font-weight: 700;
+  min-width: 44px;
+}
+
+.tpt-import-preview-name {
+  font-weight: 600;
+}
+
+.tpt-import-preview-hex {
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tpt-import-preview-desc {
+  color: var(--text-muted);
+}
+
+.tpt-import-preview-warn {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-warning);
 }

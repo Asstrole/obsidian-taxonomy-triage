@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.0 · 2026-12-16
+
+- **🔬 Bidirectional REFI-QDA 1.0 (`.qdpx` / `.qdc`) Archive Engine (`triage-core.js`, `isDesktopOnly: false`, zero external dependencies):**
+  - Added a pure-JS IEEE CRC-32 (`crc32Bytes`), STORE ZIP archive builder (`buildZipBytes`), RFC-1951 raw DEFLATE decompressor (`inflateRawBytes`), and Central-Directory ZIP reader (`readZipEntries`) with CRC-32 validation — zero Node `fs`/`zlib` or external libraries.
+  - Added standards-compliant REFI-QDA 1.0 XML emitters (`buildRefiQdaCodebookXML`, `buildRefiQdaProject`, `exportRefiQdaQDPX`, `xmlns="urn:QDA-XML:project:1.0"` & `urn:QDA-XML:codebook:1.0`) mapping active Taxonomy Slots (`1..9`) and optional Research Objective lenses into `<CodeBook><Codes>`, Markdown/Note highlights into `<TextSource>` + exact `<PlainTextSelection startPosition="..." endPosition="...">`, PDF highlights into `<PDFSource>` + `<PDFSelection page="..." firstX="..." firstY="..." secondX="..." secondY="...">` (from verified PDF.js `rects`) plus companion `<TextSource>` verbatim transcripts, and `[AI]` / manual rationales into `<Notes>` + `<NoteRef>`.
+  - Added bidirectional REFI-QDA codebook import (`parseRefiQdaCodebookXML`, `parseRefiQdaArchive`, plus auto-detection inside `parseMethodologyPack`) mapping top-level colleague `<Code color="#HEX" name="...">` entries from NVivo, ATLAS.ti, MAXQDA, and Taguette into `tnt-palette-v1` Taxonomy slots (handling `#RGB`, `#FFRRGGBB`, nested sub-codes, and >9 overflow reporting).
+- **📊 Qualitative Coded-Excerpt Table Exporter (`CODED_EXCERPTS_COLUMNS`, `buildCodedExcerptsRows`, `formatCodedExcerptsCSV`):**
+  - Added RFC-4180 `.csv` / `.tsv` flat table export (`Source_Title, Citekey, Year, Page, Slot_Num, Slot_Name, Slot_Hex, Code_Origin, Verbatim_Excerpt, Rationale_or_Memo, Provenance_URI`) ready for R, SPSS, Excel, or reflexive thematic analysis.
+- **Obsidian UI & Note-Taker Compatibility:**
+  - Wired **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`** (saving `.qdpx` via `createBinary` and `.csv` via `create` in `_Triage_Reports/`) into `TriagePreviewModal` (both checkbox + direct 1-click button), `BatchTriageModal` (checkbox + post-batch footer `🔬 REFI-QDA (.qdpx / .csv)`), Settings, and Command Palette (`🔬 Export REFI-QDA Codebook (.qdc)`).
+  - Upgraded `MethodologyImportModal` to **`📂 Import Shared Taxonomy (.md / Pack / JSON / .qdc / .qdpx)`** with a pure-DOM file loader, live true-color circular dot slot confirmation preview, overflow callout, and 1-click sync to **Taxonomy Note-Taker**.
+
 ## 1.11.1 · 2026-12-16
 
 - **Post-Audit Hardening (`BatchTriageModal`, Advisor HTML Brief & Offline Defense Q&A):**

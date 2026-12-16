@@ -78,6 +78,7 @@ const DEFAULT_SETTINGS = {
   enableReadingTiers: true,
   exportAdvisorBriefHtml: false,
   exportDefenseQADeck: false,
+  exportRefiQdaBridge: false,
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
@@ -839,18 +840,27 @@ class MethodologyImportModal extends Modal {
     this.plugin = plugin;
     this.defaultScope = defaultScope;
     this.onComplete = typeof onComplete === "function" ? onComplete : null;
+    this.loadedArchiveBytes = null;
+    this.loadedArchiveName = "";
+    this.loadedArchiveParsed = null;
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: "📂 Import Research Objective, Taxonomy Codebook, or Methodology Pack" });
+    contentEl.createEl("h3", { text: "📂 Import Shared Taxonomy (.md / Pack / JSON / .qdc / .qdpx)" });
     contentEl.createDiv({
       cls: "tpt-modal-desc",
-      text: "Load any saved Objective .md note, Taxonomy Codebook .md, Full Research Methodology Pack, Batch Triage Report, or raw JSON — from your vault or pasted below.",
+      text: "Load any saved Objective .md note, Taxonomy Codebook .md, Full Methodology Pack, Batch Triage Report, Palette JSON, or a colleague's REFI-QDA Codebook (.qdc) / Project (.qdpx) from NVivo, ATLAS.ti, MAXQDA, or Taguette.",
     });
 
     const pickRow = contentEl.createDiv({ cls: "tpt-profile-actions" });
     const pickBtn = pickRow.createEl("button", { text: "📄 Pick Vault .md Note…" });
+    const pickFileBtn = pickRow.createEl("button", { text: "🔬 Load .qdc / .qdpx / .json File…" });
+    setObsTip(pickFileBtn, "Import a colleague's REFI-QDA Codebook (.qdc), REFI-QDA Project (.qdpx), Markdown Codebook, or Palette JSON from disk (works offline on Desktop & Mobile)");
+    const fileInput = pickRow.createEl("input", { type: "file", cls: "tpt-hidden-file-input" });
+    fileInput.accept = ".qdc,.qdpx,.qde,.xml,.md,.json,.txt";
+    fileInput.hidden = true;
+
     const presetGalleryBtn = pickRow.createEl("button", { text: "📚 Browse 5 Discipline Presets…" });
     presetGalleryBtn.addEventListener("click", () => {
       const doneCb = this.onComplete;
@@ -858,10 +868,55 @@ class MethodologyImportModal extends Modal {
       this.plugin.openDisciplinePresetsModal(doneCb);
     });
     const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
-    ta.placeholder = "Paste Research Objective Markdown, Taxonomy Codebook Markdown, Full Methodology Pack, or JSON — or click '📄 Pick Vault .md Note…' above…";
+    ta.placeholder = "Paste Research Objective Markdown, Taxonomy Codebook Markdown, REFI-QDA .qdc/.qde XML, Full Methodology Pack, or JSON — or click a file picker button above…";
 
     const statusEl = contentEl.createDiv({ cls: "tpt-modal-desc" });
+    const previewEl = contentEl.createDiv({ cls: "tpt-import-preview" });
+    previewEl.hidden = true;
+
+    const hasNoteTaker = Boolean(this.app.plugins?.plugins?.["taxonomy-notetaker"]);
+    let syncNtCb = null;
+    if (hasNoteTaker) {
+      const syncRow = contentEl.createEl("label", { cls: "tpt-batch-check" });
+      syncNtCb = syncRow.createEl("input", { type: "checkbox" });
+      syncNtCb.checked = true;
+      syncRow.createSpan({ text: "🔗 Also sync imported taxonomy slots to Taxonomy Note-Taker (tnt-palette-v1)" });
+    }
+
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
+
+    const renderSlotPreview = (parsed) => {
+      previewEl.empty();
+      const slots = parsed && parsed.palette && Array.isArray(parsed.palette.slots) ? parsed.palette.slots : [];
+      if (!slots.length) {
+        previewEl.hidden = true;
+        return;
+      }
+      previewEl.hidden = false;
+      const head = previewEl.createDiv({ cls: "tpt-import-preview-head" });
+      const refiMeta = parsed.refiQda || (parsed.kind === "refi-qda-archive" ? parsed : null);
+      const originTxt = refiMeta && refiMeta.origin ? ` · Origin: ${refiMeta.origin}` : "";
+      head.setText(
+        `Confirmation Preview — ${slots.length} Taxonomy Slot${slots.length === 1 ? "" : "s"} mapped${originTxt}`
+      );
+      for (const s of slots) {
+        const row = previewEl.createDiv({ cls: "tpt-import-preview-row" });
+        const dot = row.createSpan({ cls: "tpt-preset-slot-dot" });
+        setCssVar(dot, "--tpt-swatch-color", s.hex || "#38BDF8");
+        row.createSpan({ cls: "tpt-import-preview-slot", text: `Slot ${s.num}` });
+        row.createSpan({ cls: "tpt-import-preview-name", text: s.name || `Slot ${s.num}` });
+        row.createSpan({ cls: "tpt-import-preview-hex", text: s.hex || "" });
+        if (s.label) {
+          row.createSpan({ cls: "tpt-import-preview-desc", text: s.label });
+        }
+      }
+      if (refiMeta && refiMeta.overflowCount > 0) {
+        const warn = previewEl.createDiv({ cls: "tpt-import-preview-warn" });
+        warn.setText(
+          `Note: Mapped top 9 of ${refiMeta.totalTopLevelCodes} top-level REFI-QDA codes (${refiMeta.overflowCount} additional code${refiMeta.overflowCount === 1 ? "" : "s"} omitted: ${(refiMeta.overflowNames || []).slice(0, 4).join(", ")}${refiMeta.overflowCount > 4 ? "…" : ""}).`
+        );
+      }
+    };
 
     const renderButtons = () => {
       actions.empty();
@@ -869,58 +924,105 @@ class MethodologyImportModal extends Modal {
 
       let parsed = null;
       const raw = ta.value.trim();
-      if (raw) {
+      const usingArchive = Boolean(this.loadedArchiveParsed && !raw);
+      if (usingArchive) {
+        parsed = this.loadedArchiveParsed;
+      } else if (raw) {
+        this.loadedArchiveBytes = null;
+        this.loadedArchiveParsed = null;
         try {
           parsed = TriageCore.parseMethodologyPack(raw);
         } catch (_) {
           parsed = null;
         }
       }
+      renderSlotPreview(parsed);
+
       const hasObj = Boolean(parsed && parsed.objectives && parsed.objectives.length);
       const hasPal = Boolean(parsed && parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+      const doSyncNt = Boolean(syncNtCb && syncNtCb.checked);
+
+      const runImport = async (scope) => {
+        try {
+          if (usingArchive && this.loadedArchiveBytes) {
+            await this.plugin.importRefiQdaBinary(this.loadedArchiveBytes, {
+              scope,
+              syncNoteTaker: doSyncNt,
+            });
+          } else {
+            await this.plugin.importMethodologyText(ta.value, {
+              scope,
+              syncNoteTaker: doSyncNt,
+            });
+          }
+          if (this.onComplete) this.onComplete();
+          this.close();
+        } catch (e) {
+          new Notice(`Import failed: ${e.message}`);
+        }
+      };
 
       if (hasObj && hasPal) {
         statusEl.setText(
-          `Detected ${parsed.objectives.length} Research Objective(s) AND ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`
+          `${usingArchive ? `[${this.loadedArchiveName}] ` : ""}Detected ${parsed.objectives.length} Research Objective(s) AND ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`
         );
-        const doImp = async (scope) => {
-          try {
-            await this.plugin.importMethodologyText(raw, { scope });
-            if (this.onComplete) this.onComplete();
-            this.close();
-          } catch (e) {
-            new Notice(`Import failed: ${e.message}`);
-          }
-        };
-        actions.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => doImp("palette"));
-        actions.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => doImp("objectives"));
-        actions.createEl("button", { text: "Import Both (Full Pack)", cls: "mod-cta" }).addEventListener("click", () => doImp("both"));
+        actions.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => runImport("palette"));
+        actions.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => runImport("objectives"));
+        actions.createEl("button", { text: "Import Both (Full Pack)", cls: "mod-cta" }).addEventListener("click", () => runImport("both"));
       } else {
-        if (hasObj) statusEl.setText(`Detected ${parsed.objectives.length} Research Objective(s) (${parsed.kind}).`);
-        else if (hasPal) statusEl.setText(`Detected ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`);
-        else statusEl.setText(raw ? "Unrecognized format — check Markdown block or JSON syntax." : "");
+        if (hasObj) statusEl.setText(`${usingArchive ? `[${this.loadedArchiveName}] ` : ""}Detected ${parsed.objectives.length} Research Objective(s) (${parsed.kind}).`);
+        else if (hasPal) statusEl.setText(`${usingArchive ? `[${this.loadedArchiveName}] ` : ""}Detected ${parsed.palette.slots.length} Taxonomy Color Slot(s) (${parsed.kind}).`);
+        else statusEl.setText(raw ? "Unrecognized format — check Markdown block, REFI-QDA XML (.qdc/.qde), or JSON syntax." : "");
 
-        const impBtn = actions.createEl("button", { text: "Import", cls: "mod-cta" });
-        impBtn.disabled = !raw;
-        impBtn.addEventListener("click", async () => {
-          try {
-            await this.plugin.importMethodologyText(ta.value, { scope: this.defaultScope });
-            if (this.onComplete) this.onComplete();
-            this.close();
-          } catch (e) {
-            new Notice(`Import failed: ${e.message}`);
-          }
-        });
+        const impBtn = actions.createEl("button", { text: "Confirm & Import", cls: "mod-cta" });
+        impBtn.disabled = !(raw || usingArchive) || (!hasObj && !hasPal);
+        impBtn.addEventListener("click", () => runImport(this.defaultScope));
       }
     };
 
     pickBtn.addEventListener("click", () => {
       const files = this.plugin.listMethodologyVaultNotes();
       new VaultNotePickerModal(this.app, files, async (file) => {
+        this.loadedArchiveBytes = null;
+        this.loadedArchiveParsed = null;
         const text = await this.app.vault.cachedRead(file);
         ta.value = text;
         renderButtons();
       }).open();
+    });
+
+    pickFileBtn.addEventListener("click", () => {
+      fileInput.value = "";
+      fileInput.click();
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+        if (isZip || /\.qdpx$/i.test(file.name)) {
+          const parsedArchive = TriageCore.parseRefiQdaArchive(bytes);
+          this.loadedArchiveBytes = bytes;
+          this.loadedArchiveName = file.name;
+          this.loadedArchiveParsed = parsedArchive;
+          ta.value = "";
+          renderButtons();
+        } else {
+          this.loadedArchiveBytes = null;
+          this.loadedArchiveParsed = null;
+          const text = await file.text();
+          ta.value = text;
+          renderButtons();
+        }
+      } catch (e) {
+        this.loadedArchiveBytes = null;
+        this.loadedArchiveParsed = null;
+        statusEl.setText(`Could not read ${file.name}: ${e.message || e}`);
+        new Notice(`Failed to read file: ${e.message || e}`);
+      }
     });
 
     ta.addEventListener("input", renderButtons);
@@ -1172,6 +1274,7 @@ class TriagePreviewModal extends Modal {
     visualBookAlsoExportPdf = false,
     exportAdvisorBriefHtml = false,
     exportDefenseQADeck = false,
+    exportRefiQdaBridge = false,
     visualBookIncludeTaxonomyKey = false,
     visualBookIncludeObjectiveBrief = false,
     hasExcalidraw = true,
@@ -1182,6 +1285,7 @@ class TriagePreviewModal extends Modal {
     activeResearchProfileId,
     onManageObjectives,
     onBrowsePresets = null,
+    onExportRefiQdaNow = null,
     onConfirm,
   }) {
     super(app);
@@ -1195,6 +1299,8 @@ class TriagePreviewModal extends Modal {
     this.visualBookAlsoExportPdf = Boolean(visualBookAlsoExportPdf);
     this.exportAdvisorBriefHtml = Boolean(exportAdvisorBriefHtml);
     this.exportDefenseQADeck = Boolean(exportDefenseQADeck);
+    this.exportRefiQdaBridge = Boolean(exportRefiQdaBridge);
+    this.onExportRefiQdaNow = typeof onExportRefiQdaNow === "function" ? onExportRefiQdaNow : null;
     this.visualBookIncludeTaxonomyKey = Boolean(visualBookIncludeTaxonomyKey);
     this.visualBookIncludeObjectiveBrief = Boolean(visualBookIncludeObjectiveBrief);
     this.hasExcalidraw = Boolean(hasExcalidraw);
@@ -1409,6 +1515,12 @@ class TriagePreviewModal extends Modal {
     qaRow.createSpan({ text: "🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)" });
     setObsTip(qaRow, "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A cards (Obsidian Spaced Repetition #flashcards/triage .md + Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and printed page numbers");
 
+    const refiRow = vbPanel.createDiv({ cls: "tpt-vb-toggle-row" });
+    const refiCheck = refiRow.createEl("input", { type: "checkbox" });
+    refiCheck.checked = this.exportRefiQdaBridge;
+    refiRow.createSpan({ text: "🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)" });
+    setObsTip(refiRow, "Export a standards-compliant REFI-QDA 1.0 archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette plus a clean flat Coded Excerpts table (.csv) for R, SPSS, or Excel");
+
     const docChecksRow = vbPanel.createDiv({ cls: "tpt-vb-controls" });
     const visKeyLbl = docChecksRow.createEl("label", { cls: "tpt-vb-control-group" });
     const visKeyCheck = visKeyLbl.createEl("input", { type: "checkbox" });
@@ -1474,6 +1586,7 @@ class TriagePreviewModal extends Modal {
         generatePdf: genPdf,
         exportAdvisorBriefHtml: htmlBriefCheck.checked,
         exportDefenseQADeck: qaCheck.checked,
+        exportRefiQdaBridge: refiCheck.checked,
         visualBookIncludeTaxonomyKey: visKeyCheck.checked,
         visualBookIncludeObjectiveBrief: visBriefCheck.checked,
         visualBookLayout: vbLayout,
@@ -1487,6 +1600,23 @@ class TriagePreviewModal extends Modal {
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.close());
+
+    if (this.onExportRefiQdaNow) {
+      const refiNowBtn = actions.createEl("button", { text: "🔬 Export .qdpx / .csv" });
+      refiNowBtn.disabled = !hasHighlights;
+      setObsTip(refiNowBtn, "Immediately save a REFI-QDA 1.0 (.qdpx) package for NVivo/ATLAS.ti/MAXQDA/Taguette and a flat Coded Excerpts table (.csv) to your vault export folder");
+      refiNowBtn.addEventListener("click", async () => {
+        refiNowBtn.disabled = true;
+        try {
+          await this.onExportRefiQdaNow({
+            includeSlots: [...this.selectedSlots],
+            profileIds: [...this.selectedProfileIds],
+          });
+        } finally {
+          refiNowBtn.disabled = !hasHighlights;
+        }
+      });
+    }
 
     const vbOnlyBtn = actions.createEl("button", {
       text: "🎨 Visual Book only",
@@ -2322,6 +2452,12 @@ class BatchTriageModal extends Modal {
     this.exportDefenseQACb.checked = !!this.plugin.settings.exportDefenseQADeck;
     qaLbl.createSpan({ text: "🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)" });
 
+    const refiLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    setObsTip(refiLbl, "Save a standards-compliant REFI-QDA 1.0 project archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette alongside a flat Coded Excerpts CSV (.csv) in _Triage_Reports/");
+    this.exportRefiQdaCb = refiLbl.createEl("input", { type: "checkbox" });
+    this.exportRefiQdaCb.checked = !!this.plugin.settings.exportRefiQdaBridge;
+    refiLbl.createSpan({ text: "🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)" });
+
     const runDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-run" });
     runDeck.createDiv({ cls: "tpt-deck-label", text: "Run Execution" });
     const row1 = runDeck.createDiv({ cls: "tpt-batch-cfg-row" });
@@ -2470,6 +2606,28 @@ class BatchTriageModal extends Modal {
         new Notice(`Saved Defense Q&A Deck (${res.deck.cards.length} cards): ${res.mdFile.path} & ${res.tsvFile.path}`);
       } catch (e) {
         new Notice(`Defense Q&A export failed: ${e.message}`);
+      }
+    });
+
+    this.btnExportRefiQda = leftActs.createEl("button", { text: "🔬 REFI-QDA (.qdpx / .csv)" });
+    this.btnExportRefiQda.hidden = true;
+    setObsTip(this.btnExportRefiQda, "Export a standards-compliant REFI-QDA 1.0 project (.qdpx) for NVivo, ATLAS.ti, MAXQDA & Taguette plus a flat Coded Excerpts table (.csv) to your vault export folder");
+    this.btnExportRefiQda.addEventListener("click", async () => {
+      if (!this.lastBatchItems.length) return;
+      try {
+        const res = await this.plugin.saveRefiQdaBridgeFiles(
+          { items: this.lastBatchItems },
+          {
+            scopeName: this.lastBatchScope || "Batch QDA Project",
+            taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+            activeProfiles: this.lastBatchReportData?.activeProfiles || [],
+          }
+        );
+        new Notice(
+          `Saved REFI-QDA Bridge (${res.qdpxRes.stats.selectionCount} selections, ${res.rows.length} excerpts): ${res.qdpxFile.path} & ${res.csvFile.path}`
+        );
+      } catch (e) {
+        new Notice(`REFI-QDA export failed: ${e.message}`);
       }
     });
 
@@ -3402,6 +3560,7 @@ class BatchTriageModal extends Modal {
     const hydrateFm = !!this.hydrateFmCb?.checked;
     const exportHtmlBrief = !!this.exportHtmlBriefCb?.checked;
     const exportDefenseQA = !!this.exportDefenseQACb?.checked;
+    const exportRefiQda = !!this.exportRefiQdaCb?.checked;
     const includeSlots = [...this.selectedSlots];
     const profileIds = [...this.selectedProfileIds];
     const activeProfiles = this.plugin.getActiveResearchProfiles(profileIds);
@@ -3416,6 +3575,7 @@ class BatchTriageModal extends Modal {
     this.plugin.settings.hydrateFrontmatter = hydrateFm;
     this.plugin.settings.exportAdvisorBriefHtml = exportHtmlBrief;
     this.plugin.settings.exportDefenseQADeck = exportDefenseQA;
+    this.plugin.settings.exportRefiQdaBridge = exportRefiQda;
     if (this.hasMarkdown) {
       this.plugin.settings.mdHighlightStyle = mdStyle;
       this.plugin.settings.mdLayeredMode = mdLayered;
@@ -3470,6 +3630,7 @@ class BatchTriageModal extends Modal {
     if (this.btnExportNotebookLM) this.btnExportNotebookLM.hidden = true;
     if (this.btnExportHtmlBrief) this.btnExportHtmlBrief.hidden = true;
     if (this.btnExportDefenseQA) this.btnExportDefenseQA.hidden = true;
+    if (this.btnExportRefiQda) this.btnExportRefiQda.hidden = true;
     this.lastBatchItems = [];
     this.lastBatchReportData = null;
     this.setOverallProgress(0);
@@ -3579,6 +3740,8 @@ class BatchTriageModal extends Modal {
               citekey: mdNoteMeta.citekey || "",
               year: mdNoteMeta.year || "",
               citation: mdNoteMeta.citation || "",
+              pdfPath: mdFile.path,
+              sourceKind: "markdown",
               kind: "note",
               status: "done",
               pagesScanned: mdRes.chunksScanned || 1,
@@ -3915,7 +4078,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.11.1",
+        pluginVersion: this.plugin.manifest?.version || "1.12.0",
         provider: cfg.provider,
         model: cfg.model,
         mode,
@@ -3949,6 +4112,9 @@ class BatchTriageModal extends Modal {
       }
       if (this.btnExportDefenseQA && doneItems.length > 0) {
         this.btnExportDefenseQA.hidden = false;
+      }
+      if (this.btnExportRefiQda && doneItems.length > 0) {
+        this.btnExportRefiQda.hidden = false;
       }
 
       if (saveReportMd && processedCount > 0) {
@@ -4005,6 +4171,22 @@ class BatchTriageModal extends Modal {
         }
       }
 
+      let savedRefiQdaFiles = null;
+      if (exportRefiQda && doneItems.length > 0) {
+        try {
+          savedRefiQdaFiles = await this.plugin.saveRefiQdaBridgeFiles(
+            { items: doneItems },
+            {
+              scopeName,
+              taxonomy,
+              activeProfiles,
+            }
+          );
+        } catch (e) {
+          console.warn("[Taxonomy PDF Triage] Failed saving REFI-QDA Bridge:", e);
+        }
+      }
+
       if (exportMatrix && processedCount > 0) {
         try {
           const matRes = await this.plugin.saveLiteratureMatrixAndPrisma({
@@ -4029,6 +4211,7 @@ class BatchTriageModal extends Modal {
         savedReportFile ? `Saved report: ${savedReportFile.path}` : "",
         savedHtmlBriefFile ? `HTML Brief: ${savedHtmlBriefFile.path}` : "",
         savedDefenseQAFiles?.mdFile ? `Q&A Deck: ${savedDefenseQAFiles.mdFile.path}` : "",
+        savedRefiQdaFiles?.qdpxFile ? `REFI-QDA: ${savedRefiQdaFiles.qdpxFile.path}` : "",
       ].filter(Boolean).join(" · ");
       const rptSuffix = rptNote ? ` · ${rptNote}` : "";
       this.statusLineEl.setText(
@@ -4548,10 +4731,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Palette sync & shareable codebook")
-      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md) or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, or JSON.")
+      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md), REFI-QDA Codebook (.qdc), or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, REFI-QDA (.qdc / .qdpx), or JSON.")
       .addButton((b) =>
         b.setButtonText("📄 Export codebook (.md)").onClick(async () => {
           await this.plugin.exportPaletteCodebookMarkdown();
+        })
+      )
+      .addButton((b) =>
+        b.setButtonText("🔬 Export REFI-QDA (.qdc)").onClick(async () => {
+          await this.plugin.exportRefiQdaCodebookQdc();
         })
       )
       .addButton((b) =>
@@ -4565,7 +4753,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         })
       )
       .addButton((b) =>
-        b.setButtonText("📂 Import (.md / Pack / JSON)…").onClick(() => {
+        b.setButtonText("📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…").onClick(() => {
           new MethodologyImportModal(this.app, this.plugin, {
             defaultScope: "ask",
             onComplete: () => this.display(),
@@ -4995,6 +5183,16 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Export REFI-QDA Project (.qdpx) & Coded Excerpts (.csv) by default")
+      .setDesc("Saves a standards-compliant REFI-QDA 1.0 (.qdpx) archive for NVivo, ATLAS.ti, MAXQDA, and Taguette alongside a clean flat Coded Excerpts table (.csv) in _Triage_Reports/.")
+      .addToggle((tg) =>
+        tg.setValue(!!this.plugin.settings.exportRefiQdaBridge).onChange(async (v) => {
+          this.plugin.settings.exportRefiQdaBridge = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("Canvas theme")
       .setDesc(
         this.plugin.isAtelierUnlocked()
@@ -5241,10 +5439,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     this.addCommand({
       id: "import-palette-json",
-      name: "📂 Import Research Objective, Taxonomy Codebook, or Methodology Pack…",
+      name: "📂 Import Shared Taxonomy, REFI-QDA (.qdc/.qdpx), Objective, or Pack…",
       callback: () => {
         new MethodologyImportModal(this.app, this, { defaultScope: "ask" }).open();
       },
+    });
+
+    this.addCommand({
+      id: "export-refi-qda-codebook",
+      name: "🔬 Export REFI-QDA Codebook (.qdc) for NVivo / ATLAS.ti / MAXQDA",
+      callback: () =>
+        this.exportRefiQdaCodebookQdc().catch((e) => {
+          console.error("[Taxonomy PDF Triage]", e);
+          new Notice(`REFI-QDA codebook export failed: ${e.message}`);
+        }),
     });
 
     this.addCommand({
@@ -6061,10 +6269,93 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { mdFile, tsvFile, deck };
   }
 
-  async importMethodologyText(rawText, { scope = "both" } = {}) {
-    const parsed = TriageCore.parseMethodologyPack(rawText);
-    const hasPal = Boolean(parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
-    const hasObj = Boolean(parsed.objectives && parsed.objectives.length);
+  async writeVaultBinaryFileWithExt(folder, filename, ext, bytes) {
+    const normFolder = normalizePath(String(folder || "").trim());
+    await this.ensureFolder(normFolder);
+    const cleanExt = String(ext || ".bin").startsWith(".") ? ext : `.${ext}`;
+    const stem = TriageCore.sanitizeFileName(String(filename || "Export").replace(new RegExp(`\\${cleanExt}$`, "i"), ""));
+    const fullPath = normalizePath(normFolder ? `${normFolder}/${stem}${cleanExt}` : `${stem}${cleanExt}`);
+    const buf =
+      bytes instanceof Uint8Array
+        ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        : bytes;
+    const existing = this.app.vault.getAbstractFileByPath(fullPath);
+    if (existing instanceof TFile) {
+      await this.app.vault.modifyBinary(existing, buf);
+      return existing;
+    }
+    return this.app.vault.createBinary(fullPath, buf);
+  }
+
+  async saveRefiQdaBridgeFiles(
+    data,
+    {
+      scopeName = "",
+      taxonomy = null,
+      activeProfiles = [],
+      pdfPath = "",
+      linkFor = null,
+      dateISO = "",
+    } = {}
+  ) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const effDate = dateISO || (data && data.dateISO) || new Date().toISOString().slice(0, 10);
+    const effTax = taxonomy || (data && data.taxonomy) || this.resolveActiveTaxonomy();
+    const baseLabel = String(scopeName || (data && (data.scopeName || data.title)) || "QDA Project").trim();
+    const qdpxRes = TriageCore.exportRefiQdaQDPX(data, {
+      projectName: baseLabel,
+      scopeName: baseLabel,
+      taxonomy: effTax,
+      activeProfiles,
+      linkFor,
+      dateISO: effDate,
+      origin: `Taxonomy PDF Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
+    });
+    const rows = TriageCore.buildCodedExcerptsRows(data, {
+      taxonomy: effTax,
+      activeProfiles,
+      linkFor,
+    });
+    const csv = TriageCore.formatCodedExcerptsCSV(rows, { delimiter: "," });
+    const qdpxFile = await this.writeVaultBinaryFileWithExt(
+      folder,
+      `REFI-QDA — ${baseLabel} (${effDate})`,
+      ".qdpx",
+      qdpxRes.bytes
+    );
+    const csvFile = await this.writeVaultTextFileWithExt(
+      folder,
+      `Coded Excerpts — ${baseLabel} (${effDate})`,
+      ".csv",
+      csv,
+      { openAfter: false }
+    );
+    return { qdpxFile, csvFile, qdpxRes, rows, pdfPath };
+  }
+
+  async exportRefiQdaCodebookQdc() {
+    const tax = this.resolveActiveTaxonomy();
+    const profiles = TriageCore.normalizeResearchProfiles(this.settings.researchProfiles).filter((p) => !p.archived && p.enabled !== false);
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const xml = TriageCore.buildRefiQdaCodebookXML(tax, {
+      activeProfiles: profiles,
+      origin: `Taxonomy PDF Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
+      dateISO,
+    });
+    const file = await this.writeVaultTextFileWithExt(
+      this.settings.objectivesFolder || "_Research_Objectives",
+      `Taxonomy Codebook (${dateISO})`,
+      ".qdc",
+      xml,
+      { openAfter: false }
+    );
+    new Notice(`Exported REFI-QDA Codebook (.qdc): ${file.path}`);
+    return file;
+  }
+
+  async applyParsedMethodologyObject(parsed, { scope = "both", syncNoteTaker = false } = {}) {
+    const hasPal = Boolean(parsed && parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+    const hasObj = Boolean(parsed && parsed.objectives && parsed.objectives.length);
     const importPal = hasPal && scope !== "objectives";
     const importObj = hasObj && scope !== "palette";
 
@@ -6101,15 +6392,39 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           emoji: TriageCore.nearestEmoji(inc.hex),
         });
       });
+      if (parsed.kind === "refi-qda-codebook" || parsed.kind === "refi-qda-archive") {
+        const activeNums = parsed.palette.slots.map((s) => String(s.num));
+        if (activeNums.length) this.settings.enabledSlots = activeNums;
+      }
       this.settings.paletteSource = "own";
       importedSlots = parsed.palette.slots.length;
     }
     await this.saveSettings();
+    if (importPal && syncNoteTaker) {
+      try {
+        await this.syncPaletteAcrossSuite({ pushOwn: true });
+      } catch (_) {}
+    }
     const parts = [];
     if (importedObjectives) parts.push(`${importedObjectives} research objective(s)`);
     if (importedSlots) parts.push(`${importedSlots} taxonomy slot(s)`);
     new Notice(`Imported ${parts.join(" and ") || "0 items"} (from ${parsed.kind}).`);
-    return { kind: parsed.kind, importedObjectives, importedSlots };
+    return {
+      kind: parsed.kind,
+      importedObjectives,
+      importedSlots,
+      overflowCount: Number(parsed.overflowCount || parsed.refiQda?.overflowCount || 0),
+    };
+  }
+
+  async importRefiQdaBinary(bytes, { scope = "both", syncNoteTaker = true } = {}) {
+    const parsed = TriageCore.parseRefiQdaArchive(bytes);
+    return this.applyParsedMethodologyObject(parsed, { scope, syncNoteTaker });
+  }
+
+  async importMethodologyText(rawText, { scope = "both", syncNoteTaker = false } = {}) {
+    const parsed = TriageCore.parseMethodologyPack(rawText);
+    return this.applyParsedMethodologyObject(parsed, { scope, syncNoteTaker });
   }
 
   async buildPlanFromCompanionNote(pdfFile, taxonomy) {
@@ -7831,6 +8146,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
         exportAdvisorBriefHtml: !!this.settings.exportAdvisorBriefHtml,
         exportDefenseQADeck: !!this.settings.exportDefenseQADeck,
+        exportRefiQdaBridge: !!this.settings.exportRefiQdaBridge,
         visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
         visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
@@ -7841,6 +8157,32 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
+        onExportRefiQdaNow: async ({ includeSlots, profileIds }) => {
+          const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
+          const filteredPlan = Object.assign({}, plan, {
+            highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+            takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+          });
+          const activeProfs = this.getActiveResearchProfiles(profileIds);
+          const qdaRes = await this.saveRefiQdaBridgeFiles(
+            {
+              title: noteMeta.title || pdfFile.basename,
+              citekey: noteMeta.citekey,
+              year: noteMeta.year,
+              pdfPath: pdfFile.path,
+              plan: filteredPlan,
+              pages,
+              taxonomy,
+            },
+            {
+              scopeName: noteMeta.title || pdfFile.basename,
+              taxonomy,
+              activeProfiles: activeProfs,
+              pdfPath: pdfFile.path,
+            }
+          );
+          new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
+        },
         onConfirm: async ({
           action,
           destination,
@@ -7849,6 +8191,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           generatePdf,
           exportAdvisorBriefHtml,
           exportDefenseQADeck,
+          exportRefiQdaBridge,
           visualBookIncludeTaxonomyKey,
           visualBookIncludeObjectiveBrief,
           visualBookLayout,
@@ -7861,6 +8204,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
           this.settings.exportAdvisorBriefHtml = !!exportAdvisorBriefHtml;
           this.settings.exportDefenseQADeck = !!exportDefenseQADeck;
+          this.settings.exportRefiQdaBridge = !!exportRefiQdaBridge;
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
@@ -8013,6 +8357,36 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               console.warn("[Taxonomy PDF Triage] Failed saving Defense Q&A Deck:", qaErr);
             }
           }
+          if (exportRefiQdaBridge) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const qdaRes = await this.saveRefiQdaBridgeFiles(
+                {
+                  title: noteMeta.title || pdfFile.basename,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  pdfPath: pdfFile.path,
+                  plan: filteredPlan,
+                  pages,
+                  synthesis,
+                  taxonomy,
+                },
+                {
+                  scopeName: noteMeta.title || pdfFile.basename,
+                  taxonomy,
+                  activeProfiles,
+                  pdfPath: pdfFile.path,
+                }
+              );
+              new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
+            } catch (qdaErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving REFI-QDA Bridge:", qdaErr);
+            }
+          }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
           if (this.settings.focusChimeEnabled) {
             this.playStudioFocusChime();
@@ -8157,6 +8531,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         visualBookAlsoExportPdf: forceVisualBook && !hasExcalidraw ? true : !!this.settings.visualBookAlsoExportPdf,
         exportAdvisorBriefHtml: !!this.settings.exportAdvisorBriefHtml,
         exportDefenseQADeck: !!this.settings.exportDefenseQADeck,
+        exportRefiQdaBridge: !!this.settings.exportRefiQdaBridge,
         visualBookIncludeTaxonomyKey: !!this.settings.visualBookIncludeTaxonomyKey,
         visualBookIncludeObjectiveBrief: !!this.settings.visualBookIncludeObjectiveBrief,
         hasExcalidraw,
@@ -8167,6 +8542,34 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
+        onExportRefiQdaNow: async ({ includeSlots, profileIds }) => {
+          const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
+          const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+          const filteredPlan = Object.assign({}, plan, {
+            highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+            takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+          });
+          const activeProfs = this.getActiveResearchProfiles(profileIds);
+          const qdaRes = await this.saveRefiQdaBridgeFiles(
+            {
+              title: noteMeta.title || docTitle,
+              citekey: noteMeta.citekey,
+              year: noteMeta.year,
+              provenanceUri: attKey ? `zotero://open-pdf/${zPrefix}/items/${attKey}` : "",
+              plan: filteredPlan,
+              pages,
+              taxonomy,
+            },
+            {
+              scopeName: noteMeta.title || docTitle,
+              taxonomy,
+              activeProfiles: activeProfs,
+              linkFor: (h) =>
+                attKey ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}` : "",
+            }
+          );
+          new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
+        },
         onConfirm: async ({
           action,
           destination,
@@ -8175,6 +8578,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           generatePdf,
           exportAdvisorBriefHtml,
           exportDefenseQADeck,
+          exportRefiQdaBridge,
           visualBookIncludeTaxonomyKey,
           visualBookIncludeObjectiveBrief,
           visualBookLayout,
@@ -8187,6 +8591,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
           this.settings.exportAdvisorBriefHtml = !!exportAdvisorBriefHtml;
           this.settings.exportDefenseQADeck = !!exportDefenseQADeck;
+          this.settings.exportRefiQdaBridge = !!exportRefiQdaBridge;
           this.settings.visualBookLayout = visualBookLayout || this.settings.visualBookLayout;
           this.settings.visualBookTheme = visualBookTheme || this.settings.visualBookTheme;
           this.settings.visualBookIncludeTaxonomyKey = !!visualBookIncludeTaxonomyKey;
@@ -8387,6 +8792,44 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               new Notice(`Saved Defense Q&A Deck (${qaRes.deck.cards.length} cards): ${qaRes.mdFile.path} & ${qaRes.tsvFile.path}`);
             } catch (qaErr) {
               console.warn("[Taxonomy PDF Triage] Failed saving Zotero Defense Q&A Deck:", qaErr);
+            }
+          }
+          if (exportRefiQdaBridge) {
+            try {
+              const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
+              const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
+              const filteredPlan = Object.assign({}, plan, {
+                highlights: (plan.highlights || []).filter((h) => !includeSlots?.length || includeSlots.includes(String(h.slot))),
+                takeaways: (plan.takeaways || []).filter((t) => !includeSlots?.length || includeSlots.includes(String(t.slot))),
+              });
+              const qdaRes = await this.saveRefiQdaBridgeFiles(
+                {
+                  title: noteMeta.title || docTitle,
+                  citekey: noteMeta.citekey,
+                  year: noteMeta.year,
+                  provenanceUri: attKey ? `zotero://open-pdf/${zPrefix}/items/${attKey}` : "",
+                  plan: filteredPlan,
+                  pages,
+                  synthesis,
+                  taxonomy,
+                },
+                {
+                  scopeName: noteMeta.title || docTitle,
+                  taxonomy,
+                  activeProfiles,
+                  linkFor: (h) => {
+                    const annKey = action === "apply" && canPushHighlights ? annKeyMap.get(h.id) : null;
+                    return annKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}&annotation=${annKey}`
+                      : attKey
+                      ? `zotero://open-pdf/${zPrefix}/items/${attKey}?page=${h.pageIndex + 1}`
+                      : "";
+                  },
+                }
+              );
+              new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
+            } catch (qdaErr) {
+              console.warn("[Taxonomy PDF Triage] Failed saving Zotero REFI-QDA Bridge:", qdaErr);
             }
           }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
