@@ -61,15 +61,15 @@ const TriageCore = (() => {
   };
 
   const DEFAULT_SLOTS = [
-    { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
-    { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
-    { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
-    { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
-    { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
-    { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
-    { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
-    { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
-    { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
+    { num: "1", id: "yellow",  emoji: "●", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
+    { num: "2", id: "orange",  emoji: "●", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
+    { num: "3", id: "red",     emoji: "●", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
+    { num: "4", id: "green",   emoji: "●", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
+    { num: "5", id: "blue",    emoji: "●", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
+    { num: "6", id: "violet",  emoji: "●", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
+    { num: "7", id: "magenta", emoji: "●", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
+    { num: "8", id: "gray",    emoji: "●", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
+    { num: "9", id: "white",   emoji: "●", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
   ];
 
   function validHex(v, fallback) {
@@ -84,21 +84,31 @@ const TriageCore = (() => {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  function isNearWhiteHex(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.88;
+  }
+
+  function formatSlotDotHTML(hex, { includeClass = true } = {}) {
+    const norm = validHex(hex, "#888888");
+    if (includeClass && isNearWhiteHex(norm)) {
+      return `<span class="tnt-dot-glyph" style="color: ${norm};">●</span>`;
+    }
+    return `<span style="color: ${norm};">●</span>`;
+  }
+
   function nearestEmoji(hex) {
     const norm = validHex(hex, "");
-    if (!norm) return "🏷️";
-    const [r1, g1, b1] = hexToRgb(norm);
-    let best = DEFAULT_SLOTS[0];
-    let bestDist = Infinity;
-    for (const s of DEFAULT_SLOTS) {
-      const [r2, g2, b2] = hexToRgb(s.hex);
-      const d = (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2;
-      if (d < bestDist) {
-        bestDist = d;
-        best = s;
-      }
+    return norm ? "●" : "●";
+  }
+
+  function normalizeSlotEmoji(rawEmoji) {
+    const s = String(rawEmoji || "").trim();
+    // Auto-upgrade legacy color circle emojis & historical Slot-7 flower to crisp ●
+    if (!s || /^[\u{1F338}\u{1F7E0}-\u{1F7EB}\u{1FA76}\u26AA\u26AB\u25CF\u25CB\u25AA\u25AB\uFE0F]+$/u.test(s)) {
+      return "●";
     }
-    return best.emoji;
+    return s;
   }
 
   function resolveTaxonomy({ external = null, own = null, enabled = null } = {}) {
@@ -119,7 +129,7 @@ const TriageCore = (() => {
       const label = String(item.label || "").trim();
       if (!name && !label) continue;
       const emoji = item.emoji && String(item.emoji).trim()
-        ? String(item.emoji).trim()
+        ? normalizeSlotEmoji(item.emoji)
         : nearestEmoji(hex);
       const defSlot = DEFAULT_SLOTS.find((d) => d.num === num);
       const mark =
@@ -139,6 +149,92 @@ const TriageCore = (() => {
       });
     }
     return { source, slots };
+  }
+
+  function comparePalettes(activeSlots, noteTakerSlots, { paletteSource = "auto" } = {}) {
+    const hasNoteTaker = Array.isArray(noteTakerSlots) && noteTakerSlots.length > 0;
+    if (!hasNoteTaker) {
+      return {
+        hasNoteTaker: false,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "standalone",
+        badgeText: "🎨 Built-in / Standalone Palette",
+      };
+    }
+    if (paletteSource === "auto") {
+      return {
+        hasNoteTaker: true,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "inherited",
+        badgeText: "🔗 Inherited from Note-Taker",
+      };
+    }
+    const ntMap = new Map();
+    for (const s of noteTakerSlots) {
+      if (s && /^[1-9]$/.test(String(s.num))) {
+        ntMap.set(String(s.num), {
+          hex: validHex(s.hex, ""),
+          name: String(s.name || "").trim(),
+          label: String(s.label || "").trim(),
+        });
+      }
+    }
+    const actMap = new Map();
+    for (const s of Array.isArray(activeSlots) ? activeSlots : []) {
+      if (s && /^[1-9]$/.test(String(s.num))) {
+        actMap.set(String(s.num), {
+          hex: validHex(s.hex, ""),
+          name: String(s.name || "").trim(),
+          label: String(s.label || "").trim(),
+        });
+      }
+    }
+    const diffs = [];
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const a = actMap.get(k);
+      const b = ntMap.get(k);
+      if (!a && !b) continue;
+      if (
+        !a ||
+        !b ||
+        a.hex !== b.hex ||
+        a.name !== b.name ||
+        a.label !== b.label
+      ) {
+        diffs.push({
+          num: k,
+          localHex: a ? a.hex : "",
+          ntHex: b ? b.hex : "",
+          localName: a ? a.name : "",
+          ntName: b ? b.name : "",
+          localLabel: a ? a.label : "",
+          ntLabel: b ? b.label : "",
+        });
+      }
+    }
+    if (!diffs.length) {
+      return {
+        hasNoteTaker: true,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "synced",
+        badgeText: "🔗 Custom Override Matches Note-Taker",
+      };
+    }
+    return {
+      hasNoteTaker: true,
+      inSync: false,
+      diffCount: diffs.length,
+      diffs,
+      status: "drifted",
+      badgeText: `⚠️ Custom Override Differs on ${diffs.length} Slot${diffs.length === 1 ? "" : "s"}`,
+    };
   }
 
   function parsePaletteJSON(obj) {
@@ -2367,7 +2463,7 @@ const TriageCore = (() => {
       const hex = validHex(s.hex, "#888888");
       const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
       const label = String(s.label || "").replace(/\|/g, "/");
-      lines.push(`> | \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** (\`${hex}\`) | ${label} |`);
+      lines.push(`> | \`${s.num}\` | ${formatSlotDotHTML(hex)} **${name}** (\`${hex}\`) | ${label} |`);
     }
     return lines.join("\n");
   }
@@ -2410,7 +2506,7 @@ const TriageCore = (() => {
       const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
       const name = s.name || `Slot ${s.num}`;
       const meaning = s.label ? ` — ${escapeHtml(s.label)}` : "";
-      return `<li><p><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(s.emoji || "🏷️")} ${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
+      return `<li><p><span style="background-color: ${escapeHtml(bg)}">${formatSlotDotHTML(hex, { includeClass: false })} <span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
     });
     return `<blockquote><h2>🎨 Color Taxonomy Key</h2><ul>${rows.join("")}</ul></blockquote>`;
   }
@@ -2530,8 +2626,9 @@ const TriageCore = (() => {
       });
 
       const headingLabel = s.label ? `${s.name} — ${s.label}` : s.name;
+      const normHex = validHex(s.hex, "#FFD400");
       const lines = [
-        `> [!tnt-${s.num}]+ ${s.emoji} ${headingLabel} (${slotHl.length})`,
+        `> [!tnt-${s.num}]+ ${formatSlotDotHTML(normHex)} ${headingLabel} (${slotHl.length})`,
       ];
 
       if (slotTw.length) {
@@ -2684,7 +2781,7 @@ const TriageCore = (() => {
       const hexLower = normHex.toLowerCase();
       const bannerBg = `${hexLower === "#ffffff" ? "#999999" : hexLower}30`;
       parts.push(
-        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}"><span style="color: ${escapeHtml(normHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}">${formatSlotDotHTML(normHex, { includeClass: false })} <span style="color: ${escapeHtml(normHex)}">${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
       );
 
       if (slotTw.length) {
@@ -2865,11 +2962,11 @@ const TriageCore = (() => {
       const hex = validHex(s.hex, "#888888");
       const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
       const label = String(s.label || "").replace(/\|/g, "/");
-      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
+      lines.push(`| \`${s.num}\` | ${formatSlotDotHTML(hex)} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
     }
     if (payload.softSlot) {
       lines.push(
-        `| \`soft\` | ▫️ **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
+        `| \`soft\` | ${formatSlotDotHTML(payload.softSlot.hex)} **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
       );
     }
     lines.push(
@@ -2941,7 +3038,13 @@ const TriageCore = (() => {
       if (!hexMatch) continue;
       const num = numMatch[1];
       const hex = validHex(hexMatch[0], "");
-      const nameCell = cells[1].replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "").replace(/\*\*/g, "").replace(/^[^\w]+/, "").trim();
+      const nameCell = cells[1]
+        .replace(/<[^>]+>/g, "")
+        .replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "")
+        .replace(/\*\*/g, "")
+        .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u25CF\u25CB\u25AA\u25AB\u2022\uFE0F\s]+/u, "")
+        .replace(/^[^\w]+/, "")
+        .trim();
       const meaningCell = (cells.length >= 4 && !/^`?#[0-9a-f]{6}`?$/i.test(cells[3]) ? cells[3] : cells[2] || "")
         .replace(/`#[0-9a-f]{6}`/gi, "")
         .trim();
@@ -3156,7 +3259,7 @@ const TriageCore = (() => {
       if (!s || !/^[1-9]$/.test(String(s.num))) continue;
       const hex = validHex(s.hex, "#888888");
       lines.push(
-        `| \`${s.num}\` | ${s.emoji || "🏷️"} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
+        `| \`${s.num}\` | ${formatSlotDotHTML(hex)} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
       );
     }
 
@@ -3301,6 +3404,127 @@ const TriageCore = (() => {
     throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
   }
 
+  function estimateBatchPreflight({
+    itemCount = 0,
+    pdfCount = 0,
+    noteCount = 0,
+    totalBytes = 0,
+    pagesPerChunk = 4,
+    provider = "gemini",
+    model = "",
+    isLocal = false,
+    delayMs = 0,
+    mode = "highlights+summary",
+    activeProfileCount = 0,
+  } = {}) {
+    const nItems = Math.max(0, Number(itemCount) || (Number(pdfCount) + Number(noteCount)));
+    const nPdf = Math.max(0, Number(pdfCount) || (noteCount ? 0 : nItems));
+    const nNote = Math.max(0, Number(noteCount) || 0);
+    const fmtDur = (sec) => {
+      const s = Math.max(1, Math.round(sec));
+      if (s >= 3600) return `~${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+      if (s >= 60) return `~${Math.floor(s / 60)}m ${s % 60}s`;
+      return `~${s}s`;
+    };
+    const fmtTok = (t) => (t >= 1000000 ? `${(t / 1000000).toFixed(1)}M` : t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
+
+    if (!nItems) {
+      return {
+        itemCount: 0,
+        estPages: 0,
+        estChunks: 0,
+        estInputTokens: 0,
+        estOutputTokens: 0,
+        estTotalTokens: 0,
+        estSeconds: 0,
+        estTimeLabel: "0s",
+        costLabel: "$0",
+        summaryText: "Pre-flight: 0 items selected",
+      };
+    }
+
+    if (mode === "offline-visuals") {
+      const sec = Math.max(2, nItems * 2);
+      return {
+        itemCount: nItems,
+        estPages: 0,
+        estChunks: 0,
+        estInputTokens: 0,
+        estOutputTokens: 0,
+        estTotalTokens: 0,
+        estSeconds: sec,
+        estTimeLabel: fmtDur(sec),
+        costLabel: "$0 (Offline)",
+        summaryText: `⚡ Pre-flight: ${nItems} item${nItems === 1 ? "" : "s"} · 0 LLM tokens · ${fmtDur(sec)} · $0 (Offline)`,
+      };
+    }
+
+    const ppc = Math.max(1, Number(pagesPerChunk) || 4);
+    const avgPagesPerPdf =
+      nPdf > 0 && totalBytes > 0
+        ? Math.max(5, Math.min(45, Math.round(totalBytes / nPdf / 85000)))
+        : 14;
+    const estPages = nPdf * avgPagesPerPdf;
+    const pdfChunks = nPdf > 0 ? nPdf * Math.max(1, Math.ceil(avgPagesPerPdf / ppc)) : 0;
+    const noteChunks = nNote * 2;
+    const isResynth = mode === "resynthesize-objectives";
+    const pass1Chunks = isResynth ? 0 : pdfChunks + noteChunks;
+    const needsPass2 = mode !== "inline-only" && (mode !== "summary" || activeProfileCount > 0);
+    const pass2Calls = isResynth ? nItems : needsPass2 ? nItems : 0;
+
+    const estInputTokens = pass1Chunks * 4800 + pass2Calls * (2200 + activeProfileCount * 600);
+    const estOutputTokens = pass1Chunks * 1100 + pass2Calls * (900 + activeProfileCount * 350);
+    const estTotalTokens = estInputTokens + estOutputTokens;
+
+    const secPerChunk = isLocal ? 12 : 4.5;
+    const secPerPass2 = isLocal ? 8 : 3.5;
+    const pacingSec = Math.max(0, nItems - 1) * (Math.max(0, Number(delayMs) || 0) / 1000);
+    const estSeconds = Math.max(3, Math.round(pass1Chunks * secPerChunk + pass2Calls * secPerPass2 + pacingSec));
+    const estTimeLabel = fmtDur(estSeconds);
+
+    let costLabel = "$0 (Local)";
+    if (!isLocal) {
+      const prov = String(provider || "").toLowerCase();
+      const mod = String(model || "").toLowerCase();
+      // Approximate blended $/1M rates (input/output)
+      let inRate = 0.25;
+      let outRate = 1.0;
+      if (prov === "anthropic" || mod.includes("claude")) {
+        inRate = mod.includes("opus") ? 15 : mod.includes("haiku") ? 0.8 : 3.0;
+        outRate = mod.includes("opus") ? 75 : mod.includes("haiku") ? 4.0 : 15.0;
+      } else if (prov === "gemini" || mod.includes("gemini")) {
+        inRate = mod.includes("pro") || mod.includes("carbon") ? 1.25 : 0.15;
+        outRate = mod.includes("pro") || mod.includes("carbon") ? 5.0 : 0.6;
+      } else {
+        inRate = 0.5;
+        outRate = 1.5;
+      }
+      const usd = (estInputTokens / 1e6) * inRate + (estOutputTokens / 1e6) * outRate;
+      costLabel = usd < 0.01 ? "<$0.01" : `~$${usd.toFixed(2)}`;
+    }
+
+    const scopeBit =
+      nPdf > 0 && nNote > 0
+        ? `${nPdf} PDF${nPdf === 1 ? "" : "s"} + ${nNote} note${nNote === 1 ? "" : "s"}`
+        : nNote > 0
+        ? `${nNote} note${nNote === 1 ? "" : "s"}`
+        : `${nPdf} PDF${nPdf === 1 ? "" : "s"} (~${estPages} pp)`;
+    const summaryText = `⏱️ Pre-flight: ${scopeBit} · ${pass1Chunks + pass2Calls} LLM call${pass1Chunks + pass2Calls === 1 ? "" : "s"} · ~${fmtTok(estTotalTokens)} tok · ${estTimeLabel} · ${costLabel}`;
+
+    return {
+      itemCount: nItems,
+      estPages,
+      estChunks: pass1Chunks + pass2Calls,
+      estInputTokens,
+      estOutputTokens,
+      estTotalTokens,
+      estSeconds,
+      estTimeLabel,
+      costLabel,
+      summaryText,
+    };
+  }
+
   function formatReportElapsed(report = {}) {
     if (report && typeof report.elapsed === "string" && report.elapsed.trim()) {
       return report.elapsed.trim();
@@ -3314,6 +3538,61 @@ const TriageCore = (() => {
     if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
     if (mins > 0) return `${mins}m ${secs}s`;
     return `${secs}s`;
+  }
+
+  function classifyBatchReportItems(items, mode = "") {
+    const list = Array.isArray(items) ? items : [];
+    const hasExplicitKind = list.some(
+      (it) => it && (it.kind != null || it.sourceKind != null || typeof it.isMarkdown === "boolean")
+    );
+    const defaultNote = !hasExplicitKind && String(mode || "").toLowerCase() === "inline-only";
+    let pdfCount = 0;
+    let noteCount = 0;
+    for (const it of list) {
+      if (!it) continue;
+      const k = String(it.kind || it.sourceKind || "").toLowerCase();
+      const isNote = k === "note" || k === "markdown" || k === "md" || it.isMarkdown === true || defaultNote;
+      if (isNote) noteCount++;
+      else pdfCount++;
+    }
+    let label = "0 items";
+    if (pdfCount > 0 && noteCount > 0) label = `${pdfCount} PDF(s) · ${noteCount} note(s)`;
+    else if (noteCount > 0) label = `${noteCount} note(s)`;
+    else if (pdfCount > 0) label = `${pdfCount} PDF(s)`;
+    return { pdfCount, noteCount, label };
+  }
+
+  function collectBatchAggregateSlots(items, report = {}) {
+    const aggSlots = {};
+    const addMap = (m) => {
+      if (!m || typeof m !== "object") return;
+      for (const [k, v] of Object.entries(m)) {
+        const n = Number(v || 0);
+        if (n > 0) aggSlots[String(k)] = (aggSlots[String(k)] || 0) + n;
+      }
+    };
+    for (const it of Array.isArray(items) ? items : []) {
+      if (!it) continue;
+      const src =
+        (it.bySlot && Object.keys(it.bySlot).length && it.bySlot) ||
+        (it.slotCounts && Object.keys(it.slotCounts).length && it.slotCounts) ||
+        (it.audit && it.audit.bySlot && Object.keys(it.audit.bySlot).length && it.audit.bySlot) ||
+        null;
+      if (src) {
+        addMap(src);
+      } else if (Array.isArray(it.spans) && it.spans.length) {
+        for (const sp of it.spans) {
+          if (sp && sp.slot != null) {
+            const k = String(sp.slot);
+            aggSlots[k] = (aggSlots[k] || 0) + 1;
+          }
+        }
+      }
+    }
+    if (!Object.keys(aggSlots).length) {
+      addMap(report.aggregateBySlot || report.slotCounts);
+    }
+    return aggSlots;
   }
 
   function formatBatchTriageReportMD(report = {}) {
@@ -3330,20 +3609,25 @@ const TriageCore = (() => {
     let totNotes = 0;
     let totVisuals = 0;
     let totErr = 0;
-    const aggSlots = {};
     for (const it of items) {
       totVer += Number(it.verified || 0);
       totSkip += Number(it.skipped || 0);
       if (it.noteCreated) totNotes++;
       totVisuals += Number(it.visualsCreated || 0);
       if (it.status === "error") totErr++;
-      if (it.bySlot && typeof it.bySlot === "object") {
-        for (const [k, v] of Object.entries(it.bySlot)) {
-          aggSlots[k] = (aggSlots[k] || 0) + Number(v || 0);
-        }
-      }
     }
+    const aggSlots = collectBatchAggregateSlots(items, report);
+    const aggSlotTotal = Object.values(aggSlots).reduce((a, b) => a + b, 0);
+    const slotShareDenom = totVer > 0 ? totVer : aggSlotTotal;
     const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+    const itemCounts = classifyBatchReportItems(items, report.mode);
+    const perItemHeading = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0
+      ? "## 2. Per-Note Self-Audit & Coverage Summary"
+      : itemCounts.noteCount > 0
+      ? "## 2. Per-Source Self-Audit & Coverage Summary"
+      : "## 2. Per-PDF Self-Audit & Coverage Summary";
+    const colLabel = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0 ? "Note" : itemCounts.noteCount > 0 ? "Source" : "Paper";
+    const unitsColLabel = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0 ? "Sections" : itemCounts.noteCount > 0 ? "Pages / Sec" : "Pages";
 
     const lines = [
       "---",
@@ -3370,11 +3654,11 @@ const TriageCore = (() => {
       `| **Mode** | ${report.mode || "highlights+summary"} |`,
       `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
       `| **Elapsed Time** | ${elapsedStr} |`,
-      `| **Totals** | ${items.length} PDFs · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} notes · ${totVisuals} visuals · ${totErr} errors |`,
+      `| **Totals** | ${itemCounts.label} · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} summaries · ${totVisuals} visuals · ${totErr} errors |`,
       "",
-      "## 2. Per-PDF Self-Audit & Coverage Summary",
+      perItemHeading,
       "",
-      "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+      `| ${colLabel} | ${unitsColLabel} | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |`,
       "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
     ];
 
@@ -3413,8 +3697,16 @@ const TriageCore = (() => {
     for (const s of activeSlots) {
       const cnt = aggSlots[String(s.num)] || 0;
       if (!cnt && s.enabled === false) continue;
-      const pct = totVer > 0 ? `${Math.round((1000 * cnt) / totVer) / 10}%` : "0%";
-      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+      const pct = slotShareDenom > 0 ? `${Math.round((1000 * cnt) / slotShareDenom) / 10}%` : "0%";
+      const hex = validHex(s.hex, "#888888");
+      lines.push(`| \`${s.num}\` | ${formatSlotDotHTML(hex)} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+    }
+
+    // Optional PRISMA Screening Scorecard (when any item carries a reading tier)
+    const hasTiers = items.some((it) => it && it.tier && it.tier.tier);
+    if (hasTiers || report.includePrismaScorecard) {
+      const prismaMd = formatPrismaScorecardMD(report);
+      if (prismaMd) lines.push("", prismaMd);
     }
 
     // Embed full reloadable Research Methodology Pack
@@ -3443,14 +3735,23 @@ const TriageCore = (() => {
       totVer += Number(it.verified || 0);
       totSkip += Number(it.skipped || 0);
     }
+    const aggSlots = collectBatchAggregateSlots(items, report);
+    const aggSlotTotal = Object.values(aggSlots).reduce((a, b) => a + b, 0);
+    const slotShareDenom = totVer > 0 ? totVer : aggSlotTotal;
     const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+    const itemCounts = classifyBatchReportItems(items, report.mode);
+    const perItemHeadingHtml = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0
+      ? "Per-Note Self-Audit &amp; Coverage"
+      : itemCounts.noteCount > 0
+      ? "Per-Source Self-Audit &amp; Coverage"
+      : "Per-PDF Self-Audit &amp; Coverage";
 
     const parts = [
       `<div data-schema-version="9">`,
       `<h1>📊 Full Triage Run Report — ${escapeHtml(scopeName)}</h1>`,
       `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || report.timestampISO || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(formatReportElapsed(report))}</p>`,
-      `<p><strong>Totals:</strong> ${items.length} PDFs · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
-      `<h2>Per-PDF Self-Audit &amp; Coverage</h2><ul>`,
+      `<p><strong>Totals:</strong> ${escapeHtml(itemCounts.label)} · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
+      `<h2>${perItemHeadingHtml}</h2><ul>`,
     ];
 
     for (const it of items) {
@@ -3471,6 +3772,40 @@ const TriageCore = (() => {
       );
     }
     parts.push("</ul>");
+
+    // Aggregate Taxonomy Slot Distribution in Zotero HTML too
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS);
+    const slotLis = [];
+    for (const s of activeSlots) {
+      const cnt = aggSlots[String(s.num)] || 0;
+      if (!cnt && s.enabled === false) continue;
+      const pct = slotShareDenom > 0 ? `${Math.round((1000 * cnt) / slotShareDenom) / 10}%` : "0%";
+      const hex = validHex(s.hex, "#888888");
+      slotLis.push(
+        `<li><p>${formatSlotDotHTML(hex, { includeClass: false })} <strong>${escapeHtml(s.name || "Slot " + s.num)}</strong>: ${cnt} (${pct})</p></li>`
+      );
+    }
+    if (slotLis.length) {
+      parts.push(`<h2>Aggregate Taxonomy Slot Distribution</h2><ul>${slotLis.join("")}</ul>`);
+    }
+
+    // PRISMA Screening Scorecard in Zotero HTML when reading tiers are present
+    const hasHtmlTiers = items.some((it) => it && it.tier && it.tier.tier);
+    if (hasHtmlTiers || report.includePrismaScorecard) {
+      const ps = summarizePrismaScreening(items);
+      const tierLis = items
+        .filter((it) => it && it.tier && it.tier.tier)
+        .map((it) => {
+          const t = it.tier;
+          return `<li><p>${formatSlotDotHTML(t.colorHex || "#64748B", { includeClass: false })} <strong>${escapeHtml(it.title || "Untitled")}</strong> — <strong>${escapeHtml(t.label)}</strong>${t.rationale ? `: ${escapeHtml(t.rationale)}` : ""}</p></li>`;
+        });
+      parts.push(
+        `<h2>PRISMA Screening Scorecard &amp; Reading Tiers</h2>`,
+        `<p><strong>Identified:</strong> ${ps.identified} · <strong>Screened:</strong> ${ps.screened} · ${formatSlotDotHTML("#E8590C", { includeClass: false })} <strong>Tier 1 Full Read:</strong> ${ps.tier1} · ${formatSlotDotHTML("#F59F00", { includeClass: false })} <strong>Tier 2 Skim:</strong> ${ps.tier2} · ${formatSlotDotHTML("#64748B", { includeClass: false })} <strong>Tier 3 Parked:</strong> ${ps.tier3}${ps.skipped || ps.errors ? ` · <strong>Skipped/Errors:</strong> ${ps.skipped + ps.errors}` : ""}</p>`,
+        tierLis.length ? `<ul>${tierLis.join("")}</ul>` : ""
+      );
+    }
+
     parts.push(buildZoteroTaxonomyKeyHTML(taxonomy));
     if (activeProfiles.length) parts.push(buildZoteroObjectiveBriefHTML(activeProfiles));
 
@@ -3484,6 +3819,772 @@ const TriageCore = (() => {
     }
     parts.push("</div>");
     return parts.join("");
+  }
+
+  // ── Section D Outputs: PRISMA Screening, Literature Matrix & NotebookLM ───
+
+  const LITERATURE_MATRIX_COLUMNS = [
+    "title",
+    "citekey",
+    "year",
+    "thesis",
+    "methods",
+    "findings_count",
+    "open_gaps",
+    "lens_alignment",
+    "reading_tier",
+    "audit_health",
+  ];
+
+  const READING_TIER_META = {
+    1: { tier: 1, label: "🔥 Tier 1 Full Read", shortLabel: "Tier 1", colorHex: "#E8590C", zoteroTag: "#triage-tier-1" },
+    2: { tier: 2, label: "⚡ Tier 2 Skim", shortLabel: "Tier 2", colorHex: "#F59F00", zoteroTag: "#triage-tier-2" },
+    3: { tier: 3, label: "💤 Tier 3 Parked", shortLabel: "Tier 3", colorHex: "#64748B", zoteroTag: "#triage-tier-3" },
+  };
+
+  function findSlotNumbersMatching(taxonomy, regex, fallbackNums = []) {
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const hits = new Set();
+    for (const s of slots) {
+      if (!s) continue;
+      const hay = `${s.name || ""} ${s.label || ""} ${s.id || ""}`;
+      if (regex.test(hay)) hits.add(String(s.num));
+    }
+    if (!hits.size) {
+      for (const n of fallbackNums) hits.add(String(n));
+    }
+    return hits;
+  }
+
+  function computeReadingTier(plan = null, { synthesis = null, activeProfiles = null, audit = null, taxonomy = null } = {}) {
+    const hl = Array.isArray(plan && plan.highlights) ? plan.highlights : [];
+    const verified = hl.length || Number((audit && audit.verified) || (plan && plan.stats && plan.stats.verified) || 0);
+    const bySlot = {};
+    const rawBySlot =
+      (audit && audit.bySlot && Object.keys(audit.bySlot).length && audit.bySlot) ||
+      (plan && plan.stats && plan.stats.bySlot && Object.keys(plan.stats.bySlot).length && plan.stats.bySlot) ||
+      null;
+    if (rawBySlot) {
+      for (const [k, v] of Object.entries(rawBySlot)) {
+        if (Number(v) > 0) bySlot[String(k)] = Number(v);
+      }
+    } else {
+      for (const h of hl) {
+        if (h && h.slot != null) {
+          const k = String(h.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    }
+    const slotsUsed = Object.values(bySlot).filter((n) => n > 0).length || Number((audit && audit.slotsUsed) || 0);
+    const findingNums = findSlotNumbersMatching(taxonomy, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"]);
+    let findingsCount = 0;
+    for (const n of findingNums) findingsCount += Number(bySlot[n] || 0);
+
+    const profiles = resolveActiveProfilesArg(null, activeProfiles);
+    const expectedLenses =
+      profiles.reduce((sum, p) => sum + ((p.lensEntries && p.lensEntries.length) || (p.lenses && p.lenses.length) || 0), 0) ||
+      Number((audit && audit.lensStats && audit.lensStats.expectedLenses) || 0);
+
+    const connList =
+      (Array.isArray(synthesis && synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+        ? synthesis.projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : synthesis && synthesis.projectConnections
+        ? [synthesis.projectConnections]
+        : plan && plan.projectConnections
+        ? [plan.projectConnections]
+        : []);
+    const groundedLenses =
+      connList.reduce((sum, blk) => sum + (Array.isArray(blk && blk.items) ? blk.items.length : 0), 0) ||
+      Number((audit && audit.lensStats && audit.lensStats.groundedLenses) || 0);
+
+    let tierNum = 3;
+    let score = 0;
+    let rationale = "";
+
+    if (verified === 0 && groundedLenses === 0) {
+      tierNum = 3;
+      score = 0;
+      rationale = "No verified passages or objective lens connections extracted.";
+    } else if (expectedLenses > 0) {
+      const lensRatio = groundedLenses / Math.max(1, expectedLenses);
+      score = Math.round(lensRatio * 60 + Math.min(25, verified * 1.5) + Math.min(15, slotsUsed * 3));
+      if ((groundedLenses >= 2 || (lensRatio >= 0.5 && groundedLenses >= 1)) && (verified >= 6 || (verified >= 4 && slotsUsed >= 3))) {
+        tierNum = 1;
+        rationale = `Grounds ${groundedLenses}/${expectedLenses} objective lens${expectedLenses === 1 ? "" : "es"} across ${verified} verified passages (${slotsUsed} slots${findingsCount ? `, ${findingsCount} findings` : ""}).`;
+      } else if (groundedLenses >= 1 || (verified >= 5 && slotsUsed >= 2)) {
+        tierNum = 2;
+        rationale =
+          groundedLenses >= 1
+            ? `Partial objective match (${groundedLenses}/${expectedLenses} lens${expectedLenses === 1 ? "" : "es"}, ${verified} verified passages across ${slotsUsed} slots).`
+            : `0/${expectedLenses} objective lenses grounded, but substantive taxonomy yield (${verified} passages across ${slotsUsed} slots).`;
+      } else {
+        tierNum = 3;
+        rationale = `0/${expectedLenses} objective lenses grounded with low passage yield (${verified} passage${verified === 1 ? "" : "s"}, ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}).`;
+      }
+    } else {
+      score = Math.round(Math.min(55, verified * 3.5) + Math.min(30, slotsUsed * 6) + Math.min(15, findingsCount * 4));
+      if ((verified >= 10 && slotsUsed >= 4) || (verified >= 8 && slotsUsed >= 3 && findingsCount >= 2)) {
+        tierNum = 1;
+        rationale = `High multi-slot evidence density (${verified} verified passages across ${slotsUsed} slots${findingsCount ? `, ${findingsCount} findings` : ""}).`;
+      } else if (verified >= 4 && slotsUsed >= 2) {
+        tierNum = 2;
+        rationale = `Moderate taxonomy signal (${verified} verified passages across ${slotsUsed} slots).`;
+      } else {
+        tierNum = 3;
+        rationale = `Sparse taxonomy signal (${verified} verified passage${verified === 1 ? "" : "s"} across ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}).`;
+      }
+    }
+
+    const meta = READING_TIER_META[tierNum];
+    return {
+      ...meta,
+      score,
+      rationale,
+      groundedLenses,
+      expectedLenses,
+      verified,
+      slotsUsed,
+      findingsCount,
+    };
+  }
+
+  function summarizePrismaScreening(items = []) {
+    const list = Array.isArray(items) ? items : [];
+    let identified = list.length;
+    let screened = 0;
+    let tier1 = 0;
+    let tier2 = 0;
+    let tier3 = 0;
+    let skipped = 0;
+    let errors = 0;
+    let unassigned = 0;
+
+    for (const it of list) {
+      if (!it) continue;
+      if (it.status === "error") {
+        errors++;
+        continue;
+      }
+      if (it.status === "skipped") {
+        skipped++;
+        continue;
+      }
+      screened++;
+      const tNum = Number((it.tier && it.tier.tier) || it.readingTierNum || 0);
+      if (tNum === 1) tier1++;
+      else if (tNum === 2) tier2++;
+      else if (tNum === 3) tier3++;
+      else unassigned++;
+    }
+
+    return {
+      identified,
+      screened,
+      included: tier1 + tier2,
+      parked: tier3,
+      tier1,
+      tier2,
+      tier3,
+      skipped,
+      errors,
+      unassigned,
+    };
+  }
+
+  function formatPrismaScorecardMD(report = {}) {
+    const items = Array.isArray(report.items) ? report.items : [];
+    const st = summarizePrismaScreening(items);
+    const pct = (n, d) => (d > 0 ? `${Math.round((1000 * n) / d) / 10}%` : "0%");
+    const lines = [
+      "## 4. PRISMA Screening Scorecard & Reading Tiers",
+      "",
+      "| Screening Stage | Count | Share |",
+      "| :--- | :---: | :---: |",
+      `| **Records Identified** | ${st.identified} | 100% |`,
+      `| **Records Screened** | ${st.screened} | ${pct(st.screened, st.identified)} |`,
+      `| ${formatSlotDotHTML("#E8590C")} **🔥 Tier 1 Full Read** | ${st.tier1} | ${pct(st.tier1, st.screened)} |`,
+      `| ${formatSlotDotHTML("#F59F00")} **⚡ Tier 2 Skim** | ${st.tier2} | ${pct(st.tier2, st.screened)} |`,
+      `| ${formatSlotDotHTML("#64748B")} **💤 Tier 3 Parked** | ${st.tier3} | ${pct(st.tier3, st.screened)} |`,
+    ];
+    if (st.skipped > 0 || st.errors > 0) {
+      lines.push(`| **Skipped / Errors** | ${st.skipped + st.errors} (${st.skipped} skipped · ${st.errors} err) | ${pct(st.skipped + st.errors, st.identified)} |`);
+    }
+
+    const tiered = items.filter((it) => it && it.tier && it.tier.tier);
+    if (tiered.length) {
+      lines.push(
+        "",
+        "| Paper | Reading Tier | Tag | Rationale |",
+        "| :--- | :--- | :---: | :--- |"
+      );
+      for (const it of tiered) {
+        const t = it.tier;
+        lines.push(
+          `| ${String(it.title || "Untitled").replace(/\|/g, "/")} | ${formatSlotDotHTML(t.colorHex || "#64748B")} ${t.label} | \`${t.zoteroTag}\` | ${String(t.rationale || "").replace(/\|/g, "/")} |`
+        );
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function renderPrismaFlowSVG(stats = {}, { theme = "dark", title = "PRISMA Screening Summary", scopeName = "", dateISO = "" } = {}) {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const bg = isLight ? "#F8FAFC" : "#0F172A";
+    const cardBg = isLight ? "#FFFFFF" : "#1E293B";
+    const border = isLight ? "#CBD5E1" : "#334155";
+    const titleCol = isLight ? "#0F172A" : "#F8FAFC";
+    const mutedCol = isLight ? "#475569" : "#94A3B8";
+    const arrowCol = isLight ? "#64748B" : "#94A3B8";
+    const fontStack = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+    const identified = Math.max(0, Number(stats.identified || 0));
+    const screened = Math.max(0, Number(stats.screened || 0));
+    const tier1 = Math.max(0, Number(stats.tier1 || 0));
+    const tier2 = Math.max(0, Number(stats.tier2 || 0));
+    const tier3 = Math.max(0, Number(stats.tier3 || 0));
+    const skipped = Math.max(0, Number(stats.skipped || 0));
+    const errors = Math.max(0, Number(stats.errors || 0));
+    const excluded = skipped + errors;
+    const included = tier1 + tier2;
+    const pct = (n, d) => (d > 0 ? `${Math.round((100 * n) / d)}%` : "0%");
+
+    const esc = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+    const W = 780;
+    const H = 440;
+    const subParts = [];
+    if (scopeName) subParts.push(scopeName);
+    if (dateISO) subParts.push(dateISO);
+    subParts.push(`Included (T1+T2): ${included}/${screened || identified}`);
+    const subtitle = subParts.join(" · ");
+
+    const tiers = [
+      { x: 34, label: "Tier 1: Full Read", sub: "#triage-tier-1", count: tier1, share: pct(tier1, screened), hex: "#E8590C", tint: isLight ? "#FFF4ED" : "#2D1810" },
+      { x: 278, label: "Tier 2: Skim", sub: "#triage-tier-2", count: tier2, share: pct(tier2, screened), hex: "#F59F00", tint: isLight ? "#FFFBEB" : "#2A210D" },
+      { x: 522, label: "Tier 3: Parked", sub: "#triage-tier-3", count: tier3, share: pct(tier3, screened), hex: "#64748B", tint: isLight ? "#F1F5F9" : "#1C2433" },
+    ];
+
+    const parts = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`,
+      `<rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${bg}" stroke="${border}" stroke-width="1.5"/>`,
+      `<text x="34" y="40" font-family="${fontStack}" font-size="20" font-weight="700" fill="${titleCol}">${esc(title)}</text>`,
+      `<text x="34" y="62" font-family="${fontStack}" font-size="12.5" fill="${mutedCol}">${esc(subtitle)}</text>`,
+      `<line x1="34" y1="76" x2="${W - 34}" y2="76" stroke="${border}" stroke-width="1"/>`,
+
+      // Stage 1: Records Identified
+      `<rect x="230" y="94" width="320" height="58" rx="10" fill="${cardBg}" stroke="#3B82F6" stroke-width="2"/>`,
+      `<circle cx="252" cy="123" r="6" fill="#3B82F6"/>`,
+      `<text x="268" y="119" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">Records Identified</text>`,
+      `<text x="268" y="138" font-family="${fontStack}" font-size="12" fill="${mutedCol}">Total batch queue records</text>`,
+      `<text x="530" y="131" font-family="${fontStack}" font-size="22" font-weight="700" fill="#3B82F6" text-anchor="end">${identified}</text>`,
+
+      // Arrow 1 -> 2
+      `<line x1="390" y1="152" x2="390" y2="180" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="390,186 384,176 396,176" fill="${arrowCol}"/>`,
+
+      // Stage 2: Records Screened
+      `<rect x="230" y="186" width="320" height="58" rx="10" fill="${cardBg}" stroke="#10B981" stroke-width="2"/>`,
+      `<circle cx="252" cy="215" r="6" fill="#10B981"/>`,
+      `<text x="268" y="211" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">Records Screened</text>`,
+      `<text x="268" y="230" font-family="${fontStack}" font-size="12" fill="${mutedCol}">${pct(screened, identified)} of identified records</text>`,
+      `<text x="530" y="223" font-family="${fontStack}" font-size="22" font-weight="700" fill="#10B981" text-anchor="end">${screened}</text>`,
+    ];
+
+    if (excluded > 0) {
+      parts.push(
+        `<line x1="550" y1="215" x2="582" y2="215" stroke="${arrowCol}" stroke-width="2" stroke-dasharray="4 3"/>`,
+        `<polygon points="588,215 578,210 578,220" fill="${arrowCol}"/>`,
+        `<rect x="588" y="186" width="158" height="58" rx="10" fill="${cardBg}" stroke="#EF4444" stroke-width="1.5"/>`,
+        `<circle cx="606" cy="208" r="5" fill="#EF4444"/>`,
+        `<text x="618" y="212" font-family="${fontStack}" font-size="12.5" font-weight="700" fill="${titleCol}">Skipped / Err</text>`,
+        `<text x="602" y="231" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">${skipped} skip · ${errors} err</text>`,
+        `<text x="734" y="213" font-family="${fontStack}" font-size="16" font-weight="700" fill="#EF4444" text-anchor="end">${excluded}</text>`
+      );
+    }
+
+    // Fan-out connector from Stage 2 to 3 tier cards
+    parts.push(
+      `<line x1="390" y1="244" x2="390" y2="268" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<line x1="146" y1="268" x2="634" y2="268" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<line x1="146" y1="268" x2="146" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="146,294 140,284 152,284" fill="${arrowCol}"/>`,
+      `<line x1="390" y1="268" x2="390" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="390,294 384,284 396,284" fill="${arrowCol}"/>`,
+      `<line x1="634" y1="268" x2="634" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="634,294 628,284 640,284" fill="${arrowCol}"/>`
+    );
+
+    for (const t of tiers) {
+      parts.push(
+        `<rect x="${t.x}" y="294" width="224" height="104" rx="10" fill="${t.tint}" stroke="${t.hex}" stroke-width="2"/>`,
+        `<circle cx="${t.x + 20}" cy="318" r="6" fill="${t.hex}"/>`,
+        `<text x="${t.x + 34}" y="323" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">${esc(t.label)}</text>`,
+        `<text x="${t.x + 20}" y="364" font-family="${fontStack}" font-size="30" font-weight="700" fill="${t.hex}">${t.count}</text>`,
+        `<text x="${t.x + 204}" y="360" font-family="${fontStack}" font-size="13" font-weight="600" fill="${mutedCol}" text-anchor="end">${t.share} of screened</text>`,
+        `<text x="${t.x + 20}" y="385" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">${esc(t.sub)}</text>`
+      );
+    }
+
+    parts.push(
+      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy PDF Triage · Objective-grounded PRISMA screening disposition</text>`,
+      `</svg>`
+    );
+
+    return { svg: parts.join("\n"), width: W, height: H, stats: { identified, screened, included, tier1, tier2, tier3, skipped, errors } };
+  }
+
+  function clipMatrixText(str, maxLen = 240) {
+    const clean = String(str || "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return "";
+    return clean.length > maxLen ? clean.slice(0, maxLen - 1).trimEnd() + "…" : clean;
+  }
+
+  function summarizeSlotEvidence(plan, slotNumSet, maxLen = 240) {
+    const tw = (Array.isArray(plan && plan.takeaways) ? plan.takeaways : [])
+      .filter((t) => t && slotNumSet.has(String(t.slot)) && String(t.text || "").trim())
+      .map((t) => String(t.text).trim());
+    if (tw.length) return clipMatrixText(tw.slice(0, 2).join(" · "), maxLen);
+    const hl = (Array.isArray(plan && plan.highlights) ? plan.highlights : [])
+      .filter((h) => h && slotNumSet.has(String(h.slot)) && String(h.text || "").trim())
+      .map((h) => String(h.text).trim());
+    if (hl.length) return clipMatrixText(hl.slice(0, 2).join(" · "), maxLen);
+    return "";
+  }
+
+  function deriveCitekeyFromItem(item = {}) {
+    const direct = String(item.citekey || item.citationKey || "").replace(/^@/, "").trim();
+    if (direct) return direct;
+    const raw = String(item.title || item.sourceName || "source")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 32);
+    return raw || "source";
+  }
+
+  function deriveYearFromItem(item = {}) {
+    const direct = String(item.year || "").trim();
+    if (/^\d{4}$/.test(direct)) return direct;
+    const hay = `${item.year || ""} ${item.citation || ""} ${item.citekey || ""} ${item.title || ""}`;
+    const m = /\b(19\d{2}|20\d{2})\b/.exec(hay);
+    return m ? m[1] : "";
+  }
+
+  function extractLiteratureMatrixRow(item = {}, { taxonomy = null, activeProfiles = null } = {}) {
+    const plan = item.plan || null;
+    const synthesis = item.synthesis || null;
+    const audit = item.audit || (plan && plan.audit) || null;
+    const tax = taxonomy || resolveTaxonomy();
+
+    const methodSlots = findSlotNumbersMatching(tax, /\b(?:method|methods|methodology|design|data|protocol|sample)\b/i, ["6"]);
+    const findingSlots = findSlotNumbersMatching(tax, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"]);
+    const gapSlots = findSlotNumbersMatching(tax, /\b(?:gap|gaps|future|limitation|limitations|open|unexplored)\b/i, ["7"]);
+    const thesisSlots = findSlotNumbersMatching(tax, /\b(?:directive|claim|argument|thesis|core|key)\b/i, ["1", "3"]);
+
+    const bySlot =
+      (item.bySlot && Object.keys(item.bySlot).length && item.bySlot) ||
+      (item.slotCounts && Object.keys(item.slotCounts).length && item.slotCounts) ||
+      (audit && audit.bySlot && Object.keys(audit.bySlot).length && audit.bySlot) ||
+      (plan && plan.stats && plan.stats.bySlot) ||
+      {};
+    let findingsCount = 0;
+    if (plan && Array.isArray(plan.highlights) && plan.highlights.length) {
+      findingsCount = plan.highlights.filter((h) => h && findingSlots.has(String(h.slot))).length;
+    } else {
+      for (const n of findingSlots) findingsCount += Number(bySlot[n] || 0);
+    }
+
+    const thesis =
+      clipMatrixText(item.thesis || (synthesis && synthesis.thesis) || "", 260) ||
+      summarizeSlotEvidence(plan, thesisSlots, 240);
+    const methods = clipMatrixText(item.methods || "", 240) || summarizeSlotEvidence(plan, methodSlots, 240);
+    const openGaps = clipMatrixText(item.open_gaps || item.openGaps || "", 240) || summarizeSlotEvidence(plan, gapSlots, 240);
+
+    const connList =
+      (Array.isArray(synthesis && synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+        ? synthesis.projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : synthesis && synthesis.projectConnections
+        ? [synthesis.projectConnections]
+        : plan && plan.projectConnections
+        ? [plan.projectConnections]
+        : []);
+    const lensParts = [];
+    for (const blk of connList) {
+      for (const conn of Array.isArray(blk && blk.items) ? blk.items : []) {
+        if (!conn || !conn.lens) continue;
+        const cnt = Array.isArray(conn.highlightIds) ? conn.highlightIds.length : 1;
+        lensParts.push(`${conn.lens} (${cnt})`);
+      }
+    }
+    const lensAlignment = item.lens_alignment || (lensParts.length ? lensParts.join("; ") : "None");
+
+    const tier = item.tier || computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy: tax });
+    const auditHealth =
+      item.status === "error"
+        ? `⚠️ Error: ${clipMatrixText(item.error || "failed", 60)}`
+        : item.status === "skipped"
+        ? `⏭ Skipped`
+        : (audit && audit.summaryBadge) || "✅ Healthy";
+
+    return {
+      title: String(item.title || "Untitled").trim(),
+      citekey: deriveCitekeyFromItem(item),
+      year: deriveYearFromItem(item),
+      thesis,
+      methods,
+      findings_count: findingsCount,
+      open_gaps: openGaps,
+      lens_alignment: lensAlignment,
+      reading_tier: tier.label,
+      audit_health: auditHealth,
+      _tier: tier,
+    };
+  }
+
+  function csvEscapeField(val, delimiter = ",") {
+    const s = val == null ? "" : String(val);
+    if (s.includes(delimiter) || s.includes('"') || s.includes("\n") || s.includes("\r")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  function formatLiteratureMatrixCSV(rows = [], { delimiter = ",", includeHeader = true } = {}) {
+    const del = delimiter === "\t" ? "\t" : ",";
+    const lines = [];
+    if (includeHeader) {
+      lines.push(LITERATURE_MATRIX_COLUMNS.map((c) => csvEscapeField(c, del)).join(del));
+    }
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || typeof r !== "object") continue;
+      lines.push(LITERATURE_MATRIX_COLUMNS.map((col) => csvEscapeField(r[col] != null ? r[col] : "", del)).join(del));
+    }
+    return lines.join("\n") + "\n";
+  }
+
+  function formatObsidianLiteratureBase({ folder = "", scopeName = "Literature Matrix", dateISO = "" } = {}) {
+    const safeScope = String(scopeName || "Literature Matrix").replace(/"/g, '\\"');
+    const cleanFolder = String(folder || "").replace(/^\/+|\/+$/g, "");
+    const filterLines = [
+      '    - \'file.ext == "md"\'',
+      "    - 'note.tpt_reading_tier != null'",
+    ];
+    if (cleanFolder) {
+      filterLines.push(`    - 'file.inFolder("${cleanFolder.replace(/"/g, '\\"')}")'`);
+    }
+    return [
+      `# Taxonomy PDF Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
+      "filters:",
+      "  and:",
+      ...filterLines,
+      "properties:",
+      "  title:",
+      "    displayName: Title",
+      "  citekey:",
+      "    displayName: Citekey",
+      "  year:",
+      "    displayName: Year",
+      "  tpt_reading_tier:",
+      "    displayName: Reading Tier",
+      "  tpt_thesis:",
+      "    displayName: Core Thesis",
+      "  tpt_methods:",
+      "    displayName: Methods",
+      "  tpt_findings_count:",
+      "    displayName: Findings",
+      "  tpt_open_gaps:",
+      "    displayName: Open Gaps",
+      "  tpt_lens_alignment:",
+      "    displayName: Lens Alignment",
+      "  tpt_audit_health:",
+      "    displayName: Audit Health",
+      "views:",
+      "  - type: table",
+      `    name: "${safeScope}"`,
+      "    order:",
+      "      - file.name",
+      "      - citekey",
+      "      - year",
+      "      - tpt_reading_tier",
+      "      - tpt_thesis",
+      "      - tpt_methods",
+      "      - tpt_findings_count",
+      "      - tpt_open_gaps",
+      "      - tpt_lens_alignment",
+      "      - tpt_audit_health",
+      "    sort:",
+      "      - property: tpt_reading_tier",
+      "        direction: ASC",
+      "      - property: tpt_findings_count",
+      "        direction: DESC",
+      "  - type: table",
+      '    name: "Tier 1 Full Read Queue"',
+      "    filters:",
+      "      and:",
+      '        - \'note.tpt_reading_tier.contains("Tier 1")\'',
+      "    order:",
+      "      - file.name",
+      "      - citekey",
+      "      - year",
+      "      - tpt_thesis",
+      "      - tpt_lens_alignment",
+      "      - tpt_open_gaps",
+      "",
+    ].join("\n");
+  }
+
+  function formatYamlScalar(val) {
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+    if (typeof val === "boolean") return val ? "true" : "false";
+    const s = String(val == null ? "" : val)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\r?\n/g, " ")
+      .trim();
+    return `"${s}"`;
+  }
+
+  function upsertFrontmatterProperties(markdownDoc, props = {}) {
+    const src = String(markdownDoc || "");
+    const entries = Object.entries(props || {}).filter(
+      ([k, v]) => /^[A-Za-z0-9_-]+$/.test(k) && v !== undefined && v !== null && String(v).trim() !== ""
+    );
+    if (!entries.length) return src;
+
+    const fmRe = /^---(\r?\n)([\s\S]*?)(\r?\n)---(\r?\n|$)/;
+    const m = fmRe.exec(src);
+    if (!m) {
+      const yamlLines = entries.map(([k, v]) => `${k}: ${formatYamlScalar(v)}`);
+      return `---\n${yamlLines.join("\n")}\n---\n\n${src.replace(/^\r?\n+/, "")}`;
+    }
+
+    const eol = m[1] || "\n";
+    const bodyLines = m[2].split(/\r?\n/);
+    const remaining = new Map(entries);
+    const outLines = [];
+
+    for (const line of bodyLines) {
+      const keyMatch = /^([A-Za-z0-9_-]+)\s*:/.exec(line);
+      if (keyMatch && remaining.has(keyMatch[1])) {
+        const k = keyMatch[1];
+        outLines.push(`${k}: ${formatYamlScalar(remaining.get(k))}`);
+        remaining.delete(k);
+      } else {
+        outLines.push(line);
+      }
+    }
+    for (const [k, v] of remaining.entries()) {
+      outLines.push(`${k}: ${formatYamlScalar(v)}`);
+    }
+
+    const rest = src.slice(m[0].length);
+    return `---${eol}${outLines.join(eol)}${m[3]}---${m[4]}${rest}`;
+  }
+
+  function stripNotebookLMChrome(text) {
+    return String(text || "")
+      .replace(/<span[^>]*>\s*[●○▪▫•]?\s*<\/span>/gi, "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/^>\s*\[![^\]]+\][+-]?\s*/gm, "")
+      .replace(/^>\s?/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function formatAnchorTag(pageLabel, citekey) {
+    const ck = String(citekey || "source").replace(/^@/, "").trim() || "source";
+    const rawP = String(pageLabel || "").replace(/^p\.?\s*/i, "").trim();
+    return rawP ? `[p. ${rawP} | @${ck}]` : `[@${ck}]`;
+  }
+
+  function formatNotebookLMPacketMD(
+    items = [],
+    taxonomy = null,
+    { groupBy = "lens", scopeName = "Synthesis Packet", dateISO = "", includeTakeaways = true } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const slots = (tax && Array.isArray(tax.slots) ? tax.slots : DEFAULT_SLOTS).filter((s) => s.enabled !== false);
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const mode = String(groupBy || "lens").toLowerCase() === "slot" ? "slot" : "lens";
+
+    const normalizedItems = (Array.isArray(items) ? items : [])
+      .filter((it) => it && it.status !== "error" && it.status !== "skipped")
+      .map((it) => {
+        const ck = deriveCitekeyFromItem(it);
+        const yr = deriveYearFromItem(it);
+        const plan = it.plan || {};
+        const hl = Array.isArray(plan.highlights) ? plan.highlights : [];
+        const byId = new Map(hl.map((h) => [String(h.id), h]));
+        const connList =
+          (Array.isArray(it.synthesis && it.synthesis.projectConnectionsList) && it.synthesis.projectConnectionsList.length
+            ? it.synthesis.projectConnectionsList
+            : Array.isArray(plan.projectConnectionsList) && plan.projectConnectionsList.length
+            ? plan.projectConnectionsList
+            : it.synthesis && it.synthesis.projectConnections
+            ? [it.synthesis.projectConnections]
+            : plan.projectConnections
+            ? [plan.projectConnections]
+            : []);
+        return {
+          title: stripNotebookLMChrome(it.title || "Untitled"),
+          citekey: ck,
+          year: yr,
+          citation: stripNotebookLMChrome(it.citation || ""),
+          thesis: stripNotebookLMChrome(it.thesis || (it.synthesis && it.synthesis.thesis) || ""),
+          tierLabel: it.tier && it.tier.shortLabel ? it.tier.shortLabel : "",
+          highlights: hl,
+          byId,
+          takeaways: Array.isArray(plan.takeaways) ? plan.takeaways : [],
+          connList,
+        };
+      });
+
+    const lines = [
+      `# NotebookLM Synthesis Anchor Packet — ${stripNotebookLMChrome(scopeName)}`,
+      "",
+      `Generated: ${dateStr} | Sources: ${normalizedItems.length} | Grouping: ${mode === "lens" ? "Research Objective Lens" : "Taxonomy Slot"}`,
+      "Anchor Format: Every verbatim quotation carries a traceable `[p. X | @citekey]` provenance anchor.",
+      "",
+      "## Source Manifest",
+      "",
+    ];
+
+    for (const src of normalizedItems) {
+      const yrBit = src.year ? ` (${src.year})` : "";
+      const tierBit = src.tierLabel ? ` [${src.tierLabel}]` : "";
+      lines.push(`- @${src.citekey} — ${src.title}${yrBit}${tierBit}`);
+      if (src.thesis) lines.push(`  - Core Thesis: ${src.thesis} [@${src.citekey}]`);
+    }
+
+    const citedGlobalKeys = new Set();
+
+    if (mode === "lens") {
+      // Group across all sources by Research Objective -> Lens
+      const objMap = new Map();
+      for (const src of normalizedItems) {
+        for (const blk of src.connList) {
+          const objTitle = stripNotebookLMChrome(blk.projectTitle || "Research Objectives");
+          if (!objMap.has(objTitle)) objMap.set(objTitle, new Map());
+          const lensMap = objMap.get(objTitle);
+          for (const conn of Array.isArray(blk.items) ? blk.items : []) {
+            if (!conn || !conn.lens) continue;
+            const lensName = stripNotebookLMChrome(conn.lens);
+            if (!lensMap.has(lensName)) lensMap.set(lensName, []);
+            const anchoredQuotes = [];
+            for (const hid of Array.isArray(conn.highlightIds) ? conn.highlightIds : []) {
+              const h = src.byId.get(String(hid));
+              if (!h) continue;
+              citedGlobalKeys.add(`${src.citekey}::${h.id}`);
+              anchoredQuotes.push(h);
+            }
+            lensMap.get(lensName).push({
+              citekey: src.citekey,
+              title: src.title,
+              synthesisText: stripNotebookLMChrome(conn.text || ""),
+              quotes: anchoredQuotes,
+            });
+          }
+        }
+      }
+
+      if (objMap.size > 0) {
+        for (const [objTitle, lensMap] of objMap.entries()) {
+          lines.push("", `## Objective: ${objTitle}`);
+          for (const [lensName, entries] of lensMap.entries()) {
+            lines.push("", `### Lens: ${lensName}`, "");
+            for (const entry of entries) {
+              const firstPage = entry.quotes[0] ? entry.quotes[0].pageLabel : "";
+              if (entry.synthesisText) {
+                lines.push(`- Synthesis: ${entry.synthesisText} ${formatAnchorTag(firstPage, entry.citekey)}`);
+              }
+              for (const q of entry.quotes) {
+                const cleanQ = stripNotebookLMChrome(q.text);
+                if (!cleanQ) continue;
+                const slotMeta = slotByNum.get(String(q.slot));
+                const slotTag = slotMeta ? `${slotMeta.name}: ` : "";
+                lines.push(`  - ${slotTag}"${cleanQ}" ${formatAnchorTag(q.pageLabel, entry.citekey)}`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Emit Taxonomy Slot sections (either primary in mode === "slot", or remaining unmapped passages in mode === "lens")
+    const slotBuckets = new Map();
+    for (const src of normalizedItems) {
+      for (const h of src.highlights) {
+        if (!h || !h.text) continue;
+        if (mode === "lens" && citedGlobalKeys.has(`${src.citekey}::${h.id}`)) continue;
+        const sk = String(h.slot);
+        if (!slotBuckets.has(sk)) slotBuckets.set(sk, { takeaways: [], quotes: [] });
+        slotBuckets.get(sk).quotes.push({ src, h });
+      }
+      if (includeTakeaways) {
+        for (const tw of src.takeaways) {
+          if (!tw || !tw.text) continue;
+          const sk = String(tw.slot);
+          if (!slotBuckets.has(sk)) slotBuckets.set(sk, { takeaways: [], quotes: [] });
+          const firstH = (Array.isArray(tw.highlightIds) ? tw.highlightIds : [])
+            .map((id) => src.byId.get(String(id)))
+            .find(Boolean);
+          slotBuckets.get(sk).takeaways.push({
+            src,
+            text: stripNotebookLMChrome(tw.text),
+            pageLabel: firstH ? firstH.pageLabel : "",
+          });
+        }
+      }
+    }
+
+    if (slotBuckets.size > 0) {
+      if (mode === "lens" && citedGlobalKeys.size > 0) {
+        lines.push("", "## Additional Verified Evidence (By Taxonomy Slot)");
+      }
+      const orderedKeys = [
+        ...slots.map((s) => String(s.num)).filter((k) => slotBuckets.has(k)),
+        ...[...slotBuckets.keys()].filter((k) => !slotByNum.has(k)),
+      ];
+      for (const sk of orderedKeys) {
+        const bucket = slotBuckets.get(sk);
+        if (!bucket || (!bucket.quotes.length && !bucket.takeaways.length)) continue;
+        const sMeta = slotByNum.get(sk);
+        const sHeading = sMeta
+          ? `Slot ${sMeta.num}: ${sMeta.name}${sMeta.label ? ` — ${sMeta.label}` : ""}`
+          : `Slot ${sk}`;
+        lines.push("", mode === "lens" && citedGlobalKeys.size > 0 ? `### ${sHeading}` : `## ${sHeading}`, "");
+        if (includeTakeaways && bucket.takeaways.length) {
+          for (const tw of bucket.takeaways) {
+            if (!tw.text) continue;
+            lines.push(`- Key Takeaway: ${tw.text} ${formatAnchorTag(tw.pageLabel, tw.src.citekey)}`);
+          }
+        }
+        for (const { src, h } of bucket.quotes) {
+          const cleanQ = stripNotebookLMChrome(h.text);
+          if (!cleanQ) continue;
+          const reason = stripNotebookLMChrome(h.reason || "");
+          const noteBit = reason ? ` (Note: ${reason})` : "";
+          lines.push(`- "${cleanQ}" ${formatAnchorTag(h.pageLabel, src.citekey)}${noteBit}`);
+        }
+      }
+    }
+
+    return lines.join("\n").trimEnd() + "\n";
   }
 
   // ── Zotero Web API v3 Helpers ─────────────────────────────────────────────
@@ -4645,8 +5746,12 @@ const TriageCore = (() => {
     MIN_KEY_LEN,
     validHex,
     hexToRgb,
+    isNearWhiteHex,
+    formatSlotDotHTML,
     nearestEmoji,
+    normalizeSlotEmoji,
     resolveTaxonomy,
+    comparePalettes,
     parsePaletteJSON,
     buildPaletteJSON,
     parseLensLines,
@@ -4711,6 +5816,18 @@ const TriageCore = (() => {
     parseMethodologyPack,
     formatBatchTriageReportMD,
     formatBatchTriageReportHTML,
+    estimateBatchPreflight,
+    LITERATURE_MATRIX_COLUMNS,
+    READING_TIER_META,
+    computeReadingTier,
+    summarizePrismaScreening,
+    formatPrismaScorecardMD,
+    renderPrismaFlowSVG,
+    extractLiteratureMatrixRow,
+    formatLiteratureMatrixCSV,
+    formatObsidianLiteratureBase,
+    upsertFrontmatterProperties,
+    formatNotebookLMPacketMD,
     buildWebAnnotation,
     buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,
@@ -5287,6 +6404,53 @@ const VisualBookCore = (() => {
       return el;
     }
 
+    function addEllipse({
+      x,
+      y,
+      width,
+      height,
+      strokeColor = "transparent",
+      backgroundColor = "transparent",
+      strokeWidth = 1.5,
+      strokeStyle = "solid",
+      fillStyle = "solid",
+      opacity = 100,
+      groupIds = [],
+      customData = undefined,
+    }) {
+      const id = ids.id("e");
+      const el = {
+        id,
+        type: "ellipse",
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.max(4, Math.round(width)),
+        height: Math.max(4, Math.round(height)),
+        angle: 0,
+        strokeColor,
+        backgroundColor,
+        fillStyle,
+        strokeWidth,
+        strokeStyle,
+        roughness: 0,
+        opacity,
+        groupIds: [...groupIds],
+        frameId: null,
+        roundness: { type: 2 },
+        seed: ids.seed(),
+        version: 1,
+        versionNonce: ids.nonce(),
+        isDeleted: false,
+        boundElements: [],
+        updated: updatedTs,
+        link: null,
+        locked: false,
+      };
+      if (customData) el.customData = Object.assign({}, customData);
+      elements.push(el);
+      return el;
+    }
+
     function addText({
       x,
       y,
@@ -5486,6 +6650,7 @@ const VisualBookCore = (() => {
       elements,
       topLevelCards,
       addRect,
+      addEllipse,
       addText,
       addBoundPill,
       addArrow,
@@ -5751,7 +6916,7 @@ const VisualBookCore = (() => {
           : slotMap.get(String(n.slot || "")) || null;
       const rawHex = slotObj ? validHex(slotObj.hex, "#64748B") : "#64748B";
       const slotPal = computeSlotPalette(rawHex, T.theme);
-      const headLine = (slotObj && slotObj.emoji ? `${slotObj.emoji} ` : "") + String(n.label).trim();
+      const headLine = stripLeadingVisualGlyph(n.label) || String(n.label).trim();
       const fullText = n.sublabel ? `${headLine}\n${String(n.sublabel).trim()}` : headLine;
       const lines = wrapTextToWidth(fullText, pillW - pillPadX * 2, 14);
       const blk = measureTextBlock(lines, 14, 1.3);
@@ -5865,6 +7030,17 @@ const VisualBookCore = (() => {
           strokeWidth: 2,
           groupIds: [gid],
           customData: { tptParentCardId: frameRect.id, tptNodeId: n.id },
+        });
+        builder.addEllipse({
+          x: nRect.x + 8,
+          y: nRect.y + 8,
+          width: 8,
+          height: 8,
+          strokeColor: m.pal.border,
+          backgroundColor: m.rawHex,
+          strokeWidth: 1,
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id, tptRole: "swatch-dot", tptExcalidrawOnly: true },
         });
         const txtX = nRect.x + Math.max(pillPadX, Math.floor((nRect.width - m.blk.width) / 2));
         const txtY = nRect.y + Math.max(pillPadY, Math.floor((nRect.height - m.blk.height) / 2));
@@ -6019,7 +7195,7 @@ const VisualBookCore = (() => {
   }
 
   function measureCategoryCardSpec(group, width, themeName, maxQuotesPerCard = 12) {
-    const slot = group.slot || { num: "1", hex: "#FFD400", name: "Category", label: "", emoji: "🏷️" };
+    const slot = group.slot || { num: "1", hex: "#FFD400", name: "Category", label: "", emoji: "●" };
     const pal = computeSlotPalette(slot.hex, themeName);
     const padLeft = 26; // leaves room for 6px accent bar + breathing room
     const padRight = 22;
@@ -6030,11 +7206,12 @@ const VisualBookCore = (() => {
     const hiddenQuoteCount = Math.max(0, allQuotes.length - shownQuotes.length);
     const takeaways = Array.isArray(group.takeaways) ? group.takeaways : [];
 
-    // Header measurement
+    // Header measurement (20px reserved on left for true-color circular dot)
     const countText = `${allQuotes.length || takeaways.length}`;
     const countPillW = Math.max(36, measureLineWidth(countText, 13) + 20);
-    const titleAvailW = innerW - countPillW - 14;
-    const headerTitle = `${slot.emoji ? slot.emoji + " " : ""}${slot.name || "Slot " + slot.num}`;
+    const dotReserve = 20;
+    const titleAvailW = Math.max(80, innerW - countPillW - 14 - dotReserve);
+    const headerTitle = stripLeadingVisualGlyph(slot.name || "Slot " + slot.num) || ("Slot " + slot.num);
     const headerTitleLines = wrapTextToWidth(headerTitle, titleAvailW, 19);
     const headerTitleBlk = measureTextBlock(headerTitleLines, 19, 1.22);
 
@@ -6174,11 +7351,22 @@ const VisualBookCore = (() => {
       customData: { tptParentCardId: cardRect.id },
     });
 
-    // Header title
-    builder.addText({
+    // True-color vector circular swatch dot + Header title
+    builder.addEllipse({
       x: x + spec.padLeft,
+      y: y + spec.headerPadTop + 5,
+      width: 12,
+      height: 12,
+      strokeColor: pal.border,
+      backgroundColor: validHex(spec.slot.hex, pal.border),
+      strokeWidth: 1.4,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id, tptRole: "swatch-dot" },
+    });
+    builder.addText({
+      x: x + spec.padLeft + 20,
       y: y + spec.headerPadTop,
-      width: Math.min(spec.headerTitleBlk.width, spec.innerW - spec.countPillW - 14),
+      width: Math.min(spec.headerTitleBlk.width, Math.max(80, spec.innerW - spec.countPillW - 34)),
       height: spec.headerTitleBlk.height,
       text: spec.headerTitleLines.join("\n"),
       fontSize: 19,
@@ -6188,8 +7376,6 @@ const VisualBookCore = (() => {
       customData: {
         tptParentCardId: cardRect.id,
         tptFontWeight: "bold",
-        tptSwatchColor: validHex(spec.slot.hex, pal.border),
-        tptSwatchRing: pal.border,
       },
     });
 
@@ -6545,9 +7731,10 @@ const VisualBookCore = (() => {
     const specs = list.map((s) => {
       const hex = validHex(s.hex, "#64748B");
       const pal = computeSlotPalette(hex, T.theme);
-      const titleLine = `${s.emoji ? s.emoji + " " : ""}${String(s.name || "Slot " + s.num).trim()} (${hex})`;
+      const cleanName = stripLeadingVisualGlyph(s.name || "Slot " + s.num) || ("Slot " + s.num);
+      const titleLine = `${cleanName} (${hex})`;
       const fullTxt = s.label ? `${titleLine}\n${String(s.label).trim()}` : titleLine;
-      const lines = wrapTextToWidth(fullTxt, itemW - itemPadX * 2 - 14, 12.5);
+      const lines = wrapTextToWidth(fullTxt, Math.max(60, itemW - itemPadX * 2 - 20), 12.5);
       const blk = measureTextBlock(lines, 12.5, 1.28);
       return { slot: s, hex, pal, lines, blk, h: Math.max(42, blk.height + itemPadY * 2) };
     });
@@ -6603,10 +7790,21 @@ const VisualBookCore = (() => {
           groupIds: [gid],
           customData: { tptParentCardId: cardRect.id, tptSubCard: "key-item" },
         });
-        builder.addText({
+        builder.addEllipse({
           x: pillRect.x + itemPadX,
+          y: pillRect.y + itemPadY + 3,
+          width: 10,
+          height: 10,
+          strokeColor: it.pal.border,
+          backgroundColor: it.hex,
+          strokeWidth: 1.2,
+          groupIds: [gid],
+          customData: { tptParentCardId: cardRect.id, tptRole: "swatch-dot" },
+        });
+        builder.addText({
+          x: pillRect.x + itemPadX + 16,
           y: pillRect.y + itemPadY,
-          width: Math.min(it.blk.width, itemW - itemPadX * 2),
+          width: Math.min(it.blk.width, Math.max(40, itemW - itemPadX * 2 - 16)),
           height: it.blk.height,
           text: it.lines.join("\n"),
           fontSize: 12.5,
@@ -6616,8 +7814,6 @@ const VisualBookCore = (() => {
           customData: {
             tptParentCardId: cardRect.id,
             tptFirstLineBold: true,
-            tptSwatchColor: it.hex,
-            tptSwatchRing: it.pal.border,
           },
         });
       }
@@ -7083,6 +8279,1277 @@ const VisualBookCore = (() => {
     return { width: totalW, height: curY };
   }
 
+  // ── 4th Visual Topology: Seminar / Committee Slide Deck (16:9) ────────────
+
+  const SLIDE_W = 1280;
+  const SLIDE_H = 720;
+
+  function pickSlideGroups(groups, regex, fallbackNums, usedNums) {
+    const out = [];
+    const seen = new Set();
+    for (const g of groups) {
+      if (!g || !g.slot) continue;
+      const num = String(g.slot.num || "");
+      const hay = `${g.slot.name || ""} ${g.slot.label || ""} ${g.slot.id || ""}`;
+      if (regex && regex.test(hay) && !seen.has(num)) {
+        seen.add(num);
+        out.push(g);
+      }
+    }
+    if (!out.length && Array.isArray(fallbackNums)) {
+      for (const n of fallbackNums) {
+        const g = groups.find((it) => it && it.slot && String(it.slot.num) === String(n));
+        if (g && !seen.has(String(g.slot.num))) {
+          seen.add(String(g.slot.num));
+          out.push(g);
+        }
+      }
+    }
+    if (!out.length) {
+      const next = groups.find((g) => g && g.slot && !usedNums.has(String(g.slot.num)));
+      if (next) out.push(next);
+    }
+    for (const g of out) {
+      if (g && g.slot) usedNums.add(String(g.slot.num));
+    }
+    return out;
+  }
+
+  function mergeSlideGroupBucket(groupList, fallbackTitle, fallbackHex) {
+    const list = (Array.isArray(groupList) ? groupList : []).filter(Boolean);
+    if (!list.length) {
+      return {
+        title: fallbackTitle,
+        subtitle: "",
+        hex: fallbackHex || "#64748B",
+        count: 0,
+        takeaways: [],
+        quotes: [],
+        slots: [],
+      };
+    }
+    const primary = list[0].slot || {};
+    const title =
+      list.length === 1
+        ? stripLeadingVisualGlyph(primary.name || fallbackTitle) || fallbackTitle
+        : list.map((g) => stripLeadingVisualGlyph(g.slot?.name || "")).filter(Boolean).slice(0, 2).join(" & ") || fallbackTitle;
+    const subtitle =
+      list.length === 1
+        ? String(primary.label || "").trim()
+        : list.map((g) => String(g.slot?.label || "").trim()).filter(Boolean).slice(0, 2).join(" · ");
+    const takeaways = [];
+    const quotes = [];
+    for (const g of list) {
+      const gHex = validHex(g.slot?.hex, fallbackHex || "#64748B");
+      const gName = stripLeadingVisualGlyph(g.slot?.name || "");
+      for (const tw of Array.isArray(g.takeaways) ? g.takeaways : []) {
+        const text = typeof tw === "string" ? tw : String(tw?.text || "").trim();
+        if (!text) continue;
+        takeaways.push({
+          text,
+          links: typeof tw === "object" && Array.isArray(tw.links) ? tw.links : [],
+          hex: gHex,
+          slotName: gName,
+        });
+      }
+      for (const q of Array.isArray(g.quotes) ? g.quotes : []) {
+        const text = String(q?.text || "").trim();
+        if (!text) continue;
+        quotes.push({
+          text,
+          reason: String(q?.reason || "").trim(),
+          pageLabel: String(q?.pageLabel || "").trim(),
+          linkUrl: q?.linkUrl || "",
+          hex: gHex,
+          slotName: gName,
+        });
+      }
+    }
+    return {
+      title,
+      subtitle,
+      hex: validHex(primary.hex, fallbackHex || "#64748B"),
+      count: quotes.length || takeaways.length,
+      takeaways,
+      quotes,
+      slots: list.map((g) => g.slot).filter(Boolean),
+    };
+  }
+
+  function buildSlideDeckModel(safeInput, groups) {
+    const used = new Set();
+    const frameworkGroups = pickSlideGroups(groups, /\b(?:theor|framework|concept|context|background|model)\b/i, ["5"], used);
+    const methodsGroups = pickSlideGroups(groups, /\b(?:method|methods|methodology|design|data|sample|protocol|procedure)\b/i, ["6"], used);
+    const findingsGroups = pickSlideGroups(groups, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"], used);
+    const claimsGroups = pickSlideGroups(groups, /\b(?:directive|claim|claims|argument|core|key|thesis)\b/i, ["1"], used);
+    const gapsGroups = pickSlideGroups(groups, /\b(?:gap|gaps|future|open|unexplored|further)\b/i, ["7"], used);
+    const tensionsGroups = pickSlideGroups(groups, /\b(?:tension|critiq|limit|caveat|imperative|action|implication|counter)\b/i, ["2", "3"], used);
+
+    const remaining = groups.filter((g) => g && g.slot && !used.has(String(g.slot.num)));
+    const tensionsAll = tensionsGroups.length ? tensionsGroups : remaining.slice(0, 2);
+
+    const firstFallbackThesis = (() => {
+      for (const grp of [...claimsGroups, ...findingsGroups, ...groups]) {
+        if (!grp) continue;
+        if (grp.takeaways && grp.takeaways.length) {
+          const t = grp.takeaways[0];
+          const txt = typeof t === "string" ? t : String(t?.text || "").trim();
+          if (txt) return txt;
+        }
+        if (grp.quotes && grp.quotes.length && grp.quotes[0].text) {
+          return String(grp.quotes[0].text).trim();
+        }
+      }
+      return "Structured evidence overview synthesized from verified document passages.";
+    })();
+
+    const thesisText = String(safeInput.thesis || "").trim() || firstFallbackThesis;
+    const objectiveBlocks = getProjectConnectionsList(safeInput);
+    const flatObjectives = [];
+    for (const blk of objectiveBlocks) {
+      const col = validHex(blk.color, "#0D9488");
+      const pTitle = String(blk.projectTitle || "Research Objective").trim();
+      for (const it of Array.isArray(blk.items) ? blk.items : []) {
+        if (!it || !String(it.text || "").trim()) continue;
+        flatObjectives.push({
+          projectTitle: pTitle,
+          color: col,
+          lens: String(it.lens || "Lens").trim(),
+          text: String(it.text || "").trim(),
+          links: Array.isArray(it.links) ? it.links : [],
+        });
+      }
+    }
+
+    return {
+      thesisText,
+      framework: mergeSlideGroupBucket(frameworkGroups, "Theoretical Framework", "#9933FF"),
+      methods: mergeSlideGroupBucket(methodsGroups, "Research Methods", "#E67E22"),
+      findings: mergeSlideGroupBucket(findingsGroups, "Empirical Findings", "#5FB236"),
+      claims: mergeSlideGroupBucket(claimsGroups, "Core Claims & Directives", "#FFD400"),
+      gaps: mergeSlideGroupBucket(gapsGroups, "Knowledge Gaps", "#E56EEE"),
+      tensions: mergeSlideGroupBucket(tensionsAll, "Tensions & Implications", "#FF6666"),
+      flatObjectives,
+      diagram: safeInput.diagram && Array.isArray(safeInput.diagram.nodes) && safeInput.diagram.nodes.length >= 2 ? safeInput.diagram : null,
+    };
+  }
+
+  function clipLinesToBudget(lines, maxLines) {
+    if (!Array.isArray(lines) || lines.length <= maxLines) return lines || [];
+    const clipped = lines.slice(0, Math.max(1, maxLines));
+    const last = clipped[clipped.length - 1];
+    clipped[clipped.length - 1] = last.length > 3 ? last.slice(0, last.length - 1).trimEnd() + "…" : last + "…";
+    return clipped;
+  }
+
+  function renderSlideShell(builder, { slideNum, totalSlides, kicker, slideTitle, accentHex, safeInput, ox = 0, oy = 0 }) {
+    const T = builder.theme;
+    const gid = builder.ids.id("sl");
+    const accent = validHex(accentHex, T.heroAccent);
+
+    // Slide frame
+    const frame = builder.addRect({
+      x: ox,
+      y: oy,
+      width: SLIDE_W,
+      height: SLIDE_H,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.canvasBg,
+      strokeWidth: 1.5,
+      roundness: null,
+      groupIds: [gid],
+      topCardKind: "slide",
+      customData: { tptSlideIndex: slideNum },
+    });
+
+    // Top 6px accent bar
+    builder.addRect({
+      x: ox,
+      y: oy,
+      width: SLIDE_W,
+      height: 6,
+      strokeColor: "transparent",
+      backgroundColor: accent,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Header band background
+    builder.addRect({
+      x: ox + 1,
+      y: oy + 6,
+      width: SLIDE_W - 2,
+      height: 86,
+      strokeColor: "transparent",
+      backgroundColor: T.heroBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Kicker + Slide Title
+    builder.addText({
+      x: ox + 44,
+      y: oy + 18,
+      width: 960,
+      height: 18,
+      text: kicker,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: accent,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    builder.addText({
+      x: ox + 44,
+      y: oy + 40,
+      width: 1020,
+      height: 36,
+      text: slideTitle,
+      fontSize: 26,
+      lineHeight: 1.2,
+      strokeColor: T.heroTitle,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    // Slide counter pill top-right (high-contrast on both Dark and Light themes)
+    builder.addBoundPill({
+      x: ox + SLIDE_W - 122,
+      y: oy + 32,
+      width: 78,
+      height: 30,
+      text: `${slideNum} / ${totalSlides}`,
+      fontSize: 13,
+      strokeColor: accent,
+      backgroundColor: T.badgeBg,
+      textColor: T.badgeText,
+      strokeWidth: 1.2,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    // Header divider line
+    builder.addRect({
+      x: ox + 44,
+      y: oy + 92,
+      width: SLIDE_W - 88,
+      height: 1.5,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBorder,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Footer band
+    builder.addRect({
+      x: ox + 1,
+      y: oy + SLIDE_H - 48,
+      width: SLIDE_W - 2,
+      height: 47,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+    builder.addRect({
+      x: ox + 44,
+      y: oy + SLIDE_H - 48,
+      width: SLIDE_W - 88,
+      height: 1,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBorder,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    const shortTitle = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+    const clippedTitle = shortTitle.length > 72 ? shortTitle.slice(0, 69).trimEnd() + "…" : shortTitle;
+    const leftFooter = [clippedTitle, safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : ""]
+      .filter(Boolean)
+      .join("  ·  ");
+    builder.addText({
+      x: ox + 44,
+      y: oy + SLIDE_H - 32,
+      width: 820,
+      height: 18,
+      text: leftFooter,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: T.footerMuted,
+      groupIds: [gid],
+    });
+
+    const st = safeInput.stats || {};
+    const rightFooterParts = [];
+    if (typeof st.verified === "number" && st.verified > 0) rightFooterParts.push(`${st.verified} verified passages`);
+    if (safeInput.dateISO) rightFooterParts.push(safeInput.dateISO);
+    rightFooterParts.push(`Slide ${slideNum} of ${totalSlides}`);
+    const rightFooter = rightFooterParts.join("  ·  ");
+    const rfW = Math.min(360, measureLineWidth(rightFooter, 12) + 12);
+    builder.addText({
+      x: ox + SLIDE_W - 44 - rfW,
+      y: oy + SLIDE_H - 32,
+      width: rfW,
+      height: 18,
+      text: rightFooter,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: T.footerMuted,
+      groupIds: [gid],
+    });
+
+    return { frame, gid };
+  }
+
+  function renderSlidePanel(builder, bucket, x, y, width, height, { maxTakeaways = 3, maxQuotes = 3 } = {}) {
+    const T = builder.theme;
+    const gid = builder.ids.id("pnl");
+    const hex = validHex(bucket.hex, "#64748B");
+    const pal = computeSlotPalette(hex, T.theme);
+    const padL = 22;
+    const padR = 18;
+    const innerW = width - padL - padR;
+    const headerH = bucket.subtitle ? 64 : 48;
+
+    const card = builder.addRect({
+      x,
+      y,
+      width,
+      height,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 1.8,
+      groupIds: [gid],
+      customData: { tptSlidePanel: true },
+    });
+
+    // Header band & left stripe
+    builder.addRect({
+      x: x + 7,
+      y: y + 2,
+      width: width - 9,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id },
+    });
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 5,
+      height: height - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id },
+    });
+
+    // True-color vector circle swatch + panel title
+    builder.addEllipse({
+      x: x + padL,
+      y: y + 16,
+      width: 12,
+      height: 12,
+      strokeColor: pal.border,
+      backgroundColor: hex,
+      strokeWidth: 1.4,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+    });
+    const countText = String(bucket.count || 0);
+    const pillW = Math.max(34, measureLineWidth(countText, 12) + 18);
+    const titleStr = bucket.title.length > 46 ? bucket.title.slice(0, 43).trimEnd() + "…" : bucket.title;
+    builder.addText({
+      x: x + padL + 20,
+      y: y + 12,
+      width: Math.max(80, innerW - pillW - 28),
+      height: 22,
+      text: titleStr,
+      fontSize: 16.5,
+      lineHeight: 1.2,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+    });
+    builder.addBoundPill({
+      x: x + width - padR - pillW,
+      y: y + 11,
+      width: pillW,
+      height: 24,
+      text: countText,
+      fontSize: 12,
+      strokeColor: pal.border,
+      backgroundColor: pal.pillBg,
+      textColor: pal.pillText,
+      strokeWidth: 1,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+    });
+
+    if (bucket.subtitle) {
+      const subStr = bucket.subtitle.length > 74 ? bucket.subtitle.slice(0, 71).trimEnd() + "…" : bucket.subtitle;
+      builder.addText({
+        x: x + padL,
+        y: y + 38,
+        width: innerW,
+        height: 18,
+        text: subStr,
+        fontSize: 12,
+        lineHeight: 1.2,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: card.id },
+      });
+    }
+
+    let curY = y + headerH + 14;
+    const bottomLimit = y + height - 14;
+
+    // Takeaways
+    const takeaways = (bucket.takeaways || []).slice(0, maxTakeaways);
+    if (takeaways.length && curY + 26 < bottomLimit) {
+      for (const tw of takeaways) {
+        const pageBit = tw.links && tw.links.length ? ` (${tw.links.map((l) => l.label).slice(0, 2).join(", ")})` : "";
+        const rawLines = wrapTextToWidth(`${tw.text}${pageBit}`, innerW, 13.5, { prefix: "• ", hangingIndent: "  " });
+        const lines = clipLinesToBudget(rawLines, 3);
+        const blk = measureTextBlock(lines, 13.5, 1.3);
+        if (curY + blk.height > bottomLimit) break;
+        builder.addText({
+          x: x + padL,
+          y: curY,
+          width: innerW,
+          height: blk.height,
+          text: lines.join("\n"),
+          fontSize: 13.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: tw.links && tw.links[0] ? tw.links[0].url : null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+        curY += blk.height + 8;
+      }
+      if (bucket.quotes && bucket.quotes.length) curY += 4;
+    }
+
+    // Anchored Quotes strictly within remaining height budget
+    const quotes = (bucket.quotes || []).slice(0, maxQuotes);
+    if (quotes.length && curY + 44 < bottomLimit) {
+      for (const q of quotes) {
+        const pfx = q.pageLabel ? ` — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+        const maxQChars = width >= 640 ? 220 : 155;
+        const trimmedQ = q.text.length > maxQChars ? q.text.slice(0, maxQChars - 1).trimEnd() + "…" : q.text;
+        const qLines = clipLinesToBudget(wrapTextToWidth(`“${trimmedQ}”${pfx}`, innerW - 22, 12.5), 4);
+        const qBlk = measureTextBlock(qLines, 12.5, 1.3);
+        const boxH = qBlk.height + 16;
+        if (curY + boxH > bottomLimit) break;
+
+        const qRect = builder.addRect({
+          x: x + padL,
+          y: curY,
+          width: innerW,
+          height: boxH,
+          strokeColor: pal.quoteBorder,
+          backgroundColor: pal.quoteBg,
+          strokeWidth: 1,
+          link: q.linkUrl || null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptSubCard: "quote" },
+        });
+        builder.addText({
+          x: qRect.x + 11,
+          y: qRect.y + 8,
+          width: innerW - 22,
+          height: qBlk.height,
+          text: qLines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: q.linkUrl || null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptQuoteRectId: qRect.id },
+        });
+        curY += boxH + 10;
+      }
+    }
+
+    if (!takeaways.length && !quotes.length) {
+      builder.addText({
+        x: x + padL,
+        y: curY + 8,
+        width: innerW,
+        height: 22,
+        text: "No passages classified into this category for this source.",
+        fontSize: 13,
+        lineHeight: 1.3,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: card.id },
+      });
+    }
+  }
+
+  function renderSlideContent(builder, slideIndex, model, safeInput, groups, slotMap, ox = 0, oy = 0) {
+    const T = builder.theme;
+    const totalSlides = 5;
+    const contentX = ox + 44;
+    const contentY = oy + 112;
+    const contentW = SLIDE_W - 88; // 1192
+
+    if (slideIndex === 0) {
+      // Slide 1: Title & Thesis
+      const { gid } = renderSlideShell(builder, {
+        slideNum: 1,
+        totalSlides,
+        kicker: "SEMINAR / COMMITTEE BRIEFING",
+        slideTitle: "Title & Core Thesis",
+        accentHex: T.heroAccent,
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const titleStr = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+      const titleLines = clipLinesToBudget(wrapTextToWidth(titleStr, contentW - 20, 30), 3);
+      const titleBlk = measureTextBlock(titleLines, 30, 1.22);
+      builder.addText({
+        x: contentX,
+        y: contentY + 4,
+        width: contentW,
+        height: titleBlk.height,
+        text: titleLines.join("\n"),
+        fontSize: 30,
+        lineHeight: 1.22,
+        strokeColor: T.heroTitle,
+        groupIds: [gid],
+        customData: { tptFontWeight: "bold" },
+      });
+
+      let curY = contentY + 4 + titleBlk.height + 10;
+      const subStr = [safeInput.citation || safeInput.subtitle || "", safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : ""]
+        .filter(Boolean)
+        .join("  ·  ");
+      if (subStr) {
+        const subLines = clipLinesToBudget(wrapTextToWidth(subStr, contentW, 14.5), 2);
+        const subBlk = measureTextBlock(subLines, 14.5, 1.3);
+        builder.addText({
+          x: contentX,
+          y: curY,
+          width: contentW,
+          height: subBlk.height,
+          text: subLines.join("\n"),
+          fontSize: 14.5,
+          lineHeight: 1.3,
+          strokeColor: T.heroSubtitle,
+          groupIds: [gid],
+        });
+        curY += subBlk.height + 18;
+      } else {
+        curY += 12;
+      }
+
+      // Prominent Core Thesis Card
+      const thesisCardH = Math.min(200, Math.max(132, 480 - curY + oy));
+      const thesisCard = builder.addRect({
+        x: contentX,
+        y: curY,
+        width: contentW,
+        height: thesisCardH,
+        strokeColor: T.heroAccent,
+        backgroundColor: T.thesisBg,
+        strokeWidth: 2,
+        groupIds: [gid],
+      });
+      builder.addRect({
+        x: contentX + 2,
+        y: curY + 2,
+        width: 6,
+        height: thesisCardH - 4,
+        strokeColor: "transparent",
+        backgroundColor: T.heroAccent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id },
+      });
+      builder.addText({
+        x: contentX + 26,
+        y: curY + 18,
+        width: 240,
+        height: 18,
+        text: "CORE THESIS",
+        fontSize: 12,
+        lineHeight: 1.2,
+        strokeColor: T.heroAccent,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id, tptFontWeight: "bold" },
+      });
+      const maxThesisLines = Math.max(2, Math.floor((thesisCardH - 56) / (18 * 1.34)));
+      const thesisLines = clipLinesToBudget(wrapTextToWidth(model.thesisText, contentW - 52, 18), maxThesisLines);
+      const thesisBlk = measureTextBlock(thesisLines, 18, 1.34);
+      builder.addText({
+        x: contentX + 26,
+        y: curY + 42,
+        width: contentW - 52,
+        height: thesisBlk.height,
+        text: thesisLines.join("\n"),
+        fontSize: 18,
+        lineHeight: 1.34,
+        strokeColor: T.thesisText,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id },
+      });
+
+      // Bottom Taxonomy Coverage & Metrics Strip
+      const stripY = Math.max(curY + thesisCardH + 22, oy + 506);
+      const stripH = oy + 654 - stripY;
+      if (stripH >= 74) {
+        builder.addRect({
+          x: contentX,
+          y: stripY,
+          width: contentW,
+          height: stripH,
+          strokeColor: T.footerBorder,
+          backgroundColor: T.footerBg,
+          strokeWidth: 1.4,
+          groupIds: [gid],
+        });
+        const st = safeInput.stats || {};
+        const totalPassages = typeof st.verified === "number" ? st.verified : groups.reduce((s, g) => s + (g.quotes?.length || 0), 0);
+        const metricStr = [
+          `${totalPassages} Verified Passages`,
+          st.pagesScanned ? `${st.pagesScanned} Pages Scanned` : "",
+          `${groups.length} Active Slots`,
+          model.flatObjectives.length ? `${model.flatObjectives.length} Grounded Lenses` : "",
+          safeInput.readingTier && safeInput.readingTier.shortLabel ? safeInput.readingTier.shortLabel : "",
+        ]
+          .filter(Boolean)
+          .join("   ·   ");
+        builder.addText({
+          x: contentX + 20,
+          y: stripY + 14,
+          width: contentW - 40,
+          height: 20,
+          text: metricStr,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: T.heroTitle,
+          groupIds: [gid],
+          customData: { tptFontWeight: "bold" },
+        });
+
+        // True-color vector dot pills for populated slots
+        let px = contentX + 20;
+        let py = stripY + 44;
+        const maxRight = contentX + contentW - 20;
+        for (const g of groups.slice(0, 9)) {
+          const hex = validHex(g.slot?.hex, "#64748B");
+          const pal = computeSlotPalette(hex, T.theme);
+          const lbl = `${stripLeadingVisualGlyph(g.slot?.name || "Slot " + g.slot?.num)} (${(g.quotes || []).length})`;
+          const itemW = Math.min(240, Math.ceil(measureLineWidth(lbl, 12) + 34));
+          if (px + itemW > maxRight) {
+            px = contentX + 20;
+            py += 30;
+            if (py + 24 > stripY + stripH - 8) break;
+          }
+          builder.addRect({
+            x: px,
+            y: py,
+            width: itemW,
+            height: 24,
+            strokeColor: pal.border,
+            backgroundColor: pal.pillBg,
+            strokeWidth: 1,
+            groupIds: [gid],
+          });
+          builder.addEllipse({
+            x: px + 8,
+            y: py + 7,
+            width: 10,
+            height: 10,
+            strokeColor: pal.border,
+            backgroundColor: hex,
+            strokeWidth: 1.1,
+            groupIds: [gid],
+            customData: { tptRole: "swatch-dot" },
+          });
+          builder.addText({
+            x: px + 24,
+            y: py + 5,
+            width: itemW - 30,
+            height: 16,
+            text: lbl,
+            fontSize: 12,
+            lineHeight: 1.2,
+            strokeColor: pal.pillText,
+            groupIds: [gid],
+          });
+          px += itemW + 10;
+        }
+      }
+      return;
+    }
+
+    if (slideIndex === 1) {
+      // Slide 2: Framework & Methods (+ Conceptual Flow Mini-Strip)
+      const { gid } = renderSlideShell(builder, {
+        slideNum: 2,
+        totalSlides,
+        kicker: "SLIDE 2 · CONCEPTUAL ARCHITECTURE",
+        slideTitle: "Framework & Methods",
+        accentHex: model.framework.hex || "#9933FF",
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const hasDiag = Boolean(model.diagram);
+      const colW = Math.floor((contentW - 28) / 2);
+      const panelH = hasDiag ? 364 : 536;
+      renderSlidePanel(builder, model.framework, contentX, contentY, colW, panelH, { maxTakeaways: hasDiag ? 2 : 3, maxQuotes: hasDiag ? 2 : 3 });
+      renderSlidePanel(builder, model.methods, contentX + colW + 28, contentY, colW, panelH, { maxTakeaways: hasDiag ? 2 : 3, maxQuotes: hasDiag ? 2 : 3 });
+
+      if (hasDiag) {
+        const diagY = contentY + panelH + 18;
+        const diagH = 154;
+        const dFrame = builder.addRect({
+          x: contentX,
+          y: diagY,
+          width: contentW,
+          height: diagH,
+          strokeColor: T.diagramBorder,
+          backgroundColor: T.diagramBg,
+          strokeWidth: 1.5,
+          groupIds: [gid],
+        });
+        builder.addText({
+          x: contentX + 20,
+          y: diagY + 12,
+          width: contentW - 40,
+          height: 20,
+          text: `CONCEPTUAL FLOW: ${stripLeadingVisualGlyph(model.diagram.title || "Synthesis")}`,
+          fontSize: 12.5,
+          lineHeight: 1.2,
+          strokeColor: T.diagramTitle,
+          groupIds: [gid],
+          customData: { tptParentCardId: dFrame.id, tptFontWeight: "bold" },
+        });
+
+        const nodes = model.diagram.nodes.slice(0, 5);
+        const nGap = 36;
+        const availW = contentW - 40;
+        const nodeW = Math.min(210, Math.floor((availW - (nodes.length - 1) * nGap) / nodes.length));
+        const totalRowW = nodes.length * nodeW + (nodes.length - 1) * nGap;
+        let nx = contentX + Math.floor((contentW - totalRowW) / 2);
+        const ny = diagY + 46;
+        const nodeH = 88;
+        const rects = [];
+
+        for (const n of nodes) {
+          const sObj = typeof n.slot === "object" && n.slot ? n.slot : slotMap.get(String(n.slot || "")) || null;
+          const nHex = validHex(sObj && sObj.hex, T.heroAccent);
+          const nPal = computeSlotPalette(nHex, T.theme);
+          const nRect = builder.addRect({
+            x: nx,
+            y: ny,
+            width: nodeW,
+            height: nodeH,
+            strokeColor: nPal.border,
+            backgroundColor: nPal.headerBg,
+            strokeWidth: 1.6,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id },
+          });
+          builder.addEllipse({
+            x: nx + 10,
+            y: ny + 12,
+            width: 10,
+            height: 10,
+            strokeColor: nPal.border,
+            backgroundColor: nHex,
+            strokeWidth: 1.1,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id, tptRole: "swatch-dot" },
+          });
+          const lblLines = clipLinesToBudget(wrapTextToWidth(stripLeadingVisualGlyph(n.label || ""), nodeW - 34, 13), 2);
+          builder.addText({
+            x: nx + 26,
+            y: ny + 10,
+            width: nodeW - 34,
+            height: 36,
+            text: lblLines.join("\n"),
+            fontSize: 13,
+            lineHeight: 1.22,
+            strokeColor: nPal.headerText,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id, tptFontWeight: "bold" },
+          });
+          if (n.sublabel) {
+            const subL = clipLinesToBudget(wrapTextToWidth(String(n.sublabel).trim(), nodeW - 20, 11), 2);
+            builder.addText({
+              x: nx + 10,
+              y: ny + 48,
+              width: nodeW - 20,
+              height: 30,
+              text: subL.join("\n"),
+              fontSize: 11,
+              lineHeight: 1.24,
+              strokeColor: nPal.mutedText,
+              groupIds: [gid],
+              customData: { tptParentCardId: dFrame.id },
+            });
+          }
+          rects.push({ rect: nRect, border: nPal.border });
+          nx += nodeW + nGap;
+        }
+        for (let i = 0; i < rects.length - 1; i++) {
+          const a = rects[i].rect;
+          const b = rects[i + 1].rect;
+          builder.addArrow({
+            startX: a.x + a.width + 4,
+            startY: a.y + Math.floor(a.height / 2),
+            endX: b.x - 4,
+            endY: b.y + Math.floor(b.height / 2),
+            strokeColor: rects[i].border || T.arrowNeutral,
+            strokeWidth: 2,
+            startRect: a,
+            endRect: b,
+            groupIds: [gid],
+          });
+        }
+      }
+      return;
+    }
+
+    if (slideIndex === 2) {
+      // Slide 3: Key Findings
+      renderSlideShell(builder, {
+        slideNum: 3,
+        totalSlides,
+        kicker: "SLIDE 3 · EMPIRICAL EVIDENCE & CLAIMS",
+        slideTitle: "Key Findings",
+        accentHex: model.findings.hex || "#5FB236",
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const hasClaims = model.claims.count > 0 && model.claims.title !== model.findings.title;
+      if (hasClaims) {
+        const leftW = 708;
+        const rightW = contentW - leftW - 28;
+        renderSlidePanel(builder, model.findings, contentX, contentY, leftW, 536, { maxTakeaways: 3, maxQuotes: 4 });
+        renderSlidePanel(builder, model.claims, contentX + leftW + 28, contentY, rightW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      } else {
+        renderSlidePanel(builder, model.findings, contentX, contentY, contentW, 536, { maxTakeaways: 4, maxQuotes: 5 });
+      }
+      return;
+    }
+
+    if (slideIndex === 3) {
+      // Slide 4: Gaps & Implications
+      renderSlideShell(builder, {
+        slideNum: 4,
+        totalSlides,
+        kicker: "SLIDE 4 · CRITICAL EVALUATION",
+        slideTitle: "Gaps & Implications",
+        accentHex: model.gaps.hex || "#E56EEE",
+        safeInput,
+        ox,
+        oy,
+      });
+      const colW = Math.floor((contentW - 28) / 2);
+      renderSlidePanel(builder, model.gaps, contentX, contentY, colW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      renderSlidePanel(builder, model.tensions, contentX + colW + 28, contentY, colW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      return;
+    }
+
+    // Slide 5: Why It Matters
+    const firstObjColor = model.flatObjectives[0]?.color || T.objective.border;
+    const { gid } = renderSlideShell(builder, {
+      slideNum: 5,
+      totalSlides,
+      kicker: "SLIDE 5 · RESEARCH SIGNIFICANCE & SYNTHESIS",
+      slideTitle: "Why It Matters",
+      accentHex: firstObjColor,
+      safeInput,
+      ox,
+      oy,
+    });
+
+    const footerStripH = 74;
+    const gridAvailH = 536 - footerStripH - 16; // 446
+
+    if (model.flatObjectives.length) {
+      const items = model.flatObjectives.slice(0, 6);
+      const cols = items.length === 1 ? 1 : 2;
+      const rowsCount = Math.ceil(items.length / cols);
+      const gapX = 24;
+      const gapY = 18;
+      const cardW = cols === 1 ? contentW : Math.floor((contentW - gapX) / 2);
+      const cardH = Math.floor((gridAvailH - (rowsCount - 1) * gapY) / rowsCount);
+
+      for (let idx = 0; idx < items.length; idx++) {
+        const it = items[idx];
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = contentX + col * (cardW + gapX);
+        const cy = contentY + row * (cardH + gapY);
+        const pal = computeSlotPalette(it.color, T.theme);
+        const firstLink = it.links && it.links[0] ? it.links[0].url : null;
+        const pageStr = it.links && it.links.length ? ` (${it.links.map((l) => l.label).slice(0, 3).join(", ")})` : "";
+
+        const card = builder.addRect({
+          x: cx,
+          y: cy,
+          width: cardW,
+          height: cardH,
+          strokeColor: pal.border,
+          backgroundColor: pal.cardBg,
+          strokeWidth: 1.6,
+          link: firstLink,
+          groupIds: [gid],
+        });
+        builder.addRect({
+          x: cx + 2,
+          y: cy + 2,
+          width: 5,
+          height: cardH - 4,
+          strokeColor: "transparent",
+          backgroundColor: pal.border,
+          strokeWidth: 0,
+          roundness: null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+        builder.addEllipse({
+          x: cx + 18,
+          y: cy + 16,
+          width: 10,
+          height: 10,
+          strokeColor: pal.border,
+          backgroundColor: it.color,
+          strokeWidth: 1.1,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+        });
+        const hdr = `${it.lens}  ·  ${it.projectTitle}`;
+        const hdrClipped = hdr.length > 56 ? hdr.slice(0, 53).trimEnd() + "…" : hdr;
+        builder.addText({
+          x: cx + 35,
+          y: cy + 12,
+          width: cardW - 50,
+          height: 20,
+          text: hdrClipped,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: pal.headerText,
+          link: firstLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+        });
+
+        const maxBodyLines = Math.max(2, Math.floor((cardH - 48) / (13 * 1.3)));
+        const bodyLines = clipLinesToBudget(wrapTextToWidth(`${it.text}${pageStr}`, cardW - 36, 13), maxBodyLines);
+        const bodyBlk = measureTextBlock(bodyLines, 13, 1.3);
+        builder.addText({
+          x: cx + 18,
+          y: cy + 38,
+          width: cardW - 36,
+          height: bodyBlk.height,
+          text: bodyLines.join("\n"),
+          fontSize: 13,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: firstLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+      }
+    } else {
+      // Fallback: Cross-Slot Synthesis cards across top active groups
+      const showGroups = groups.slice(0, 6);
+      const cols = showGroups.length <= 1 ? 1 : 2;
+      const rowsCount = Math.max(1, Math.ceil(showGroups.length / cols));
+      const gapX = 24;
+      const gapY = 18;
+      const cardW = cols === 1 ? contentW : Math.floor((contentW - gapX) / 2);
+      const cardH = Math.floor((gridAvailH - (rowsCount - 1) * gapY) / rowsCount);
+
+      for (let idx = 0; idx < showGroups.length; idx++) {
+        const g = showGroups[idx];
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = contentX + col * (cardW + gapX);
+        const cy = contentY + row * (cardH + gapY);
+        const hex = validHex(g.slot?.hex, "#64748B");
+        const pal = computeSlotPalette(hex, T.theme);
+        const topText =
+          (g.takeaways && g.takeaways[0] && (typeof g.takeaways[0] === "string" ? g.takeaways[0] : g.takeaways[0].text)) ||
+          (g.quotes && g.quotes[0] && `“${g.quotes[0].text}”`) ||
+          "Verified passages captured.";
+        const topLink = (g.quotes && g.quotes[0] && g.quotes[0].linkUrl) || null;
+
+        const card = builder.addRect({
+          x: cx,
+          y: cy,
+          width: cardW,
+          height: cardH,
+          strokeColor: pal.border,
+          backgroundColor: pal.cardBg,
+          strokeWidth: 1.5,
+          link: topLink,
+          groupIds: [gid],
+        });
+        builder.addEllipse({
+          x: cx + 16,
+          y: cy + 16,
+          width: 10,
+          height: 10,
+          strokeColor: pal.border,
+          backgroundColor: hex,
+          strokeWidth: 1.1,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+        });
+        builder.addText({
+          x: cx + 34,
+          y: cy + 12,
+          width: cardW - 50,
+          height: 20,
+          text: `${stripLeadingVisualGlyph(g.slot?.name || "Slot")} (${(g.quotes || []).length})`,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: pal.headerText,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+        });
+        const maxBodyLines = Math.max(2, Math.floor((cardH - 46) / (12.5 * 1.3)));
+        const lines = clipLinesToBudget(wrapTextToWidth(topText, cardW - 34, 12.5), maxBodyLines);
+        const blk = measureTextBlock(lines, 12.5, 1.3);
+        builder.addText({
+          x: cx + 16,
+          y: cy + 38,
+          width: cardW - 34,
+          height: blk.height,
+          text: lines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: topLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+      }
+    }
+
+    // Bottom Source & Provenance Strip
+    const srcY = contentY + gridAvailH + 16;
+    const srcLink = buildZoteroSelectLink(safeInput) || normalizeExcalidrawLink(safeInput.sourceNotePath) || normalizeExcalidrawLink(safeInput.pdfPath);
+    builder.addRect({
+      x: contentX,
+      y: srcY,
+      width: contentW,
+      height: footerStripH,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.footerBg,
+      strokeWidth: 1.4,
+      link: srcLink,
+      groupIds: [gid],
+    });
+    const citeLine = safeInput.citation || safeInput.subtitle || safeInput.title || "Source Document";
+    const clippedCite = citeLine.length > 120 ? citeLine.slice(0, 117).trimEnd() + "…" : citeLine;
+    builder.addText({
+      x: contentX + 20,
+      y: srcY + 14,
+      width: contentW - 40,
+      height: 20,
+      text: `Source: ${clippedCite}`,
+      fontSize: 13,
+      lineHeight: 1.25,
+      strokeColor: T.footerText,
+      link: srcLink,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+    const provLine = [
+      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy PDF Triage",
+      safeInput.dateISO ? `Generated: ${safeInput.dateISO}` : "",
+      "Verify verbatim quotations and print page numbers before citing.",
+    ]
+      .filter(Boolean)
+      .join("  ·  ");
+    builder.addText({
+      x: contentX + 20,
+      y: srcY + 40,
+      width: contentW - 40,
+      height: 18,
+      text: provLine,
+      fontSize: 12,
+      lineHeight: 1.25,
+      strokeColor: T.footerMuted,
+      link: srcLink,
+      groupIds: [gid],
+    });
+  }
+
+  function layoutSlides(builder, input, groups, slotMap) {
+    const model = buildSlideDeckModel(input, groups);
+    const gap = 36;
+    for (let i = 0; i < 5; i++) {
+      renderSlideContent(builder, i, model, input, groups, slotMap, 0, i * (SLIDE_H + gap));
+    }
+    return { width: SLIDE_W, height: 5 * SLIDE_H + 4 * gap };
+  }
+
+  function formatSlideDotMd(hex) {
+    const c = validHex(hex, "#64748B");
+    const isWhite = c.toUpperCase() === "#FFFFFF";
+    return isWhite
+      ? `<span class="tnt-dot-glyph" style="color: ${c};">●</span>`
+      : `<span style="color: ${c};">●</span>`;
+  }
+
+  function renderSlideDeckMarpMD(input, opts = {}) {
+    const safeInput = input && typeof input === "object" ? input : {};
+    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
+      (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    const model = buildSlideDeckModel(safeInput, groups);
+    const title = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+    const citekey = safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : "";
+    const dateISO = safeInput.dateISO || new Date().toISOString().slice(0, 10);
+
+    const fmtBucketBullets = (bucket, maxTw = 3, maxQ = 3) => {
+      const out = [`### ${formatSlideDotMd(bucket.hex)} ${bucket.title}${bucket.subtitle ? ` — *${bucket.subtitle}*` : ""}`];
+      const tws = (bucket.takeaways || []).slice(0, maxTw);
+      for (const tw of tws) {
+        const pg = tw.links && tw.links.length ? ` (${tw.links.map((l) => l.label).slice(0, 2).join(", ")})` : "";
+        out.push(`- ${tw.text}${pg}`);
+      }
+      const qs = (bucket.quotes || []).slice(0, maxQ);
+      for (const q of qs) {
+        const pg = q.pageLabel ? ` — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+        out.push(`> “${q.text}”${pg}`);
+      }
+      if (!tws.length && !qs.length) out.push("- *No passages captured for this category.*");
+      return out.join("\n");
+    };
+
+    const slotPills = groups
+      .map((g) => `${formatSlideDotMd(g.slot?.hex)} **${stripLeadingVisualGlyph(g.slot?.name || "Slot")}** (${(g.quotes || []).length})`)
+      .join(" · ");
+
+    const slide1 = [
+      `# ${title}`,
+      safeInput.citation || safeInput.subtitle ? `*${safeInput.citation || safeInput.subtitle}*` : "",
+      citekey ? `**Citekey:** \`${citekey}\` · **Generated:** ${dateISO}` : `**Generated:** ${dateISO}`,
+      "",
+      "## Core Thesis",
+      `> ${model.thesisText}`,
+      "",
+      slotPills ? `**Evidence Map:** ${slotPills}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const diagLines = model.diagram
+      ? [
+          "",
+          `### Conceptual Flow — ${stripLeadingVisualGlyph(model.diagram.title || "Synthesis")}`,
+          model.diagram.nodes
+            .slice(0, 5)
+            .map((n) => `**${stripLeadingVisualGlyph(n.label || "")}**`)
+            .join(" → "),
+        ].join("\n")
+      : "";
+
+    const slide2 = [
+      "## Framework & Methods",
+      "",
+      fmtBucketBullets(model.framework, 2, 2),
+      "",
+      fmtBucketBullets(model.methods, 2, 2),
+      diagLines,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const slide3 = [
+      "## Key Findings",
+      "",
+      fmtBucketBullets(model.findings, 3, 3),
+      model.claims.count > 0 && model.claims.title !== model.findings.title ? `\n${fmtBucketBullets(model.claims, 2, 2)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const slide4 = [
+      "## Gaps & Implications",
+      "",
+      fmtBucketBullets(model.gaps, 3, 2),
+      "",
+      fmtBucketBullets(model.tensions, 3, 2),
+    ].join("\n");
+
+    const objLines = model.flatObjectives.length
+      ? model.flatObjectives.slice(0, 6).map((it) => {
+          const pg = it.links && it.links.length ? ` (${it.links.map((l) => l.label).slice(0, 3).join(", ")})` : "";
+          return `- ${formatSlideDotMd(it.color)} **${it.lens}** (*${it.projectTitle}*): ${it.text}${pg}`;
+        })
+      : groups.slice(0, 6).map((g) => {
+          const lead =
+            (g.takeaways && g.takeaways[0] && (typeof g.takeaways[0] === "string" ? g.takeaways[0] : g.takeaways[0].text)) ||
+            (g.quotes && g.quotes[0] && `“${g.quotes[0].text}”`) ||
+            "Verified passages captured.";
+          return `- ${formatSlideDotMd(g.slot?.hex)} **${stripLeadingVisualGlyph(g.slot?.name || "Slot")}**: ${lead}`;
+        });
+
+    const slide5 = [
+      "## Why It Matters",
+      "",
+      ...objLines,
+      "",
+      "---",
+      `<sub>${safeInput.citation || title}${safeInput.modelLabel ? ` · ${safeInput.modelLabel}` : ""} · Verify print page numbers before citing.</sub>`,
+    ].join("\n");
+
+    const frontmatter = [
+      "---",
+      "marp: true",
+      "paginate: true",
+      "size: 16:9",
+      `theme: ${themeName === "dark" ? "default" : "default"}`,
+      themeName === "dark" ? "class: invert" : "",
+      `title: ${yamlQuote(title)}`,
+      citekey ? `citekey: ${yamlQuote(citekey.replace(/^@/, ""))}` : "",
+      `generated: ${yamlQuote(dateISO)}`,
+      "tpt_slide_deck: true",
+      "---",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const markdown = `${frontmatter}\n\n${slide1}\n\n---\n\n${slide2}\n\n---\n\n${slide3}\n\n---\n\n${slide4}\n\n---\n\n${slide5}\n`;
+    return {
+      markdown,
+      slideCount: 5,
+      meta: { layout: "slides", theme: themeName, groupCount: groups.length, slideCount: 5 },
+    };
+  }
+
   // ── Full Excalidraw .excalidraw.md Assembler ──────────────────────────────
 
   function yamlQuote(v) {
@@ -7092,7 +9559,7 @@ const VisualBookCore = (() => {
   function buildCanvasLayout(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
     const layoutRaw = String(opts.layout || "bento").toLowerCase();
-    const layout = layoutRaw === "radial" || layoutRaw === "flow" ? layoutRaw : "bento";
+    const layout = layoutRaw === "radial" || layoutRaw === "flow" || layoutRaw === "slides" ? layoutRaw : "bento";
     const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
     const maxQuotesPerCard = opts.maxQuotesPerCard === Infinity ? Infinity : Math.max(1, Number(opts.maxQuotesPerCard) || 12);
 
@@ -7121,6 +9588,8 @@ const VisualBookCore = (() => {
       bounds = layoutRadial(builder, safeInput, groups, slotMap, layoutOpts);
     } else if (layout === "flow") {
       bounds = layoutFlow(builder, safeInput, groups, slotMap, layoutOpts);
+    } else if (layout === "slides") {
+      bounds = layoutSlides(builder, safeInput, groups, slotMap, layoutOpts);
     } else {
       bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
     }
@@ -7246,6 +9715,13 @@ const VisualBookCore = (() => {
 
   const EMOJI_STRIP_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}]+/gu;
 
+  function stripLeadingVisualGlyph(str) {
+    return String(str || "")
+      .replace(/<span[^>]*>\s*[\u25CF\u25CB\u25AA\u25AB\u2022]?\s*<\/span>/gi, "")
+      .replace(/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u25CF\u25CB\u25AA\u25AB\u25C8\u2022\uFE0E\uFE0F\u200D\s]+/u, "")
+      .trim();
+  }
+
   function escapeXml(s) {
     return String(s || "")
       .replace(/&/g, "&amp;")
@@ -7257,6 +9733,7 @@ const VisualBookCore = (() => {
 
   function cleanVectorLine(line, { isFirstLine = false, hasSwatch = false } = {}) {
     let s = String(line || "");
+    s = s.replace(/<span[^>]*>\s*[\u25CF\u25CB\u25AA\u25AB\u2022]?\s*<\/span>/gi, "");
     s = s.replace(/\uFF03/g, "#");
     s = s.replace(/\u275D\s*/g, ""); // ❝ (quote already starts with “)
     s = s.replace(/\u25B8\s*/g, "\u2022 "); // ▸ -> •
@@ -7264,6 +9741,7 @@ const VisualBookCore = (() => {
     s = s.replace(/\u2605\s*/g, "\u2022 "); // ★ -> •
     s = s.replace(/\u2726\s*/g, "\u2022 "); // ✦ -> •
     s = s.replace(/\u25C8\s*/g, ""); // ◈ (rendered via vector swatch dot)
+    s = s.replace(/[\u25CF\u25CB\u25AA\u25AB]\s*/g, ""); // ● ○ ▪ ▫ (rendered via vector circle dot)
     s = s.replace(EMOJI_STRIP_RE, "");
     if (isFirstLine && hasSwatch) {
       s = s.replace(/^\s+/, "");
@@ -7378,6 +9856,28 @@ const VisualBookCore = (() => {
         const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
         const rectTag = `<rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}"${rx > 0 ? ` rx="${rx}" ry="${rx}"` : ""} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}${clipAttr}/>`;
         bodyParts.push(wrapLink(uri, rectTag));
+        continue;
+      }
+
+      if (el.type === "ellipse") {
+        if (el.customData && el.customData.tptExcalidrawOnly) continue;
+        const fill = el.backgroundColor && el.backgroundColor !== "transparent" ? el.backgroundColor : "none";
+        const stroke =
+          el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0 ? el.strokeColor : "none";
+        const cx = el.x + el.width / 2;
+        const cy = el.y + el.height / 2;
+        const rx = el.width / 2;
+        const ry = el.height / 2;
+        const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
+        if (Math.abs(rx - ry) < 0.25) {
+          bodyParts.push(
+            `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rx.toFixed(1)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}/>`
+          );
+        } else {
+          bodyParts.push(
+            `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}/>`
+          );
+        }
         continue;
       }
 
@@ -7673,17 +10173,8 @@ const VisualBookCore = (() => {
     ].join(" ");
   }
 
-  function renderVisualBookPDF(input, opts = {}) {
-    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
+  function renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad = 0, opts = {} }) {
     const T = builder.theme;
-    const pad = Math.max(16, Number(opts.padding) || 40);
-    const canvasW = bounds.width + pad * 2;
-    const canvasH = bounds.height + pad * 2;
-    // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
-    const scale = Math.min(0.75, 14000 / Math.max(canvasW, canvasH, 1));
-    const pageW = Math.round(canvasW * scale * 100) / 100;
-    const pageH = Math.round(canvasH * scale * 100) / 100;
-
     const px = (cx) => (cx + pad) * scale;
     const py = (cy) => pageH - (cy + pad) * scale;
     const ps = (len) => len * scale;
@@ -7691,7 +10182,7 @@ const VisualBookCore = (() => {
     const byId = new Map(builder.elements.map((e) => [e.id, e]));
     const ops = [];
 
-    // Background fill covering entire poster page
+    // Background fill covering entire page
     ops.push(`${pdfRgb(T.canvasBg)} rg 0 0 ${pdfNum(pageW)} ${pdfNum(pageH)} re f`);
 
     // Collect clickable link annotations (deduplicated against overlapping identical URIs)
@@ -7746,6 +10237,21 @@ const VisualBookCore = (() => {
         continue;
       }
 
+      if (el.type === "ellipse") {
+        if (el.customData && el.customData.tptExcalidrawOnly) continue;
+        const hasFill = Boolean(el.backgroundColor && el.backgroundColor !== "transparent");
+        const hasStroke = Boolean(el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0);
+        if (!hasFill && !hasStroke) continue;
+        const cx = px(el.x + el.width / 2);
+        const cy = py(el.y + el.height / 2);
+        const r = ps(Math.min(el.width, el.height) / 2);
+        if (hasFill) ops.push(`${pdfRgb(el.backgroundColor)} rg`);
+        if (hasStroke) ops.push(`${pdfRgb(el.strokeColor)} RG ${pdfNum(Math.max(0.5, ps(el.strokeWidth)))} w`);
+        const paintOp = hasFill && hasStroke ? "B" : hasFill ? "f" : "S";
+        ops.push(`${pdfCirclePath(cx, cy, r)} ${paintOp}`);
+        continue;
+      }
+
       if (el.type === "arrow") {
         const g = computeArrowGeometry(el);
         const stroke = el.strokeColor || T.arrowNeutral;
@@ -7759,7 +10265,6 @@ const VisualBookCore = (() => {
         if (g.ctrl) {
           const qx = px(g.ctrl[0]);
           const qy = py(g.ctrl[1]);
-          // Exact degree elevation from quadratic Bezier (p0, q, e1) to cubic Bezier (p0, c1, c2, e1)
           const c1x = p0x + (2 / 3) * (qx - p0x);
           const c1y = p0y + (2 / 3) * (qy - p0y);
           const c2x = e1x + (2 / 3) * (qx - e1x);
@@ -7768,7 +10273,6 @@ const VisualBookCore = (() => {
         } else {
           ops.push(`${pdfNum(p0x)} ${pdfNum(p0y)} m ${pdfNum(e1x)} ${pdfNum(e1y)} l S`);
         }
-        // Vector filled arrowhead
         ops.push(
           `${pdfNum(px(g.p2[0]))} ${pdfNum(py(g.p2[1]))} m ${pdfNum(px(g.leftWing[0]))} ${pdfNum(py(g.leftWing[1]))} l ${pdfNum(px(g.rightWing[0]))} ${pdfNum(py(g.rightWing[1]))} l h f Q`
         );
@@ -7881,44 +10385,55 @@ const VisualBookCore = (() => {
       }
     }
 
-    const contentStream = ops.join("\n") + "\n";
-    const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(safeInput.title || "Taxonomy Visual Book"));
-    const subjectLiteral = encodePdfInfoUtf16Hex(
-      cleanVectorLine(`${layout} layout (${themeName} theme) — Taxonomy PDF Triage`)
-    );
+    return { contentStream: ops.join("\n") + "\n", linkAnnots, pageW, pageH };
+  }
 
-    // Assemble PDF 1.4 objects with exact single-byte offsets
-    // Obj 1: Catalog, Obj 2: Info, Obj 3: Pages, Obj 4: Font Regular (/F1), Obj 5: Font Bold (/F2),
-    // Obj 6: Content Stream, Obj 7: Page, Obj 8..: Link Annotations
-    const annotStartId = 8;
-    const annotRefs = linkAnnots.map((_, i) => `${annotStartId + i} 0 R`).join(" ");
-    const pageDictParts = [
-      "/Type /Page",
-      "/Parent 3 0 R",
-      `/MediaBox [0 0 ${pdfNum(pageW)} ${pdfNum(pageH)}]`,
-      "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >>",
-      "/Contents 6 0 R",
-    ];
-    if (linkAnnots.length) {
-      pageDictParts.push(`/Annots [${annotRefs}]`);
-    }
+  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy PDF Triage" } = {}) {
+    const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(title));
+    const subjectLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(subject));
 
+    // Reserve Obj 1..5: Catalog, Info, Pages (patched after building kids), Font F1, Font F2
     const objects = [
       "<< /Type /Catalog /Pages 3 0 R >>",
       `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
-      "<< /Type /Pages /Kids [7 0 R] /Count 1 >>",
+      "", // placeholder for Obj 3 (/Pages)
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-      `<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream`,
-      `<< ${pageDictParts.join(" ")} >>`,
     ];
 
-    for (const a of linkAnnots) {
-      const r = a.rect.map(pdfNum).join(" ");
-      objects.push(
-        `<< /Type /Annot /Subtype /Link /Rect [${r}] /Border [0 0 0] /A << /S /URI /URI ${encodePdfUriLiteral(a.uri)} >> >>`
-      );
+    const pageObjIds = [];
+    let totalLinks = 0;
+
+    for (const pg of pageSpecs) {
+      const streamObjId = objects.length + 1;
+      objects.push(`<< /Length ${pg.contentStream.length} >>\nstream\n${pg.contentStream}endstream`);
+
+      const pageObjId = objects.length + 1;
+      pageObjIds.push(pageObjId);
+      const annotStartId = pageObjId + 1;
+      const annots = Array.isArray(pg.linkAnnots) ? pg.linkAnnots : [];
+      totalLinks += annots.length;
+      const annotRefs = annots.map((_, i) => `${annotStartId + i} 0 R`).join(" ");
+
+      const pageDictParts = [
+        "/Type /Page",
+        "/Parent 3 0 R",
+        `/MediaBox [0 0 ${pdfNum(pg.pageW)} ${pdfNum(pg.pageH)}]`,
+        "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >>",
+        `/Contents ${streamObjId} 0 R`,
+      ];
+      if (annots.length) pageDictParts.push(`/Annots [${annotRefs}]`);
+      objects.push(`<< ${pageDictParts.join(" ")} >>`);
+
+      for (const a of annots) {
+        const r = a.rect.map(pdfNum).join(" ");
+        objects.push(
+          `<< /Type /Annot /Subtype /Link /Rect [${r}] /Border [0 0 0] /A << /S /URI /URI ${encodePdfUriLiteral(a.uri)} >> >>`
+        );
+      }
     }
+
+    objects[2] = `<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageObjIds.length} >>`;
 
     const chunks = [];
     let byteOffset = 0;
@@ -7927,10 +10442,8 @@ const VisualBookCore = (() => {
       byteOffset += s.length;
     };
 
-    // Binary header marker per PDF 1.4 spec Section 3.4.1
     pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-
-    const offsets = [0]; // index 0 = free object
+    const offsets = [0];
     for (let i = 0; i < objects.length; i++) {
       offsets.push(byteOffset);
       pushStr(`${i + 1} 0 obj\n${objects[i]}\nendobj\n`);
@@ -7942,9 +10455,7 @@ const VisualBookCore = (() => {
     for (let i = 1; i < offsets.length; i++) {
       pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
     }
-    pushStr(
-      `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
-    );
+    pushStr(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
 
     const bytes = new Uint8Array(byteOffset);
     let pos = 0;
@@ -7954,12 +10465,78 @@ const VisualBookCore = (() => {
       }
     }
 
+    return { bytes, pageCount: pageObjIds.length, linkCount: totalLinks };
+  }
+
+  function renderSlideDeckPDF(input, opts = {}) {
+    const safeInput = input && typeof input === "object" ? input : {};
+    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
+      (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    const slotMap = new Map();
+    for (const g of groups) {
+      if (g.slot && g.slot.num != null) slotMap.set(String(g.slot.num), g.slot);
+    }
+    const model = buildSlideDeckModel(safeInput, groups);
+    const scale = 0.75; // 1280x720 -> 960x540 pt exact 16:9 widescreen PDF
+    const pageW = Math.round(SLIDE_W * scale * 100) / 100;
+    const pageH = Math.round(SLIDE_H * scale * 100) / 100;
+
+    const seedBase =
+      opts.seedBase != null
+        ? Number(opts.seedBase)
+        : parseInt(computeContentHash(`${safeInput.title || ""}|slides|${themeName}`).slice(0, 8), 16);
+
+    const pageSpecs = [];
+    for (let i = 0; i < 5; i++) {
+      const b = createCanvasBuilder(themeName, seedBase + i * 97);
+      renderSlideContent(b, i, model, safeInput, groups, slotMap, 0, 0);
+      pageSpecs.push(renderBuilderToPdfPage(b, { pageW, pageH, scale, pad: 0, opts }));
+    }
+
+    const pdf = assembleMultiPagePdf(pageSpecs, {
+      title: safeInput.title || "Seminar Slide Deck",
+      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy PDF Triage`,
+    });
+
     return {
-      bytes,
+      bytes: pdf.bytes,
       widthPt: pageW,
       heightPt: pageH,
+      pageCount: pdf.pageCount,
+      bounds: { width: SLIDE_W, height: SLIDE_H },
+      linkCount: pdf.linkCount,
+      meta: { layout: "slides", theme: themeName, groupCount: groups.length, slideCount: pdf.pageCount },
+    };
+  }
+
+  function renderVisualBookPDF(input, opts = {}) {
+    if (String(opts.layout || "").toLowerCase() === "slides") {
+      return renderSlideDeckPDF(input, opts);
+    }
+    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
+    const pad = Math.max(16, Number(opts.padding) || 40);
+    const canvasW = bounds.width + pad * 2;
+    const canvasH = bounds.height + pad * 2;
+    // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
+    const scale = Math.min(0.75, 14000 / Math.max(canvasW, canvasH, 1));
+    const pageW = Math.round(canvasW * scale * 100) / 100;
+    const pageH = Math.round(canvasH * scale * 100) / 100;
+
+    const pageSpec = renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad, opts });
+    const pdf = assembleMultiPagePdf([pageSpec], {
+      title: safeInput.title || "Taxonomy Visual Book",
+      subject: `${layout} layout (${themeName} theme) — Taxonomy PDF Triage`,
+    });
+
+    return {
+      bytes: pdf.bytes,
+      widthPt: pageW,
+      heightPt: pageH,
+      pageCount: 1,
       bounds,
-      linkCount: linkAnnots.length,
+      linkCount: pdf.linkCount,
       meta: { layout, theme: themeName, groupCount: groups.length },
     };
   }
@@ -8214,7 +10791,7 @@ const VisualBookCore = (() => {
             hex: validHex(slotObj.hex, "#64748B"),
             name: slotObj.name || "Highlighted",
             label: slotObj.label || "",
-            emoji: slotObj.emoji || "🎨",
+            emoji: slotObj.emoji || "●",
           },
           takeaways: [],
           quotes: [],
@@ -8413,6 +10990,8 @@ const VisualBookCore = (() => {
     renderVisualBookFile,
     renderVisualBoardSVG,
     renderVisualBookPDF,
+    renderSlideDeckPDF,
+    renderSlideDeckMarpMD,
     buildVisualBookFromPlan,
     extractMarkdownHighlightsForOfflineBook,
     matchHexToActiveSlot,
@@ -8482,8 +11061,9 @@ const DEFAULT_SETTINGS = {
   visualBookAlsoExportPdf: false,
   visualBookFolder: "Visual Summaries",
   visualBookFileTemplate: "VS — {{title}}",
-  visualBookLayout: "bento", // "bento" | "radial" | "flow"
+  visualBookLayout: "bento", // "bento" | "radial" | "flow" | "slides"
   visualBookTheme: "auto",   // "auto" | "dark" | "light"
+  visualBookExportMarpMd: true,
   visualBookGenerateDiagram: true,
   visualBookAutoAttachZotero: true,
   visualBookZoteroTag: "🎨 Visual Book",
@@ -8497,6 +11077,9 @@ const DEFAULT_SETTINGS = {
   objectivesFolder: "_Research_Objectives",
   triageReportsFolder: "_Triage_Reports",
   saveBatchReportMd: true,
+  exportLiteratureMatrix: true,
+  hydrateFrontmatter: true,
+  enableReadingTiers: true,
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
@@ -8506,6 +11089,7 @@ const DEFAULT_SETTINGS = {
   mdLayeredMode: "same-color", // "same-color" | "cross-code"
   mdIncludeTooltips: true,
   mdPermitLayering: false,
+  lastBatchCheckpoint: null,
   migratedV130: false,
   // Fallback storage only when app.secretStorage is unavailable
   geminiApiKey: "",
@@ -9072,7 +11656,7 @@ class QuickStartModal extends Modal {
       ],
       [
         "2. Visual Book Layouts (Hover over Layout: to Preview)",
-        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.",
+        "• Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.\n• Concept Hub: Central thesis hub with radial spokes — great for theory & conceptual mapping.\n• Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.\n• Seminar Slide Deck (16:9): Paginated 5-slide committee presentation PDF (Title & Thesis, Framework & Methods, Key Findings, Gaps & Implications, Why It Matters) + Marp / Obsidian Slides .md.",
       ],
       [
         "3. Execution Controls (Pacing & 🎯 Re-Synthesize)",
@@ -9341,7 +11925,7 @@ class OfflineVisualBookModal extends Modal {
       const head = card.createDiv({ cls: "tpt-slot-head" });
       const swatch = head.createSpan({ cls: "tpt-swatch" });
       setCssVar(swatch, "--tpt-swatch-color", g.slot.hex);
-      head.createSpan({ text: `${g.slot.emoji} ${g.slot.name} (${g.quotes.length})` });
+      head.createSpan({ text: `${g.slot.name} (${g.quotes.length})` });
       if (g.slot.label) card.createDiv({ cls: "tpt-slot-label", text: g.slot.label });
     }
 
@@ -9502,7 +12086,7 @@ class TriagePreviewModal extends Modal {
 
       const swatch = head.createSpan({ cls: "tpt-swatch" });
       setCssVar(swatch, "--tpt-swatch-color", s.hex);
-      head.createSpan({ text: `${s.emoji} ${s.name} (${slotHl.length})` });
+      head.createSpan({ text: `${s.name} (${slotHl.length})` });
       if (s.label) {
         card.createDiv({ cls: "tpt-slot-label", text: s.label });
       }
@@ -9656,6 +12240,7 @@ class TriagePreviewModal extends Modal {
       ["bento", "Scholarly Bento"],
       ["radial", "Concept Hub"],
       ["flow", "Research Flow"],
+      ["slides", "🎞️ Seminar Slide Deck (16:9)"],
     ]) {
       const opt = laySel.createEl("option", { value: val, text: lbl });
       if (val === vbLayout) opt.selected = true;
@@ -9998,6 +12583,52 @@ class BatchTriageModal extends Modal {
       skipped: this.makePill(totRow, "Skipped", "0"),
       errors: this.makePill(totRow, "Errors", "0"),
     };
+    this.preflightEl = this.progPanelEl.createDiv({ cls: "tpt-preflight-bar", text: "" });
+    setObsTip(this.preflightEl, "Estimated LLM calls, tokens, runtime, and approximate API cost before starting (updated live as you change selection, model, mode, or pacing)");
+
+    // Crash-Safe Batch Checkpoint Resume Banner (shown whenever an interrupted batch has remaining items)
+    this.resumeBannerEl = contentEl.createDiv({ cls: "tpt-resume-banner" });
+    this.resumeBannerEl.hidden = true;
+    const cp = this.plugin.settings.lastBatchCheckpoint;
+    if (cp && Array.isArray(cp.remainingPaths) && cp.remainingPaths.length > 0) {
+      const remFiles = cp.remainingPaths
+        .map((p) => this.app.vault.getAbstractFileByPath(p))
+        .filter((f) => f instanceof TFile);
+      if (remFiles.length > 0) {
+        this.resumeBannerEl.hidden = false;
+        this.resumeBannerEl.createSpan({
+          cls: "tpt-resume-text",
+          text: `⏯️ Interrupted batch (${cp.scope || "Previous run"} · ${String(cp.updatedAt || "").slice(0, 16).replace("T", " ")}) — ${remFiles.length} remaining`,
+        });
+        const rBtns = this.resumeBannerEl.createDiv({ cls: "tpt-resume-btns" });
+        const btnRes = rBtns.createEl("button", { cls: "tpt-mini-btn tpt-resume-btn", text: `▶ Resume ${remFiles.length} Remaining` });
+        btnRes.type = "button";
+        btnRes.addEventListener("click", async () => {
+          if (this.running) return;
+          this.resumeBannerEl.hidden = true;
+          this.rowsEl.empty();
+          this.rows = [];
+          for (const f of remFiles) {
+            const ext = String(f.extension || "").toLowerCase();
+            const tgt =
+              ext === "md"
+                ? await this.plugin.detectMarkdownTriageState(f)
+                : Object.assign({ kind: "pdf" }, this.plugin.detectPdfTriageState(f));
+            this.appendQueueRow(tgt);
+          }
+          if (cp.mode && this.modeSel) this.modeSel.value = cp.mode;
+          this.syncQueueCapabilities();
+          this.runBatch();
+        });
+        const btnDisc = rBtns.createEl("button", { cls: "tpt-mini-btn", text: "Discard" });
+        btnDisc.type = "button";
+        btnDisc.addEventListener("click", async () => {
+          this.plugin.settings.lastBatchCheckpoint = null;
+          await this.plugin.saveSettings();
+          this.resumeBannerEl.hidden = true;
+        });
+      }
+    }
 
     // Dedicated Frosted-Glass TRIAGE QUEUE Card (Orange accent → turns Emerald Green on completion!)
     this.queueCardEl = contentEl.createDiv({ cls: "tpt-queue-card" });
@@ -10039,18 +12670,21 @@ class BatchTriageModal extends Modal {
     const slotsSub = this.scopeEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
     const slotsHead = slotsSub.createDiv({ cls: "tpt-batch-prog-top" });
     const allSlots = taxonomy.slots || [];
-    const slotLbl = slotsHead.createSpan({
+    const slotTitleWrap = slotsHead.createDiv({ cls: "tpt-slot-title-wrap" });
+    const slotLbl = slotTitleWrap.createSpan({
       cls: "tpt-profile-sublabel",
       text: `Active Taxonomy Categories (${this.selectedSlots.size}/${allSlots.length})`,
     });
     setObsTip(slotLbl, "Click any colored pill to include (glowing) or exclude (dimmed) that category");
+    const syncBadgeWrap = slotTitleWrap.createSpan({ cls: "tpt-sync-badge-wrap" });
     const slotQuick = slotsHead.createDiv({ cls: "tpt-batch-qbtns" });
     const btnSlotAll = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "All" });
     const btnSlotNone = slotQuick.createEl("button", { cls: "tpt-mini-btn tpt-pill-link", text: "None" });
     const slotWrap = slotsSub.createDiv({ cls: "tpt-cat-pills" });
+    let activeSlotList = allSlots.slice();
     const slotPillRefs = [];
     const syncSlotPills = () => {
-      slotLbl.setText(`Active Taxonomy Categories (${this.selectedSlots.size}/${allSlots.length})`);
+      slotLbl.setText(`Active Taxonomy Categories (${this.selectedSlots.size}/${activeSlotList.length})`);
       for (const { num, btn } of slotPillRefs) {
         const active = this.selectedSlots.has(num);
         btn.toggleClass("is-active", active);
@@ -10058,27 +12692,65 @@ class BatchTriageModal extends Modal {
         btn.setAttribute("aria-pressed", String(active));
       }
     };
-    for (const s of allSlots) {
-      const num = String(s.num);
-      const hex = s.hex || "#FFD400";
-      const pill = slotWrap.createEl("button", { cls: "tpt-cat-pill" });
-      pill.type = "button";
-      setCssVar(pill, "--tpt-pill-border", hex);
-      const dot = pill.createSpan({ cls: "tpt-cat-dot" });
-      setCssVar(dot, "--tpt-swatch-color", hex);
-      pill.createSpan({ text: s.name || `Slot ${num}` });
-      setObsTip(pill, `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`);
-      pill.addEventListener("click", () => {
-        if (this.running) return;
-        if (this.selectedSlots.has(num)) this.selectedSlots.delete(num);
-        else this.selectedSlots.add(num);
-        syncSlotPills();
+    const renderSlotPillsFromTax = (taxObj) => {
+      activeSlotList = (taxObj && taxObj.slots ? taxObj.slots : []).slice();
+      slotWrap.empty();
+      slotPillRefs.length = 0;
+      for (const s of activeSlotList) {
+        const num = String(s.num);
+        const hex = s.hex || "#FFD400";
+        const pill = slotWrap.createEl("button", { cls: "tpt-cat-pill" });
+        pill.type = "button";
+        setCssVar(pill, "--tpt-pill-border", hex);
+        const dot = pill.createSpan({ cls: "tpt-cat-dot" });
+        setCssVar(dot, "--tpt-swatch-color", hex);
+        pill.createSpan({ text: s.name || `Slot ${num}` });
+        setObsTip(pill, `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`);
+        pill.addEventListener("click", () => {
+          if (this.running) return;
+          if (this.selectedSlots.has(num)) this.selectedSlots.delete(num);
+          else this.selectedSlots.add(num);
+          syncSlotPills();
+        });
+        slotPillRefs.push({ num, btn: pill });
+      }
+      syncSlotPills();
+    };
+    const renderPaletteSyncBadge = () => {
+      syncBadgeWrap.empty();
+      const sync = this.plugin.getPaletteSyncStatus();
+      const badge = syncBadgeWrap.createSpan({
+        cls: `tpt-sync-badge is-${sync.status}`,
+        text: sync.badgeText,
       });
-      slotPillRefs.push({ num, btn: pill });
-    }
+      if (sync.diffs && sync.diffs.length) {
+        setObsTip(
+          badge,
+          sync.diffs
+            .map((d) => `Slot ${d.num}: local ${d.localHex || "—"} (${d.localName}) vs Note-Taker ${d.ntHex || "—"} (${d.ntName})`)
+            .join("\n")
+        );
+      } else {
+        setObsTip(badge, sync.badgeText);
+      }
+      if (sync.status === "drifted") {
+        const syncBtn = syncBadgeWrap.createEl("button", { cls: "tpt-mini-btn tpt-sync-now-btn", text: "Sync Now" });
+        syncBtn.type = "button";
+        setObsTip(syncBtn, "Sync Triage palette immediately with Taxonomy Note-Taker and re-enable live inheritance");
+        syncBtn.addEventListener("click", async () => {
+          if (this.running) return;
+          const updatedTax = await this.plugin.syncPaletteFromNoteTaker();
+          renderSlotPillsFromTax(updatedTax);
+          renderPaletteSyncBadge();
+          if (typeof this.renderMdStyleSample === "function") this.renderMdStyleSample();
+        });
+      }
+    };
+    renderSlotPillsFromTax(taxonomy);
+    renderPaletteSyncBadge();
     btnSlotAll.addEventListener("click", () => {
       if (this.running) return;
-      for (const s of allSlots) this.selectedSlots.add(String(s.num));
+      for (const s of activeSlotList) this.selectedSlots.add(String(s.num));
       syncSlotPills();
     });
     btnSlotNone.addEventListener("click", () => {
@@ -10086,7 +12758,6 @@ class BatchTriageModal extends Modal {
       this.selectedSlots.clear();
       syncSlotPills();
     });
-    syncSlotPills();
 
     // Multi-Color Research Objectives — Dedicated Rounded Card
     this.selectedProfileIds = new Set(
@@ -10335,20 +13006,21 @@ class BatchTriageModal extends Modal {
 
     const layField = row2.createDiv({ cls: "tpt-batch-field tpt-layout-field" });
     const layTxt = layField.createSpan({ text: "Layout:" });
-    setObsTip(layTxt, "Hover or click 👁 to visually preview Scholarly Bento, Concept Hub, and Research Flow");
+    setObsTip(layTxt, "Hover or click 👁 to visually preview Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck");
     this.layoutSel = layField.createEl("select");
-    setObsTip(this.layoutSel, "Choose Visual Book diagram layout: Scholarly Bento (grid), Concept Hub (radial), or Research Flow (pipeline)");
+    setObsTip(this.layoutSel, "Choose Visual Book diagram layout: Scholarly Bento (grid), Concept Hub (radial), Research Flow (pipeline), or 16:9 Seminar Slide Deck");
     for (const [val, txt] of [
       ["bento", "Scholarly Bento"],
       ["radial", "Concept Hub"],
       ["flow", "Research Flow"],
+      ["slides", "🎞️ Seminar Slide Deck (16:9)"],
     ]) {
       const opt = this.layoutSel.createEl("option", { text: txt });
       opt.value = val;
     }
     this.layoutSel.value = this.plugin.settings.visualBookLayout || "bento";
     const eyeBtn = layField.createEl("button", { cls: "tpt-mini-btn tpt-eye-btn", text: "👁" });
-    setObsTip(eyeBtn, "Hover or click to preview Scholarly Bento, Concept Hub, and Research Flow diagram layouts");
+    setObsTip(eyeBtn, "Hover or click to preview Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck layouts");
     const layoutPop = layField.createDiv({ cls: "tpt-layout-popover" });
     layoutPop.hidden = true;
     this.bindLayoutPreviewPopover(layField, layoutPop, eyeBtn);
@@ -10381,10 +13053,22 @@ class BatchTriageModal extends Modal {
     visBriefLbl.createSpan({ text: "📋 Objective Brief in Visuals" });
 
     const repLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(repLbl, "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, and reloadable Methodology Pack");
+    setObsTip(repLbl, "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack");
     this.saveReportCb = repLbl.createEl("input", { type: "checkbox" });
     this.saveReportCb.checked = this.plugin.settings.saveBatchReportMd !== false;
-    repLbl.createSpan({ text: "📊 Save Full Triage Report (.md)" });
+    repLbl.createSpan({ text: "📊 Save Triage Report (.md)" });
+
+    const matLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    setObsTip(matLbl, "Emit Living Literature Matrix (.csv + Obsidian .base database) and vector PRISMA Screening Summary (.svg) in _Triage_Reports/");
+    this.exportMatrixCb = matLbl.createEl("input", { type: "checkbox" });
+    this.exportMatrixCb.checked = this.plugin.settings.exportLiteratureMatrix !== false;
+    matLbl.createSpan({ text: "🗂️ Literature Matrix (.base/.csv) + PRISMA SVG" });
+
+    const fmLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
+    setObsTip(fmLbl, "Non-destructively upsert tpt_reading_tier, tpt_thesis, tpt_methods, tpt_findings_count, tpt_open_gaps & tpt_lens_alignment into note YAML frontmatter");
+    this.hydrateFmCb = fmLbl.createEl("input", { type: "checkbox" });
+    this.hydrateFmCb.checked = this.plugin.settings.hydrateFrontmatter !== false;
+    fmLbl.createSpan({ text: "🏷️ Hydrate Frontmatter" });
 
     const runDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-run" });
     runDeck.createDiv({ cls: "tpt-deck-label", text: "Run Execution" });
@@ -10448,6 +13132,41 @@ class BatchTriageModal extends Modal {
     this.btnOpenReport.addEventListener("click", async () => {
       if (this.lastSavedReportPath) {
         await this.app.workspace.openLinkText(this.lastSavedReportPath, "", true);
+      }
+    });
+
+    this.btnOpenMatrix = leftActs.createEl("button", { text: "🗂️ Open Matrix (.base)" });
+    this.btnOpenMatrix.hidden = true;
+    this.lastSavedBasePath = "";
+    this.btnOpenMatrix.addEventListener("click", async () => {
+      if (this.lastSavedBasePath) {
+        await this.app.workspace.openLinkText(this.lastSavedBasePath, "", true);
+      }
+    });
+
+    this.btnExportNotebookLM = leftActs.createEl("button", { text: "📚 NotebookLM Packet (.md)" });
+    this.btnExportNotebookLM.hidden = true;
+    setObsTip(this.btnExportNotebookLM, "Export clean flat Markdown stripping UI callout chrome while strictly preserving [p. X | @citekey] verbatim anchors");
+    this.lastBatchItems = [];
+    this.lastBatchTaxonomy = null;
+    this.lastBatchScope = "";
+    this.btnExportNotebookLM.addEventListener("click", async () => {
+      if (!this.lastBatchItems.length) return;
+      try {
+        const hasLens = this.lastBatchItems.some((it) => {
+          const list = it.synthesis?.projectConnectionsList || it.plan?.projectConnectionsList || [];
+          return list.some((blk) => Array.isArray(blk.items) && blk.items.length);
+        });
+        const file = await this.plugin.saveNotebookLMPacketMarkdown({
+          items: this.lastBatchItems,
+          taxonomy: this.lastBatchTaxonomy || this.plugin.resolveActiveTaxonomy(),
+          scopeName: this.lastBatchScope || "Batch Synthesis",
+          groupBy: hasLens ? "lens" : "slot",
+          openAfter: true,
+        });
+        new Notice(`Saved NotebookLM Anchor Packet: ${file.path}`);
+      } catch (e) {
+        new Notice(`NotebookLM export failed: ${e.message}`);
       }
     });
 
@@ -10588,6 +13307,8 @@ class BatchTriageModal extends Modal {
       if (t.hasPdfVisual) parts.push("PDF Visual Book");
       setObsTip(badgeEl, `Existing: ${parts.join(", ")}`);
     }
+    const tierBadgeEl = top.createSpan({ cls: "tpt-tier-pill" });
+    tierBadgeEl.hidden = true;
     const auditBtnEl = top.createEl("button", { cls: "tpt-mini-btn tpt-audit-btn" });
     auditBtnEl.hidden = true;
     const statusEl = top.createSpan({ cls: "tpt-brow-status", text: "⏳ Queued" });
@@ -10599,6 +13320,8 @@ class BatchTriageModal extends Modal {
     const bottom = rowEl.createDiv({ cls: "tpt-brow-bottom" });
     const rTrack = bottom.createDiv({ cls: "tpt-brow-bar-track" });
     const progFillEl = rTrack.createDiv({ cls: "tpt-brow-bar-fill" });
+    const sparkEl = bottom.createDiv({ cls: "tpt-row-sparkbar" });
+    sparkEl.hidden = true;
     const detailEl = bottom.createSpan({ cls: "tpt-brow-detail", text: "" });
 
     const rec = {
@@ -10610,11 +13333,13 @@ class BatchTriageModal extends Modal {
       rowEl,
       cbEl: cb,
       badgeEl,
+      tierBadgeEl,
       auditBtnEl,
       statusEl,
       errBtnEl,
       rmBtnEl,
       progFillEl,
+      sparkEl,
       detailEl,
     };
     auditBtnEl.addEventListener("click", () => {
@@ -10963,6 +13688,60 @@ class BatchTriageModal extends Modal {
       }
       if (this.btnClearTriage) this.btnClearTriage.disabled = checked.length === 0;
     }
+    this.updatePreflightEstimate();
+  }
+
+  updatePreflightEstimate() {
+    if (!this.preflightEl) return;
+    const checked = this.rows.filter((r) => r.checked);
+    const isResynth = this.modeSel?.value === "resynthesize-objectives";
+    const skipTriaged = !isResynth && !!this.skipCb?.checked;
+    const activeRows = skipTriaged ? checked.filter((r) => !r.target.alreadyTriaged) : checked;
+    const pdfRows = activeRows.filter((r) => r.target.kind !== "markdown");
+    const noteRows = activeRows.filter((r) => r.target.kind === "markdown");
+    const totalBytes = pdfRows.reduce((acc, r) => acc + Number(r.target.file?.stat?.size || 0), 0);
+    const cfg = this.plugin.getLlmConfig();
+    const est = TriageCore.estimateBatchPreflight({
+      itemCount: activeRows.length,
+      pdfCount: pdfRows.length,
+      noteCount: noteRows.length,
+      totalBytes,
+      pagesPerChunk: this.plugin.settings.pagesPerChunk || 4,
+      provider: cfg.provider,
+      model: cfg.model,
+      isLocal: TriageCore.isLocalLLM(cfg),
+      delayMs: Number(this.delaySel?.value || 0),
+      mode: this.modeSel?.value || "summary+visuals",
+      activeProfileCount: this.selectedProfileIds ? this.selectedProfileIds.size : 0,
+    });
+    this.preflightEl.setText(est.summaryText);
+  }
+
+  setRowSparkbar(rec, bySlot, slots) {
+    if (!rec || !rec.sparkEl) return;
+    rec.sparkEl.empty();
+    const entries = [];
+    let total = 0;
+    const slotList = Array.isArray(slots) && slots.length ? slots : TriageCore.DEFAULT_SLOTS;
+    for (const s of slotList) {
+      const cnt = Number((bySlot && bySlot[String(s.num)]) || 0);
+      if (cnt > 0) {
+        entries.push({ num: String(s.num), name: s.name || `Slot ${s.num}`, hex: s.hex || "#FFD400", count: cnt });
+        total += cnt;
+      }
+    }
+    if (!total) {
+      rec.sparkEl.hidden = true;
+      return;
+    }
+    rec.sparkEl.hidden = false;
+    const tip = entries.map((e) => `${e.name}: ${e.count} (${Math.round((100 * e.count) / total)}%)`).join(" · ");
+    setObsTip(rec.sparkEl, `Taxonomy distribution (${total} total): ${tip}`);
+    for (const e of entries) {
+      const seg = rec.sparkEl.createSpan({ cls: "tpt-spark-seg" });
+      seg.style.width = `${Math.max(4, (100 * e.count) / total)}%`;
+      seg.style.backgroundColor = e.hex;
+    }
   }
 
   setControlsDisabled(disabled) {
@@ -11049,6 +13828,27 @@ class BatchTriageModal extends Modal {
       }
       svg.appendChild(mk("rect", { x: cx - 22, y: cy - 11, width: 44, height: 22, rx: 6, fill: "#1e3a5f", stroke: "#38bdf8", "stroke-width": 1.6 }));
       svg.appendChild(mk("rect", { x: cx - 14, y: cy - 2, width: 28, height: 4, rx: 2, fill: "#e0f2fe" }));
+    } else if (layoutKey === "slides") {
+      // 16:9 widescreen slide frame with header accent, 2 panels, true-color dots, and 5-slide strip
+      svg.appendChild(mk("rect", { x: 8, y: 5, width: 134, height: 60, rx: 4, fill: "#131b26", stroke: "#38bdf8", "stroke-width": 1.3 }));
+      svg.appendChild(mk("rect", { x: 8, y: 5, width: 134, height: 4, rx: 1, fill: "#38bdf8" }));
+      svg.appendChild(mk("rect", { x: 14, y: 13, width: 58, height: 4, rx: 1.5, fill: "#e2e8f0" }));
+      svg.appendChild(mk("rect", { x: 118, y: 12, width: 18, height: 6, rx: 3, fill: "#1e3a5f", stroke: "#38bdf8", "stroke-width": 0.7 }));
+      svg.appendChild(mk("rect", { x: 14, y: 22, width: 58, height: 35, rx: 3, fill: "#1e2634", stroke: "#5FB236", "stroke-width": 1.1 }));
+      svg.appendChild(mk("circle", { cx: 20, cy: 28, r: 2.3, fill: "#5FB236" }));
+      svg.appendChild(mk("rect", { x: 25, y: 26.5, width: 38, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.8 }));
+      svg.appendChild(mk("rect", { x: 18, y: 35, width: 48, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.55 }));
+      svg.appendChild(mk("rect", { x: 18, y: 42, width: 42, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+      svg.appendChild(mk("rect", { x: 78, y: 22, width: 58, height: 35, rx: 3, fill: "#1e2634", stroke: "#E56EEE", "stroke-width": 1.1 }));
+      svg.appendChild(mk("circle", { cx: 84, cy: 28, r: 2.3, fill: "#E56EEE" }));
+      svg.appendChild(mk("rect", { x: 89, y: 26.5, width: 38, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.8 }));
+      svg.appendChild(mk("rect", { x: 82, y: 35, width: 48, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.55 }));
+      svg.appendChild(mk("rect", { x: 82, y: 42, width: 40, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+      // 5 paginated thumbnail dots underneath
+      const dotColors = ["#38bdf8", "#9933FF", "#5FB236", "#E56EEE", "#0D9488"];
+      for (let i = 0; i < 5; i++) {
+        svg.appendChild(mk("rect", { x: 18 + i * 24, y: 70, width: 18, height: 9, rx: 2, fill: i === 0 ? "#1e3a5f" : "#1e2634", stroke: dotColors[i], "stroke-width": 1 }));
+      }
     } else {
       svg.appendChild(mk("rect", { x: 6, y: 5, width: 138, height: 11, rx: 3, fill: "#263449", stroke: "#60a5fa", "stroke-width": 1 }));
       const cols = [[6, "#999999"], [42, "#2EA8E5"], [78, "#5FB236"], [114, "#E56EEE"]];
@@ -11075,6 +13875,7 @@ class BatchTriageModal extends Modal {
       { key: "bento", name: "Scholarly Bento", desc: "Structured multi-column grid of color-coded cards. Best for fast scanning & balanced summaries." },
       { key: "radial", name: "Concept Hub", desc: "Central thesis node radiating spokes to evidence clusters. Best for theory & conceptual mapping." },
       { key: "flow", name: "Research Flow", desc: "Left-to-right pipeline (Context → Methods → Findings → Gaps). Best for empirical studies." },
+      { key: "slides", name: "Seminar Slide Deck", desc: "Paginated 5-slide 16:9 committee PDF + Marp Slides .md (Thesis, Methods, Findings, Gaps, Why It Matters)." },
     ];
     let hideTimer = null;
     const render = () => {
@@ -11157,6 +13958,18 @@ class BatchTriageModal extends Modal {
     r.auditBtnEl.className = `tpt-mini-btn tpt-audit-btn ${healthy ? "tpt-audit-ok" : "tpt-audit-warn"}`;
   }
 
+  setRowTierBadge(r, tier) {
+    if (!r || !r.tierBadgeEl) return;
+    if (!tier || !tier.tier) {
+      r.tierBadgeEl.hidden = true;
+      return;
+    }
+    r.tierBadgeEl.hidden = false;
+    r.tierBadgeEl.setText(tier.tier === 1 ? "🔥 T1" : tier.tier === 2 ? "⚡ T2" : "💤 T3");
+    r.tierBadgeEl.className = `tpt-tier-pill is-t${tier.tier}`;
+    setObsTip(r.tierBadgeEl, `${tier.label} — ${tier.rationale || ""}`);
+  }
+
   setRowState(r, state, statusText, detailText, pct) {
     r.state = state;
     r.rowEl.className = `tpt-brow is-${state}`;
@@ -11225,6 +14038,8 @@ class BatchTriageModal extends Modal {
     const includeVisKey = !!this.visKeyCb?.checked;
     const includeVisBrief = !!this.visBriefCb?.checked;
     const saveReportMd = !!this.saveReportCb?.checked;
+    const exportMatrix = !!this.exportMatrixCb?.checked;
+    const hydrateFm = !!this.hydrateFmCb?.checked;
     const includeSlots = [...this.selectedSlots];
     const profileIds = [...this.selectedProfileIds];
     const activeProfiles = this.plugin.getActiveResearchProfiles(profileIds);
@@ -11235,6 +14050,8 @@ class BatchTriageModal extends Modal {
     this.plugin.settings.visualBookIncludeTaxonomyKey = includeVisKey;
     this.plugin.settings.visualBookIncludeObjectiveBrief = includeVisBrief;
     this.plugin.settings.saveBatchReportMd = saveReportMd;
+    this.plugin.settings.exportLiteratureMatrix = exportMatrix;
+    this.plugin.settings.hydrateFrontmatter = hydrateFm;
     if (this.hasMarkdown) {
       this.plugin.settings.mdHighlightStyle = mdStyle;
       this.plugin.settings.mdLayeredMode = mdLayered;
@@ -11285,6 +14102,9 @@ class BatchTriageModal extends Modal {
     this.btnStop.hidden = false;
     this.btnRetry.hidden = true;
     if (this.btnOpenReport) this.btnOpenReport.hidden = true;
+    if (this.btnOpenMatrix) this.btnOpenMatrix.hidden = true;
+    if (this.btnExportNotebookLM) this.btnExportNotebookLM.hidden = true;
+    this.lastBatchItems = [];
     this.setOverallProgress(0);
 
     try {
@@ -11346,7 +14166,7 @@ class BatchTriageModal extends Modal {
               this.totals.skipped++;
               this.totals.done++;
               this.setRowState(r, "skipped", "⏭ Skipped", mdRes.reason || "No verifiable prose spans", 100);
-              reportItems.push({ title: mdFile.basename, status: "skipped", error: mdRes.reason || "Skipped", pagesScanned: mdRes.chunksScanned || 0, verified: 0, skipped: mdRes.droppedCount || 0 });
+              reportItems.push({ title: mdFile.basename, kind: "note", status: "skipped", error: mdRes.reason || "Skipped", pagesScanned: mdRes.chunksScanned || 0, verified: 0, skipped: mdRes.droppedCount || 0, bySlot: {}, slotCounts: {} });
               this.updateTotalsUI();
               this.setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
               continue;
@@ -11354,9 +14174,18 @@ class BatchTriageModal extends Modal {
             if (mdRes.audit) this.setRowAuditBadge(r, mdRes.audit);
             totalVerified += mdRes.appliedCount || 0;
             totalSkippedProposals += mdRes.droppedCount || 0;
-            for (const sp of mdRes.spans || []) {
-              const k = String(sp.slot);
-              aggregateBySlot[k] = (aggregateBySlot[k] || 0) + 1;
+            const itemBySlot = {};
+            if (mdRes.bySlot && Object.keys(mdRes.bySlot).length) {
+              for (const [k, v] of Object.entries(mdRes.bySlot)) {
+                itemBySlot[k] = (itemBySlot[k] || 0) + Number(v || 0);
+                aggregateBySlot[k] = (aggregateBySlot[k] || 0) + Number(v || 0);
+              }
+            } else {
+              for (const sp of mdRes.spans || []) {
+                const k = String(sp.slot);
+                itemBySlot[k] = (itemBySlot[k] || 0) + 1;
+                aggregateBySlot[k] = (aggregateBySlot[k] || 0) + 1;
+              }
             }
             this.totals.done++;
             this.totals.highlights += mdRes.appliedCount || 0;
@@ -11369,14 +14198,41 @@ class BatchTriageModal extends Modal {
             if (mdRes.wroteSummary) bits.push("summary");
             if (mdRes.visualCount) bits.push(`${mdRes.visualCount} visual${mdRes.visualCount === 1 ? "" : "s"}`);
             this.setRowState(r, "done", "✅ Done", bits.join(" · "), 100);
-            reportItems.push({
-              title: mdFile.basename,
+            this.setRowSparkbar(r, itemBySlot, taxonomy.slots);
+            const mdNoteMeta = this.plugin.extractMetadataFromNote(mdFile, mdFile.basename);
+            const mdTier = TriageCore.computeReadingTier(mdRes.plan, {
+              synthesis: mdRes.synthesis || null,
+              activeProfiles,
+              audit: mdRes.audit || null,
+              taxonomy,
+            });
+            this.setRowTierBadge(r, mdTier);
+            const mdReportItem = {
+              title: mdNoteMeta.title || mdFile.basename,
+              citekey: mdNoteMeta.citekey || "",
+              year: mdNoteMeta.year || "",
+              citation: mdNoteMeta.citation || "",
+              kind: "note",
               status: "done",
               pagesScanned: mdRes.chunksScanned || 1,
               verified: mdRes.appliedCount || 0,
               skipped: mdRes.droppedCount || 0,
+              noteCreated: Boolean(mdRes.wroteSummary),
+              visualsCreated: Number(mdRes.visualCount || 0),
+              bySlot: itemBySlot,
+              slotCounts: itemBySlot,
               audit: mdRes.audit || null,
-            });
+              tier: mdTier,
+              plan: mdRes.plan || null,
+              synthesis: mdRes.synthesis || null,
+            };
+            if (hydrateFm) {
+              try {
+                const mRow = TriageCore.extractLiteratureMatrixRow(mdReportItem, { taxonomy, activeProfiles });
+                await this.plugin.hydrateNoteFrontmatter(mdFile, mRow);
+              } catch (_) {}
+            }
+            reportItems.push(mdReportItem);
             this.updateTotalsUI();
             this.setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
             if (delayMs > 0 && i < queue.length - 1 && !this.cancelled) {
@@ -11541,9 +14397,10 @@ class BatchTriageModal extends Modal {
           }
 
           let wroteNote = false;
+          let summaryNoteFile = null;
           if (mode !== "visuals") {
             this.setRowState(r, "running", "🔄 Saving Note…", "Writing companion taxonomy summary", 94);
-            await this.plugin.emitVaultSummary({
+            summaryNoteFile = await this.plugin.emitVaultSummary({
               pdfFile,
               activeNote: null,
               plan,
@@ -11576,12 +14433,21 @@ class BatchTriageModal extends Modal {
           this.totals.visuals += visualCount;
           r.target.alreadyTriaged = true;
 
+          const pdfMeta = this.plugin.extractMetadataFromNote(summaryNoteFile, pdfFile.basename);
+          const tier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy });
+          this.setRowTierBadge(r, tier);
+
           const bits = [isResynth ? `reused ${keptHl} quotes` : `${keptHl} verified quotes`];
           if (wroteNote) bits.push("note");
           if (visualCount) bits.push(`${visualCount} visual${visualCount === 1 ? "" : "s"}`);
           this.setRowState(r, "done", "✅ Done", bits.join(" · "), 100);
-          reportItems.push({
-            title: pdfFile.basename,
+          this.setRowSparkbar(r, bySlot, taxonomy.slots);
+          const pdfReportItem = {
+            title: pdfMeta.title || pdfFile.basename,
+            citekey: pdfMeta.citekey || "",
+            year: pdfMeta.year || "",
+            citation: pdfMeta.citation || "",
+            kind: "pdf",
             status: "done",
             pagesScanned: plan.pagesScanned || pages.length || 0,
             verified: keptHl,
@@ -11589,8 +14455,19 @@ class BatchTriageModal extends Modal {
             noteCreated: wroteNote,
             visualsCreated: visualCount,
             bySlot,
+            slotCounts: bySlot,
             audit,
-          });
+            tier,
+            plan,
+            synthesis,
+          };
+          if (hydrateFm && summaryNoteFile instanceof TFile) {
+            try {
+              const mRow = TriageCore.extractLiteratureMatrixRow(pdfReportItem, { taxonomy, activeProfiles });
+              await this.plugin.hydrateNoteFrontmatter(summaryNoteFile, mRow);
+            } catch (_) {}
+          }
+          reportItems.push(pdfReportItem);
         } catch (err) {
           if (this.cancelled || /cancelled/i.test(err?.message || "")) {
             this.setRowState(r, "skipped", "⏹ Stopped", "Cancelled", 0);
@@ -11610,11 +14487,25 @@ class BatchTriageModal extends Modal {
             stack: err?.stack ? String(err.stack).slice(0, 900) : "",
           };
           this.setRowState(r, "error", "⚠️ Error", msg, 100);
-          reportItems.push({ title: pdfFile.basename, status: "error", error: msg, pagesScanned: 0, verified: 0, skipped: 0 });
+          reportItems.push({ title: pdfFile.basename, kind: r.target.isMarkdown ? "note" : "pdf", status: "error", error: msg, pagesScanned: 0, verified: 0, skipped: 0, bySlot: {}, slotCounts: {} });
         }
 
         this.updateTotalsUI();
         this.setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
+
+        // Persist crash-safe batch checkpoint after every item
+        try {
+          const remPaths = queue.slice(i + 1).map((x) => x.target?.file?.path).filter(Boolean);
+          this.plugin.settings.lastBatchCheckpoint = remPaths.length
+            ? {
+                scope: String(this.opts.title || "Batch Triage"),
+                mode,
+                updatedAt: new Date().toISOString(),
+                remainingPaths: remPaths,
+              }
+            : null;
+          await this.plugin.saveSettings();
+        } catch (_) {}
 
         if (!this.cancelled && delayMs > 0 && i < queue.length - 1) {
           this.statusLineEl.setText(`Pacing ${(delayMs / 1000).toFixed(1).replace(/\.0$/, "")}s before next PDF…`);
@@ -11638,18 +14529,31 @@ class BatchTriageModal extends Modal {
       this.btnStop.hidden = true;
       this.updateQueueHeader();
       const failedCount = this.rows.filter((r) => r.state === "error").length;
+      if (!this.cancelled && failedCount === 0) {
+        this.plugin.settings.lastBatchCheckpoint = null;
+        await this.plugin.saveSettings();
+      }
       this.btnRetry.hidden = failedCount === 0;
       this.btnRetry.setText(`↻ Retry Failed (${failedCount})`);
 
       let savedReportFile = null;
+      const scopeName = String(this.opts.title || "Batch Triage").replace(/^🧠\s*Batch\s+Analyze\s*/i, "").trim();
       const processedCount = reportItems.filter((it) => it.status === "done" || it.status === "error").length;
+      const doneItems = reportItems.filter((it) => it.status === "done");
+      this.lastBatchItems = doneItems;
+      this.lastBatchTaxonomy = taxonomy;
+      this.lastBatchScope = scopeName;
+      if (this.btnExportNotebookLM && doneItems.length > 0) {
+        this.btnExportNotebookLM.hidden = false;
+      }
+
       if (saveReportMd && processedCount > 0) {
         try {
           savedReportFile = await this.plugin.saveBatchTriageReportMarkdown({
-            scopeName: String(this.opts.title || "Batch Triage").replace(/^🧠\s*Batch\s+Analyze\s*/i, "").trim(),
+            scopeName,
             dateISO: new Date().toISOString().slice(0, 10),
             timestampISO: new Date().toISOString(),
-            pluginVersion: this.plugin.manifest?.version || "1.7.0",
+            pluginVersion: this.plugin.manifest?.version || "1.9.0",
             provider: cfg.provider,
             model: cfg.model,
             mode,
@@ -11657,6 +14561,7 @@ class BatchTriageModal extends Modal {
             theme,
             elapsedMs,
             cancelled: this.cancelled,
+            includePrismaScorecard: true,
             totals: {
               done: this.totals.done,
               total: this.totals.total,
@@ -11679,6 +14584,24 @@ class BatchTriageModal extends Modal {
           }
         } catch (e) {
           console.warn("[Taxonomy PDF Triage] Failed saving batch report:", e);
+        }
+      }
+
+      if (exportMatrix && processedCount > 0) {
+        try {
+          const matRes = await this.plugin.saveLiteratureMatrixAndPrisma({
+            items: reportItems,
+            taxonomy,
+            activeProfiles,
+            scopeName,
+            theme: this.plugin.resolveEffectiveVisualBookTheme(theme),
+          });
+          if (matRes?.baseFile && this.btnOpenMatrix) {
+            this.lastSavedBasePath = matRes.baseFile.path;
+            this.btnOpenMatrix.hidden = false;
+          }
+        } catch (e) {
+          console.warn("[Taxonomy PDF Triage] Failed saving Literature Matrix / PRISMA SVG:", e);
         }
       }
 
@@ -12011,6 +14934,24 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     const tax = this.plugin.resolveActiveTaxonomy();
     const isInherited = tax.source === "taxonomy-notetaker";
+    const syncStatus = this.plugin.getPaletteSyncStatus();
+
+    const syncBanner = containerEl.createDiv({ cls: `tpt-sync-banner is-${syncStatus.status}` });
+    syncBanner.createSpan({ cls: "tpt-sync-banner-text", text: syncStatus.badgeText });
+    if (syncStatus.status === "drifted") {
+      const diffDetail = syncStatus.diffs
+        .slice(0, 4)
+        .map((d) => `Slot ${d.num}: ${d.localHex || "—"} vs ${d.ntHex || "—"}`)
+        .join(" · ");
+      syncBanner.createSpan({ cls: "tpt-sync-banner-detail", text: diffDetail });
+      const btnSyncNow = syncBanner.createEl("button", { cls: "tpt-mini-btn tpt-sync-now-btn", text: "Sync Now" });
+      btnSyncNow.type = "button";
+      btnSyncNow.addEventListener("click", async () => {
+        await this.plugin.syncPaletteFromNoteTaker();
+        new Notice("Synced palette from Taxonomy Note-Taker.");
+        this.display();
+      });
+    }
 
     new Setting(containerEl)
       .setName("Palette source")
@@ -12474,11 +15415,42 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .addOption("bento", "Scholarly Bento Dashboard (2-column masonry)")
           .addOption("radial", "Concept-Flow Hub (central hub + curved arrows)")
           .addOption("flow", "Research Arc Storyboard (horizontal lanes)")
+          .addOption("slides", "🎞️ Seminar / Committee Slide Deck (5-slide 16:9 PDF + Marp .md)")
           .setValue(this.plugin.settings.visualBookLayout)
           .onChange(async (v) => {
             this.plugin.settings.visualBookLayout = v;
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl)
+      .setName("Also export Marp / Obsidian Slides (.md) for Slide Deck layout")
+      .setDesc("When Seminar Slide Deck (16:9) is selected, saves a companion Marp / Obsidian Slides presentation (.md) alongside the 16:9 vector PDF.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.visualBookExportMarpMd !== false).onChange(async (v) => {
+          this.plugin.settings.visualBookExportMarpMd = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-export Living Literature Matrix (.csv + .base) & PRISMA SVG")
+      .setDesc("On batch completion, automatically writes a structured CSV matrix, Obsidian Bases (.base) database, and vector PRISMA screening summary card to _Triage_Reports/.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.exportLiteratureMatrix !== false).onChange(async (v) => {
+          this.plugin.settings.exportLiteratureMatrix = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Hydrate note YAML frontmatter for Obsidian Bases")
+      .setDesc("Non-destructively upserts tpt_reading_tier, tpt_thesis, tpt_methods, tpt_findings_count, tpt_open_gaps, tpt_lens_alignment, and tpt_audit_health into triaged notes.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.hydrateFrontmatter !== false).onChange(async (v) => {
+          this.plugin.settings.hydrateFrontmatter = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
@@ -13091,6 +16063,35 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
+  getPaletteSyncStatus() {
+    const ntSlots = this.app.plugins?.plugins?.["taxonomy-notetaker"]?.settings?.slots ?? null;
+    const tax = this.resolveActiveTaxonomy();
+    return TriageCore.comparePalettes(tax.slots, Array.isArray(ntSlots) ? ntSlots : null, {
+      paletteSource: this.settings.paletteSource || "auto",
+    });
+  }
+
+  async syncPaletteFromNoteTaker() {
+    const ntSlots = this.app.plugins?.plugins?.["taxonomy-notetaker"]?.settings?.slots ?? null;
+    if (Array.isArray(ntSlots) && ntSlots.length) {
+      this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((def, i) => {
+        const inc = ntSlots.find((s) => s && String(s.num) === def.num) || ntSlots[i];
+        if (!inc) return Object.assign({}, def);
+        const hex = TriageCore.validHex(inc.hex, def.hex);
+        return Object.assign({}, def, {
+          hex,
+          name: String(inc.name || def.name),
+          label: String(inc.label || ""),
+          emoji: TriageCore.nearestEmoji(hex),
+        });
+      });
+    }
+    this.settings.paletteSource = "auto";
+    await this.saveSettings();
+    this.syncBodyCssVars();
+    return this.resolveActiveTaxonomy();
+  }
+
   setSlotEnabled(num, isEnabled) {
     const set = new Set((this.settings.enabledSlots || []).map(String));
     if (isEnabled) set.add(String(num));
@@ -13278,6 +16279,82 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       md,
       { openAfter: false }
     );
+  }
+
+  async writeVaultTextFileWithExt(folder, filename, ext, content, { openAfter = false } = {}) {
+    const normFolder = normalizePath(String(folder || "").trim());
+    await this.ensureFolder(normFolder);
+    const cleanExt = String(ext || ".txt").startsWith(".") ? ext : `.${ext}`;
+    const stem = TriageCore.sanitizeFileName(String(filename || "Export").replace(new RegExp(`\\${cleanExt}$`, "i"), ""));
+    const fullPath = normalizePath(normFolder ? `${normFolder}/${stem}${cleanExt}` : `${stem}${cleanExt}`);
+    const existing = this.app.vault.getAbstractFileByPath(fullPath);
+    let file;
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, content);
+      file = existing;
+    } else {
+      file = await this.app.vault.create(fullPath, content);
+    }
+    if (openAfter && file) {
+      await this.app.workspace.openLinkText(file.path, "", true);
+    }
+    return file;
+  }
+
+  async hydrateNoteFrontmatter(file, matrixRow) {
+    if (!(file instanceof TFile) || !matrixRow) return;
+    const props = {
+      tpt_reading_tier: matrixRow.reading_tier,
+      tpt_thesis: matrixRow.thesis,
+      tpt_methods: matrixRow.methods,
+      tpt_findings_count: Number(matrixRow.findings_count || 0),
+      tpt_open_gaps: matrixRow.open_gaps,
+      tpt_lens_alignment: matrixRow.lens_alignment,
+      tpt_audit_health: matrixRow.audit_health,
+    };
+    if (matrixRow.citekey) props.citekey = matrixRow.citekey;
+    if (matrixRow.year) props.year = matrixRow.year;
+    await this.app.vault.process(file, (content) => TriageCore.upsertFrontmatterProperties(content, props));
+  }
+
+  async saveLiteratureMatrixAndPrisma({ items = [], taxonomy = null, activeProfiles = null, scopeName = "Batch", theme = "dark" } = {}) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const safeScope = String(scopeName || "Batch").trim() || "Batch";
+    const rows = items
+      .filter((it) => it && it.status === "done")
+      .map((it) => TriageCore.extractLiteratureMatrixRow(it, { taxonomy, activeProfiles }));
+
+    let csvFile = null;
+    let baseFile = null;
+    let prismaSvgFile = null;
+    if (rows.length) {
+      const csv = TriageCore.formatLiteratureMatrixCSV(rows, { delimiter: "," });
+      csvFile = await this.writeVaultTextFileWithExt(folder, `Literature Matrix — ${safeScope} (${dateISO})`, ".csv", csv);
+      const baseYaml = TriageCore.formatObsidianLiteratureBase({
+        scopeName: `Literature Matrix — ${safeScope}`,
+        dateISO,
+      });
+      baseFile = await this.writeVaultTextFileWithExt(folder, `Literature Matrix — ${safeScope}`, ".base", baseYaml);
+    }
+    const prismaStats = TriageCore.summarizePrismaScreening(items);
+    if (prismaStats.identified > 0) {
+      const svgRes = TriageCore.renderPrismaFlowSVG(prismaStats, {
+        theme,
+        title: "PRISMA Screening Summary",
+        scopeName: safeScope,
+        dateISO,
+      });
+      prismaSvgFile = await this.writeVaultTextFileWithExt(folder, `PRISMA Summary — ${safeScope} (${dateISO})`, ".svg", svgRes.svg);
+    }
+    return { csvFile, baseFile, prismaSvgFile, rows, prismaStats };
+  }
+
+  async saveNotebookLMPacketMarkdown({ items = [], taxonomy = null, scopeName = "Synthesis Packet", groupBy = "lens", openAfter = true } = {}) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const md = TriageCore.formatNotebookLMPacketMD(items, taxonomy, { groupBy, scopeName, dateISO });
+    return this.writeVaultMarkdownFile(folder, `NotebookLM Packet — ${scopeName} (${dateISO})`, md, { openAfter });
   }
 
   async importMethodologyText(rawText, { scope = "both" } = {}) {
@@ -14626,11 +17703,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       wroteSummary = true;
     }
 
+    const bySlot = {};
+    if (spans && spans.length) {
+      for (const sp of spans) {
+        if (sp && sp.slot != null) {
+          const k = String(sp.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    } else if (plan && Array.isArray(plan.highlights)) {
+      for (const h of plan.highlights) {
+        if (h && h.slot != null) {
+          const k = String(h.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    }
     return {
       skipped: false,
       appliedCount,
       droppedCount,
       spans,
+      bySlot,
+      slotCounts: bySlot,
+      plan,
+      synthesis,
       audit: plan.audit,
       chunksScanned,
       wroteInline,
@@ -15575,7 +18672,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       }
       if (!quiet) new Notice(`Saved colored taxonomy summary in ${activeNote.basename}.`);
-      return;
+      return activeNote;
     }
 
     // Companion note
@@ -15593,7 +18690,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       if (openAfter) await this.app.workspace.openLinkText(normPath, "", false);
       if (!quiet) new Notice(`Updated companion summary note: ${existing.basename}`);
-      return;
+      return existing;
     }
 
     const fm = [
@@ -15612,12 +18709,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const created = await this.app.vault.create(normPath, fm);
     if (openAfter) await this.app.workspace.openLinkText(created.path, "", false);
     if (!quiet) new Notice(`Created companion summary note: ${created.basename}`);
+    return created;
   }
 
   async emitVaultSummary({ pdfFile, activeNote, plan, taxonomy, cfg, destination, includeSlots, projectConnections = null, projectConnectionsList = null, activeProfiles = null, audit = null, visualLinks = null, openAfter = true, quiet = false }) {
     const companionPath = this.resolveVaultCompanionPath(pdfFile);
 
-    await this.writeSummaryToDestination({
+    return this.writeSummaryToDestination({
       destination,
       activeNote,
       companionPath,
@@ -16053,7 +19151,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       pdfFile = pdfWrite.file;
     }
 
+    let marpSlidesFile = null;
+    if (effLayout === "slides" && this.settings.visualBookExportMarpMd !== false) {
+      try {
+        const slidesMd = VisualBookCore.renderSlideDeckMarpMD(vbInput, { theme: effTheme });
+        const marpPath = (excalidrawFile ? excalidrawFile.path : fullPath).replace(/\.excalidraw\.md$/i, " (Slides).md");
+        const marpFolder = marpPath.includes("/") ? marpPath.slice(0, marpPath.lastIndexOf("/")) : "";
+        const marpName = marpPath.includes("/") ? marpPath.slice(marpPath.lastIndexOf("/") + 1) : marpPath;
+        marpSlidesFile = await this.writeVaultMarkdownFile(marpFolder, marpName, slidesMd.markdown, { openAfter: false });
+      } catch (e) {
+        console.warn("[Taxonomy PDF Triage] Marp slides export failed:", e);
+      }
+    }
+
     const visualLinks = this.buildVisualOutputLinks({ excalidrawFile, pdfFile });
+    if (marpSlidesFile) {
+      visualLinks.push({
+        label: "🎞️ Slides (.md)",
+        markdownLink: `[[${marpSlidesFile.path}|🎞️ Seminar Slides (.md)]]`,
+      });
+    }
 
     if (sourceNote instanceof TFile && (excalidrawFile || pdfFile)) {
       try {

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.0 — 2026-12-16
+
+- **Universal True-Color Circular Dot Standard (Suite-Wide):**
+  - Replaced all legacy emoji dots across `DEFAULT_SLOTS`, callout headers, Taxonomy Key blocks, Codebooks, Methodology Packs, Batch Reports, Excalidraw cards, SVG boards, and PDF Visual Books with **exact-hex circular dots** (`<span style="color: #HEX;">●</span>` + `.tnt-dot-glyph` white contrast in Markdown; crisp vector `<circle>` / Excalidraw `ellipse` dots in visual outputs), while retaining backwards-compatible legacy import parsers.
+- **Confirmed Batch Report Bug Fixes & Palette Sync/Drift Badge:**
+  - Fixed `formatBatchTriageReportMD` & `HTML` so Markdown `inline-only` batch items populate Aggregate Taxonomy Slot Distribution accurately (eliminating the `0 | 0%` bug) and dynamically format totals as `N PDF(s)`, `M note(s)`, or `N PDF(s) · M note(s)` instead of hardcoding `"PDFs"`.
+  - Added a live **Palette Sync Badge** in Settings & Batch Workspace (`🔗 Inherited from Note-Taker` vs. `⚠️ Custom Override Differs on N Slot(s) [Sync Now]`).
+- **Pre-Flight Estimator, Crash-Safe Checkpointing & Per-Row Sparkbars:**
+  - Added a live **Pre-Flight Token / Time / Cost Estimator** bar, **crash-safe per-item batch checkpointing** with 1-click *Resume N Remaining*, and **per-row 9-color stacked distribution sparkbars** on every completed queue row.
+- **4 High-ROI New Research Outputs (Canonical Shared Core Parity):**
+  1. **Living Literature Matrix (`Obsidian .base` + `.csv`/`.tsv` + Non-Destructive YAML Frontmatter Hydration):** Auto-emits structured CSV + Obsidian Bases `.base` table (`title`, `citekey`, `year`, `tpt_thesis`, `tpt_methods`, `tpt_findings_count`, `tpt_open_gaps`, `tpt_lens_alignment`, `tpt_reading_tier`, `tpt_audit_health`) with a built-in *Tier 1 Full Read Queue* view.
+  2. **PRISMA Screening Scorecard & Auto-Reading-Tier:** Objective-grounded tier assignment (`🔥 Tier 1 Full Read`, `⚡ Tier 2 Skim`, `💤 Tier 3 Parked`) with rationale, per-row tier pills, report scorecard table, and crisp vector **PRISMA Screening Summary Card (`.svg`)**.
+  3. **NotebookLM / Synthesis Anchor Packet (`.md`):** 1-click flat Markdown export stripping all callout/HTML chrome while strictly preserving `[p. X | @citekey]` verbatim anchors grouped by Research Objective Lens or Taxonomy Slot.
+  4. **4th Visual Topology — `🎞️ Seminar / Committee Slide Deck`:** Paginated 5-slide 16:9 pure-JS vector PDF (`960 × 540 pt`: *Title & Core Thesis*, *Framework & Methods*, *Key Findings*, *Gaps & Implications*, *Why It Matters*) + Marp / Obsidian Slides `.md` export + 4th wireframe card in the interactive hover **Layout Preview Popover**.
+
 ## 1.8.4 — 2026-12-15
 
 - **Obsidian Native Dark Multi-Line Tooltips Across All Dialogs:**

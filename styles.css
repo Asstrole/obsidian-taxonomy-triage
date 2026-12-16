@@ -1,5 +1,154 @@
 /* Taxonomy PDF Triage for Obsidian — styles.css */
 
+.tnt-dot-glyph {
+  display: inline-block;
+  line-height: 1;
+  -webkit-text-stroke: 0.75px rgba(15, 23, 42, 0.55);
+  text-shadow: 0 0 1px rgba(15, 23, 42, 0.65);
+}
+
+.theme-dark .tnt-dot-glyph {
+  -webkit-text-stroke: 0.5px rgba(148, 163, 184, 0.45);
+  text-shadow: none;
+}
+
+/* Palette Sync / Drift Badge */
+.tpt-slot-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tpt-sync-badge-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.tpt-sync-badge.is-inherited,
+.tpt-sync-badge.is-synced {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--color-green, #34d399);
+}
+
+.tpt-sync-badge.is-drifted {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--color-orange, #f59e0b);
+}
+
+.tpt-sync-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  font-size: var(--font-ui-small);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tpt-sync-banner.is-inherited,
+.tpt-sync-banner.is-synced {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.tpt-sync-banner.is-drifted {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.tpt-sync-banner-text {
+  font-weight: 600;
+}
+
+.tpt-sync-banner-detail {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.tpt-sync-now-btn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.22);
+  font-weight: 600;
+}
+
+/* Pre-Flight Estimator, Checkpoint Resume Banner & Per-Row 9-Color Sparkbar */
+.tpt-preflight-bar {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--background-primary-alt, rgba(128, 128, 128, 0.1));
+  border: 1px solid var(--background-modifier-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.tpt-resume-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  font-size: 12px;
+}
+
+.tpt-resume-text {
+  font-weight: 600;
+}
+
+.tpt-resume-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.tpt-resume-btn {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(245, 158, 11, 0.6);
+  font-weight: 600;
+}
+
+.tpt-row-sparkbar {
+  display: inline-flex;
+  align-items: stretch;
+  width: 86px;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(128, 128, 128, 0.18);
+  border: 1px solid rgba(128, 128, 128, 0.26);
+  flex-shrink: 0;
+}
+
+.tpt-spark-seg {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+
 .callout[data-callout="tnt-1"] {
   --callout-color: var(--tpt-slot-1-rgb, 255, 212, 0);
   --callout-icon: lucide-highlighter;
@@ -905,10 +1054,10 @@
 .tpt-layout-popover {
   position: absolute;
   bottom: calc(100% + 8px);
-  left: -155px;
+  left: -245px;
   z-index: 9999;
-  width: 496px;
-  max-width: 85vw;
+  width: 632px;
+  max-width: 88vw;
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--background-primary);
@@ -927,8 +1076,36 @@
 
 .tpt-layout-pop-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
+}
+
+.tpt-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.tpt-tier-pill.is-t1 {
+  color: #ea580c;
+  background: rgba(232, 89, 12, 0.14);
+  border-color: rgba(232, 89, 12, 0.45);
+}
+
+.tpt-tier-pill.is-t2 {
+  color: #d97706;
+  background: rgba(245, 159, 0, 0.14);
+  border-color: rgba(245, 159, 0, 0.45);
+}
+
+.tpt-tier-pill.is-t3 {
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
 }
 
 .tpt-layout-card {
