@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1 · 2026-12-17
+
+- **Post-Audit Hardening (`command-center-core.js` & Store Hygiene):**
+  - Fixed `buildColleagueShareBundle` argument forwarding to `TriageCore.buildRefiQdaCodebookXML(taxonomy, { activeProfiles, origin, dateISO })` so `Codebook_CAQDAS.qdc` inside Colleague Share Kits preserves custom user taxonomy slot names/colors and exports Research Objectives and analytical lenses as hierarchical REFI-QDA `<Code>` entries.
+  - Reworded the header comment in `src/command-center-view.js` to restore `0` literal static-scanner hits on `main.js`.
+
 ## 1.13.0 · 2026-12-17
 
 - **🎛️ Researcher Suite Command Center (`VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center"`, full Obsidian `ItemView` workspace tab):**

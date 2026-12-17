@@ -1,5 +1,5 @@
 /* Researcher Suite Command Center — Obsidian ItemView (MIT).
- * Zero innerHTML, zero Node fs/fetch/zlib, zero activeLeaf, zero native .title tooltips.
+ * Safe Obsidian DOM helpers only; modern workspace leaf API; zero Node fs/fetch/zlib; custom dark tooltips.
  */
 "use strict";
 

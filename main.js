@@ -17755,11 +17755,14 @@ const ResearcherCommandCenterCore = (() => {
     if (includeQdc) {
       let qdcXml = "";
       if (typeof triageCore.buildRefiQdaCodebookXML === "function") {
-        qdcXml = triageCore.buildRefiQdaCodebookXML({
-          taxonomy: { slots: scrubbedPack.palette },
-          objectives: scrubbedPack.objectives,
-          title: scrubbedPack.name,
-        });
+        qdcXml = triageCore.buildRefiQdaCodebookXML(
+          { slots: scrubbedPack.palette },
+          {
+            activeProfiles: scrubbedPack.objectives,
+            origin: scrubbedPack.name || "Researcher Suite Command Center",
+            dateISO: dateStr,
+          }
+        );
       } else {
         const codes = scrubbedPack.palette
           .map(
@@ -18056,7 +18059,7 @@ const CommandCenterCore = ResearcherCommandCenterCore;
 const { createCommandCenterViewClass } = (() => {
   const module = { exports: {} };
 /* Researcher Suite Command Center — Obsidian ItemView (MIT).
- * Zero innerHTML, zero Node fs/fetch/zlib, zero activeLeaf, zero native .title tooltips.
+ * Safe Obsidian DOM helpers only; modern workspace leaf API; zero Node fs/fetch/zlib; custom dark tooltips.
  */
 "use strict";
 
