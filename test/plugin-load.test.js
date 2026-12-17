@@ -13,6 +13,14 @@ function createStubObsidian() {
       this._settingTabs = [];
       this._events = [];
       this._protocolHandlers = {};
+      this._views = {};
+      this._ribbons = [];
+    }
+    registerView(type, factory) {
+      this._views[type] = factory;
+    }
+    addRibbonIcon(icon, title, cb) {
+      this._ribbons.push({ icon, title, cb });
     }
     addCommand(cmd) {
       this._commands.push(cmd);
@@ -36,6 +44,12 @@ function createStubObsidian() {
   class Notice {
     constructor(msg) {
       this.message = msg;
+    }
+  }
+  class ItemView {
+    constructor(leaf) {
+      this.leaf = leaf;
+      this.contentEl = { empty() {}, addClass() {} };
     }
   }
   class Modal {
@@ -71,6 +85,7 @@ function createStubObsidian() {
 
   return {
     Plugin,
+    ItemView,
     Notice,
     Modal,
     PluginSettingTab,
@@ -416,8 +431,29 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.ok(pgFile && pgFile.path.includes("_Taxonomy_Playground/60-Second Researcher Suite Playground.md"));
       assert.ok(pgFile._content.includes("## 1.") && pgFile._content.includes("## 2.") && pgFile._content.includes("## 3."));
 
+      // v1.13.0 Researcher Suite Command Center registration, Study Packs, Snapshots, Registry & Share Kit .zip
+      assert.ok(plugin._views["taxonomy-command-center"], "Command Center ItemView registered");
+      assert.ok(plugin._ribbons.some((r) => r.icon === "sliders-horizontal"), "Command Center ribbon icon added");
+      assert.ok(ids.includes("open-command-center"), "open-command-center command registered");
+      const reg = plugin.getSuiteRegistry();
+      assert.ok(reg && reg.getPlugin("taxonomy-pdf-triage"), "PDF Triage registered in __researcherSuiteRegistry");
+      const savedPack = await plugin.saveCurrentAsStudyPack({ name: "Pilot Study Pack", version: "1.0" });
+      assert.equal(plugin.settings.savedPacks.length, 1);
+      assert.equal(plugin.settings.activeStudyPackId, savedPack.id);
+      const builtin = require("../src/core/triage-core.js").BUILTIN_DISCIPLINE_PACKS[0];
+      await plugin.installStudyPack(builtin, "full");
+      assert.ok(plugin.settings.workspaceSnapshots.length >= 1, "installing pack auto-snapshots workspace");
+      assert.equal(plugin.settings.activeStudyPackId, builtin.id);
+      await plugin.restoreWorkspaceSnapshotById(plugin.settings.workspaceSnapshots[0].id);
+      assert.equal(plugin.settings.activeStudyPackId, savedPack.id, "snapshot rollback restores previous study");
+      const shareZipFile = await plugin.saveColleagueShareKitToVault(savedPack, { format: "zip" });
+      assert.ok(shareZipFile && shareZipFile.path.endsWith(".zip"));
+      assert.equal(shareZipFile._bytes[0], 0x50);
+      assert.equal(shareZipFile._bytes[1], 0x4b);
+
       removedProps.length = 0;
       plugin.onunload();
+      assert.equal(reg.getPlugin("taxonomy-pdf-triage"), null, "unregistered cleanly from __researcherSuiteRegistry on onunload");
       assert.equal(removedProps.filter((k) => k.startsWith("--tpt-slot-")).length, 9);
       assert.equal(removedProps.filter((k) => k.startsWith("--tpt-obj-")).length, 6);
       assert.ok(setProps.length > 0);

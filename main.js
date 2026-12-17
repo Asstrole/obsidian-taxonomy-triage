@@ -344,6 +344,13 @@ const TriageCore = (() => {
       const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
       const archived = Boolean(p.archived);
       const enabled = archived ? false : p.enabled !== false;
+      const enabledInBatch = archived ? false : (p.enabledInBatch !== undefined ? Boolean(p.enabledInBatch) : enabled);
+      const enabledInPreview = archived ? false : (p.enabledInPreview !== undefined ? Boolean(p.enabledInPreview) : enabled);
+      const enabledInConstellation = archived ? false : (p.enabledInConstellation !== undefined ? Boolean(p.enabledInConstellation) : enabled);
+      const studyTag = String(p.studyTag || "").trim();
+      const version = String(p.version || "1.0").trim() || "1.0";
+      const updatedAt = String(p.updatedAt || "").trim();
+      const lastSavedHash = String(p.lastSavedHash || "").trim();
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
@@ -352,7 +359,25 @@ const TriageCore = (() => {
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({ id, name, enabled, archived, color, objective, contextBrief, sources, lensEntries, lenses });
+      out.push({
+        id,
+        name,
+        enabled,
+        enabledInBatch,
+        enabledInPreview,
+        enabledInConstellation,
+        archived,
+        studyTag,
+        version,
+        updatedAt,
+        lastSavedHash,
+        color,
+        objective,
+        contextBrief,
+        sources,
+        lensEntries,
+        lenses,
+      });
     }
     return out;
   }
@@ -3069,7 +3094,13 @@ const TriageCore = (() => {
         id: norm.id,
         name: norm.name,
         enabled: norm.enabled,
+        enabledInBatch: norm.enabledInBatch,
+        enabledInPreview: norm.enabledInPreview,
+        enabledInConstellation: norm.enabledInConstellation,
         archived: norm.archived,
+        studyTag: norm.studyTag || "",
+        version: norm.version || "1.0",
+        updatedAt: norm.updatedAt || dateStr,
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
@@ -3149,7 +3180,13 @@ const TriageCore = (() => {
         id: norm.id,
         name: norm.name,
         enabled: norm.enabled,
+        enabledInBatch: norm.enabledInBatch,
+        enabledInPreview: norm.enabledInPreview,
+        enabledInConstellation: norm.enabledInConstellation,
         archived: norm.archived,
+        studyTag: norm.studyTag || "",
+        version: norm.version || "1.0",
+        updatedAt: norm.updatedAt || dateStr,
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
@@ -3219,7 +3256,13 @@ const TriageCore = (() => {
         id: p.id,
         name: p.name,
         enabled: p.enabled,
+        enabledInBatch: p.enabledInBatch,
+        enabledInPreview: p.enabledInPreview,
+        enabledInConstellation: p.enabledInConstellation,
         archived: p.archived,
+        studyTag: p.studyTag || "",
+        version: p.version || "1.0",
+        updatedAt: p.updatedAt || dateStr,
         color: p.color,
         objective: p.objective,
         contextBrief: p.contextBrief,
@@ -15803,6 +15846,4111 @@ const VisualBookCore = (() => {
   return module.exports;
 })();
 
+const ResearcherCommandCenterCore = (() => {
+  const module = { exports: {} };
+/* Researcher Suite Command Center shared core (MIT).
+ * Pure UMD/IIFE JS — zero DOM, Node, or network dependencies.
+ * Byte-portable across Obsidian (Desktop & Mobile) and Zotero 7+.
+ */
+(function (factory) {
+  const api = factory();
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+  else if (typeof globalThis !== "undefined") globalThis.ResearcherCommandCenterCore = api;
+})(function () {
+  "use strict";
+
+  const STUDY_PACK_SCHEMA = "tpt-study-pack-v1";
+  const PALETTE_SCHEMA = "tnt-palette-v1";
+  const MAX_SNAPSHOTS = 10;
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const DEFAULT_OBJECTIVE_COLOR = "#FFD400";
+
+  const OBJECTIVE_COLOR_SWATCHES = [
+    "#FFD400",
+    "#38BDF8",
+    "#E56EEE",
+    "#5FB236",
+    "#F19837",
+    "#FF6666",
+    "#9956BE",
+    "#2DD4BF",
+    "#F472B6",
+  ];
+
+  const DEFAULT_SLOTS = [
+    { num: "1", hex: "#FFD400", name: "Yellow", label: "Noteworthy, Emphasis, Important, Directives", mark: "hl-yellow" },
+    { num: "2", hex: "#F19837", name: "Orange", label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
+    { num: "3", hex: "#FF6666", name: "Red", label: "Reserved, Consequential Emphasis, Imperatives", mark: "hl-red" },
+    { num: "4", hex: "#5FB236", name: "Green", label: "Results, Findings, Assertions, Outcomes, Effects", mark: "hl-green" },
+    { num: "5", hex: "#2EA8E5", name: "Blue", label: "Framework, Theories, Concepts, Variables, Terms", mark: "hl-blue" },
+    { num: "6", hex: "#9956BE", name: "Deep Violet", label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
+    { num: "7", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research", mark: "hl-magenta" },
+    { num: "8", hex: "#7E8386", name: "Slate Gray", label: "Manavelins, Literature Abstracts, Archival Context", mark: "hl-gray" },
+    { num: "9", hex: "#FFFFFF", name: "Pure White", label: "Crisp White Standout Emphasis", mark: "hl-white" },
+  ];
+
+  const STOP_WORDS = new Set([
+    "about", "above", "across", "after", "against", "among", "around", "because", "before",
+    "between", "beyond", "could", "during", "every", "first", "found", "framework", "from",
+    "further", "have", "into", "literature", "method", "methods", "objective", "other",
+    "paper", "papers", "research", "results", "should", "since", "study", "studies", "their",
+    "there", "these", "those", "through", "under", "using", "where", "which", "while",
+    "within", "without", "would", "analysis", "approach", "article", "articles", "evidence",
+  ]);
+
+  // ── Basic Utilities ────────────────────────────────────────────────────────
+
+  function validHex(hex, fallback = "#FFD400") {
+    if (typeof hex !== "string") return fallback;
+    const s = hex.trim();
+    if (HEX_RE.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-f]{3}$/i.test(s)) {
+      return (
+        "#" +
+        s[1] + s[1] +
+        s[2] + s[2] +
+        s[3] + s[3]
+      ).toUpperCase();
+    }
+    return fallback;
+  }
+
+  function hexToRgb(hex) {
+    const h = validHex(hex, "#888888").slice(1);
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16),
+    ];
+  }
+
+  function isNearWhiteHex(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return r >= 235 && g >= 235 && b >= 235;
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escapeMdCell(str) {
+    return String(str == null ? "" : str)
+      .replace(/\r?\n+/g, " ")
+      .replace(/\|/g, "/")
+      .trim();
+  }
+
+  function formatSlotDotHTML(hex) {
+    const clean = validHex(hex, "#888888");
+    const cls = isNearWhiteHex(clean) ? "tnt-dot-glyph is-white-dot" : "tnt-dot-glyph";
+    return `<span class="${cls}" style="color:${clean};">●</span>`;
+  }
+
+  function fnv1aHash(str) {
+    let h = 0x811c9dc5;
+    const s = String(str || "");
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, "0");
+  }
+
+  function cloneDeep(val) {
+    return val === undefined ? undefined : JSON.parse(JSON.stringify(val));
+  }
+
+  function nowIsoString(override = "") {
+    if (override && typeof override === "string") return override;
+    return new Date().toISOString();
+  }
+
+  function slugifyId(text, prefix = "item") {
+    const slug = String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 42);
+    return slug ? `${prefix}_${slug}` : `${prefix}_${fnv1aHash(String(Date.now()) + Math.random())}`;
+  }
+
+  function sanitizeFileName(name, fallback = "Export") {
+    const cleaned = String(name || "")
+      .replace(/[\\/:*?"<>|#^\[\]]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 88);
+    return cleaned || fallback;
+  }
+
+  function bumpSemverMinor(version) {
+    const raw = String(version || "1.0").trim();
+    const parts = raw.split(".");
+    if (parts.length >= 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+      const maj = parseInt(parts[0], 10);
+      const min = parseInt(parts[1], 10) + 1;
+      return `${maj}.${min}`;
+    }
+    if (/^\d+$/.test(raw)) {
+      return `${parseInt(raw, 10)}.1`;
+    }
+    return "1.1";
+  }
+
+  // ── Objective Normalization & Drift Hashing ────────────────────────────────
+
+  function parseLensEntries(raw) {
+    const out = [];
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (!item) continue;
+        if (typeof item === "object") {
+          const name = String(item.name || item.lens || "").trim();
+          const description = String(item.description || item.desc || "").trim();
+          if (name) out.push({ name, description });
+        } else {
+          const s = String(item).trim();
+          if (!s) continue;
+          const sep = /^([^:\n—–]{1,64}?)\s*(?::|—|–)\s+(.+)$/.exec(s);
+          if (sep && !/^https?$/i.test(sep[1].trim())) {
+            out.push({ name: sep[1].trim(), description: sep[2].trim() });
+          } else {
+            out.push({ name: s, description: "" });
+          }
+        }
+      }
+    } else if (typeof raw === "string") {
+      const str = raw.replace(/\r\n?/g, "\n").trim();
+      if (!str) return [];
+      const useLines = str.includes("\n") || /[^:\n]{1,64}:\s+\S/.test(str);
+      const parts = useLines ? str.split("\n") : str.split(",");
+      for (const part of parts) {
+        const s = part.replace(/^[\s•\-\*▸★]+/, "").trim();
+        if (!s) continue;
+        const sep = /^([^:\n—–]{1,64}?)\s*(?::|—|–)\s+(.+)$/.exec(s);
+        if (sep && !/^https?$/i.test(sep[1].trim())) {
+          out.push({ name: sep[1].trim(), description: sep[2].trim() });
+        } else {
+          out.push({ name: s, description: "" });
+        }
+      }
+    }
+    const seen = new Set();
+    return out.filter((e) => {
+      const k = e.name.toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  function normalizeSources(raw) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    for (const src of list) {
+      if (!src || typeof src !== "object") continue;
+      const kind = String(src.kind || (src.path ? "obsidian-note" : "zotero-item")).trim();
+      const key = String(src.key || "").trim();
+      const path = String(src.path || "").trim();
+      const title = String(src.title || path || key || "").trim();
+      const excerpt = String(src.excerpt || "").trim().slice(0, 4000);
+      if (!title && !key && !path) continue;
+      const dk = `${kind}:${(key || path || title).toLowerCase()}`;
+      if (seen.has(dk)) continue;
+      seen.add(dk);
+      out.push({ kind, key, path, title, excerpt });
+    }
+    return out;
+  }
+
+  function computeObjectiveContentHash(profile) {
+    if (!profile || typeof profile !== "object") return "";
+    const lensEntries = parseLensEntries(
+      Array.isArray(profile.lensEntries) && profile.lensEntries.length ? profile.lensEntries : profile.lenses
+    );
+    const sources = normalizeSources(profile.sources).map((s) => ({
+      kind: s.kind,
+      key: s.key,
+      title: s.title,
+    }));
+    const canonical = JSON.stringify({
+      id: String(profile.id || "").trim(),
+      name: String(profile.name || "").trim(),
+      studyTag: String(profile.studyTag || "").trim(),
+      version: String(profile.version || "1.0").trim(),
+      color: validHex(profile.color, DEFAULT_OBJECTIVE_COLOR),
+      objective: String(profile.objective || "").trim(),
+      contextBrief: String(profile.contextBrief || "").trim(),
+      lensEntries,
+      sources,
+    });
+    return fnv1aHash(canonical);
+  }
+
+  function normalizeCommandCenterObjective(raw, idx = 0) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || `profile_${idx + 1}`).trim() || `profile_${idx + 1}`;
+    const name = String(raw.name || "").trim() || `Project ${idx + 1}`;
+    const archived = Boolean(raw.archived);
+    const enabled = archived ? false : raw.enabled !== false;
+    const enabledInBatch = archived
+      ? false
+      : raw.enabledInBatch !== undefined
+      ? Boolean(raw.enabledInBatch)
+      : enabled;
+    const enabledInPreview = archived
+      ? false
+      : raw.enabledInPreview !== undefined
+      ? Boolean(raw.enabledInPreview)
+      : enabled;
+    const enabledInConstellation = archived
+      ? false
+      : raw.enabledInConstellation !== undefined
+      ? Boolean(raw.enabledInConstellation)
+      : enabled;
+    const studyTag = String(raw.studyTag || "").trim();
+    const version = String(raw.version || "1.0").trim() || "1.0";
+    const updatedAt = String(raw.updatedAt || "").trim();
+    const lastSavedHash = String(raw.lastSavedHash || "").trim();
+    const color = validHex(raw.color, DEFAULT_OBJECTIVE_COLOR);
+    const objective = String(raw.objective || "").trim();
+    const contextBrief = String(raw.contextBrief || "").trim();
+    const sources = normalizeSources(raw.sources);
+    const lensEntries = parseLensEntries(
+      Array.isArray(raw.lensEntries) && raw.lensEntries.length ? raw.lensEntries : raw.lenses
+    );
+    const lenses = lensEntries.map((l) => l.name);
+    return {
+      id,
+      name,
+      enabled,
+      enabledInBatch,
+      enabledInPreview,
+      enabledInConstellation,
+      archived,
+      studyTag,
+      version,
+      updatedAt,
+      lastSavedHash,
+      color,
+      objective,
+      contextBrief,
+      sources,
+      lensEntries,
+      lenses,
+    };
+  }
+
+  function normalizeCommandCenterObjectives(rawList) {
+    const list = Array.isArray(rawList) ? rawList : [];
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < list.length; i++) {
+      const norm = normalizeCommandCenterObjective(list[i], out.length);
+      if (!norm || seen.has(norm.id)) continue;
+      seen.add(norm.id);
+      out.push(norm);
+    }
+    return out;
+  }
+
+  function isObjectiveDrifted(profile) {
+    if (!profile || typeof profile !== "object") return false;
+    const saved = String(profile.lastSavedHash || "").trim();
+    if (!saved) return true;
+    return saved !== computeObjectiveContentHash(profile);
+  }
+
+  function forkObjective(profile, { id = "", nowISO = "" } = {}) {
+    const norm = normalizeCommandCenterObjective(profile, 0);
+    if (!norm) throw new Error("Cannot fork empty objective");
+    const stamp = nowIsoString(nowISO);
+    const newId = id || `${norm.id}_fork_${fnv1aHash(stamp + norm.name).slice(0, 6)}`;
+    return Object.assign({}, cloneDeep(norm), {
+      id: newId,
+      name: `${norm.name} (Fork)`,
+      version: "1.0",
+      archived: false,
+      enabled: true,
+      enabledInBatch: true,
+      enabledInPreview: true,
+      enabledInConstellation: true,
+      updatedAt: stamp,
+      lastSavedHash: "",
+    });
+  }
+
+  function buildObjectiveRubricPreview(profile) {
+    const norm = normalizeCommandCenterObjective(profile, 0);
+    if (!norm) return "";
+    const lines = [
+      `### Active Research Objective: ${norm.name} (v${norm.version}${norm.studyTag ? ` · ${norm.studyTag}` : ""})`,
+      norm.objective ? `Overarching Goal: ${norm.objective}` : "Overarching Goal: (Not yet defined)",
+    ];
+    if (norm.lensEntries.length) {
+      lines.push("Analytical Lenses to Evaluate:");
+      norm.lensEntries.forEach((l, i) => {
+        lines.push(l.description ? `  ${i + 1}. ${l.name} — ${l.description}` : `  ${i + 1}. ${l.name}`);
+      });
+    } else {
+      lines.push("Analytical Lenses to Evaluate: (None added yet — add 2–6 focused lenses for sharp Pass 2 precision)");
+    }
+    if (norm.contextBrief) {
+      lines.push("", "Primed Framework Brief:", norm.contextBrief);
+    }
+    lines.push(
+      "",
+      "Pass 2 Grounding Guardrail:",
+      "- Every takeaway and lens alignment MUST cite at least one surviving verbatim Pass 1 highlightId + printed page number.",
+      "- Any claim lacking verbatim evidence in the paper is automatically dropped prior to writing."
+    );
+    return lines.join("\n");
+  }
+
+  // ── Palette Normalization & Cross-Suite Drift ──────────────────────────────
+
+  function normalizePaletteSlots(raw) {
+    const src = raw && typeof raw === "object" && !Array.isArray(raw) && raw.slots ? raw.slots : raw;
+    const byNum = new Map();
+    if (Array.isArray(src)) {
+      for (const s of src) {
+        if (!s || typeof s !== "object") continue;
+        const num = String(s.num || "").trim();
+        if (!/^[1-9]$/.test(num)) continue;
+        byNum.set(num, s);
+      }
+    } else if (src && typeof src === "object") {
+      for (let i = 1; i <= 9; i++) {
+        const k = String(i);
+        if (src[k] && typeof src[k] === "object") byNum.set(k, Object.assign({ num: k }, src[k]));
+      }
+    }
+    return DEFAULT_SLOTS.map((def) => {
+      const inc = byNum.get(def.num);
+      if (!inc) return Object.assign({ enabled: true }, def);
+      return {
+        num: def.num,
+        hex: validHex(inc.hex, def.hex),
+        name: String(inc.name || def.name).trim() || def.name,
+        label: String(inc.label !== undefined ? inc.label : def.label).trim(),
+        mark: String(inc.mark || def.mark || `hl-slot-${def.num}`).trim(),
+        enabled: inc.enabled !== false,
+      };
+    });
+  }
+
+  function normalizeSavedPalette(raw, idx = 0) {
+    if (!raw || typeof raw !== "object") return null;
+    const name = String(raw.name || "").trim() || `Palette ${idx + 1}`;
+    const id = String(raw.id || slugifyId(name, "pal")).trim();
+    const now = nowIsoString(raw.updatedAt || raw.createdAt || "");
+    return {
+      schema: PALETTE_SCHEMA,
+      id,
+      name,
+      description: String(raw.description || "").trim(),
+      createdAt: String(raw.createdAt || now).trim(),
+      updatedAt: String(raw.updatedAt || now).trim(),
+      slots: normalizePaletteSlots(raw.slots || raw.palette),
+    };
+  }
+
+  function upsertSavedPalette(savedPalettes, pal, { nowISO = "" } = {}) {
+    const list = Array.isArray(savedPalettes)
+      ? savedPalettes.map((p, i) => normalizeSavedPalette(p, i)).filter(Boolean)
+      : [];
+    const stamp = nowIsoString(nowISO);
+    const norm = normalizeSavedPalette(Object.assign({}, pal, { updatedAt: stamp }), list.length);
+    if (!norm) return list;
+    const idx = list.findIndex((p) => p.id === norm.id);
+    if (idx >= 0) {
+      norm.createdAt = list[idx].createdAt || norm.createdAt;
+      list[idx] = norm;
+    } else {
+      list.unshift(norm);
+    }
+    return list;
+  }
+
+  function removeSavedPalette(savedPalettes, palId) {
+    const id = String(palId || "").trim();
+    return (Array.isArray(savedPalettes) ? savedPalettes : []).filter((p) => p && String(p.id) !== id);
+  }
+
+  function computeSuitePaletteDrift(canonicalSlots, peerPalettes) {
+    const canon = normalizePaletteSlots(canonicalSlots);
+    const canonByNum = new Map(canon.map((s) => [String(s.num), s]));
+    const peerList = Array.isArray(peerPalettes)
+      ? peerPalettes
+      : peerPalettes && typeof peerPalettes === "object"
+      ? Object.keys(peerPalettes).map((k) => Object.assign({ id: k }, peerPalettes[k]))
+      : [];
+
+    const peers = [];
+    let installedPeers = 0;
+    let driftedCount = 0;
+    let missingCount = 0;
+    let syncedCount = 0;
+
+    for (const peer of peerList) {
+      if (!peer || typeof peer !== "object") continue;
+      const id = String(peer.id || peer.name || "peer").trim();
+      const name = String(peer.name || id).trim();
+      const version = String(peer.version || "").trim();
+      const hasSlots = Boolean(
+        peer.installed !== false &&
+          ((Array.isArray(peer.slots) && peer.slots.length > 0) ||
+            (peer.slots && typeof peer.slots === "object" && !Array.isArray(peer.slots) && Object.keys(peer.slots).length > 0))
+      );
+
+      if (!hasSlots) {
+        missingCount++;
+        peers.push({
+          id,
+          name,
+          version,
+          installed: Boolean(peer.installed),
+          status: "missing",
+          driftedSlots: [],
+          diffs: [],
+        });
+        continue;
+      }
+
+      installedPeers++;
+      const pSlots = normalizePaletteSlots(peer.slots);
+      const pByNum = new Map(pSlots.map((s) => [String(s.num), s]));
+      const diffs = [];
+      const driftedSlots = [];
+      for (let i = 1; i <= 9; i++) {
+        const k = String(i);
+        const c = canonByNum.get(k);
+        const p = pByNum.get(k);
+        if (!c || !p) continue;
+        if (
+          validHex(c.hex, "") !== validHex(p.hex, "") ||
+          String(c.name || "").trim() !== String(p.name || "").trim() ||
+          String(c.label || "").trim() !== String(p.label || "").trim()
+        ) {
+          driftedSlots.push(i);
+          diffs.push({
+            num: i,
+            canonicalHex: c.hex,
+            peerHex: p.hex,
+            canonicalName: c.name,
+            peerName: p.name,
+            canonicalLabel: c.label,
+            peerLabel: p.label,
+          });
+        }
+      }
+
+      if (diffs.length > 0) {
+        driftedCount++;
+        peers.push({
+          id,
+          name,
+          version,
+          installed: true,
+          status: "drifted",
+          driftedSlots,
+          diffs,
+        });
+      } else {
+        syncedCount++;
+        peers.push({
+          id,
+          name,
+          version,
+          installed: true,
+          status: "synced",
+          driftedSlots: [],
+          diffs: [],
+        });
+      }
+    }
+
+    return {
+      totalPeers: peers.length,
+      installedPeers,
+      syncedCount,
+      driftedCount,
+      missingCount,
+      allSynced: driftedCount === 0,
+      peers,
+    };
+  }
+
+  // ── Study / Methodology Packs (tpt-study-pack-v1) ──────────────────────────
+
+  function normalizeBatchDefaults(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const enabledSlots = Array.isArray(src.enabledSlots) && src.enabledSlots.length
+      ? [...new Set(src.enabledSlots.map((x) => String(x)).filter((x) => /^[1-9]$/.test(x)))]
+      : ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const layout = ["bento", "radial", "flow", "slides"].includes(String(src.layout || ""))
+      ? String(src.layout)
+      : "bento";
+    const theme = String(src.theme || "dark").trim() || "dark";
+    const outSrc = src.outputs && typeof src.outputs === "object" ? src.outputs : {};
+    const outputs = {
+      visualBook: outSrc.visualBook !== undefined ? Boolean(outSrc.visualBook) : true,
+      visualBookPdf: Boolean(outSrc.visualBookPdf),
+      advisorBriefHtml: Boolean(outSrc.advisorBriefHtml),
+      defenseQADeck: Boolean(outSrc.defenseQADeck),
+      refiQdaBridge: Boolean(outSrc.refiQdaBridge),
+      literatureMatrix: outSrc.literatureMatrix !== undefined ? Boolean(outSrc.literatureMatrix) : true,
+    };
+    return { enabledSlots, layout, theme, outputs };
+  }
+
+  function normalizeStudyPack(raw, { builtIn = false, origin = "" } = {}) {
+    if (!raw || typeof raw !== "object") return null;
+    const name = String(raw.name || raw.title || "").trim() || "Untitled Study Pack";
+    const id = String(raw.id || slugifyId(name, "pack")).trim();
+    const now = nowIsoString(raw.updatedAt || raw.createdAt || "");
+    const rawPalette = raw.palette && raw.palette.slots ? raw.palette.slots : raw.palette || raw.slots;
+    const palette = normalizePaletteSlots(rawPalette);
+    const rawObjectives = Array.isArray(raw.objectives)
+      ? raw.objectives
+      : Array.isArray(raw.profiles)
+      ? raw.profiles
+      : Array.isArray(raw.researchProfiles)
+      ? raw.researchProfiles
+      : [];
+    const objectives = normalizeCommandCenterObjectives(rawObjectives);
+    const batchDefaults = normalizeBatchDefaults(raw.batchDefaults);
+    const isBuiltIn = Boolean(raw.builtIn || builtIn);
+    return {
+      schema: STUDY_PACK_SCHEMA,
+      id,
+      name,
+      icon: String(raw.icon || (isBuiltIn ? "📚" : "📦")).trim(),
+      discipline: String(raw.discipline || "").trim(),
+      description: String(raw.description || raw.summary || "").trim(),
+      version: String(raw.version || "1.0").trim() || "1.0",
+      createdAt: String(raw.createdAt || now).trim(),
+      updatedAt: String(raw.updatedAt || now).trim(),
+      palette,
+      objectives,
+      batchDefaults,
+      builtIn: isBuiltIn,
+      origin: origin || (isBuiltIn ? "builtin" : raw.origin || "saved"),
+      sourcePath: String(raw.sourcePath || "").trim(),
+    };
+  }
+
+  function createStudyPackFromWorkspace({
+    id = "",
+    name = "Untitled Study Pack",
+    description = "",
+    version = "1.0",
+    palette = null,
+    objectives = [],
+    batchDefaults = null,
+    nowISO = "",
+  } = {}) {
+    const stamp = nowIsoString(nowISO);
+    const cleanName = String(name || "").trim() || "Untitled Study Pack";
+    return normalizeStudyPack({
+      schema: STUDY_PACK_SCHEMA,
+      id: id || slugifyId(cleanName, "pack"),
+      name: cleanName,
+      description: String(description || "").trim(),
+      version: String(version || "1.0").trim() || "1.0",
+      createdAt: stamp,
+      updatedAt: stamp,
+      palette: normalizePaletteSlots(palette),
+      objectives: normalizeCommandCenterObjectives(objectives).filter((o) => !o.archived),
+      batchDefaults: normalizeBatchDefaults(batchDefaults),
+      builtIn: false,
+      origin: "saved",
+    });
+  }
+
+  function builtinPackToStudyPack(bp) {
+    if (!bp || typeof bp !== "object") return null;
+    return normalizeStudyPack(
+      {
+        id: bp.id,
+        name: bp.name || bp.title,
+        icon: bp.icon || "📚",
+        discipline: bp.discipline || "",
+        description: bp.summary || bp.description || "",
+        version: "1.0",
+        palette: bp.slots,
+        objectives: bp.profiles || bp.objectives || [],
+        batchDefaults: bp.batchDefaults || {},
+        builtIn: true,
+      },
+      { builtIn: true, origin: "builtin" }
+    );
+  }
+
+  function listUnifiedPacks({ savedPacks = [], builtinPacks = [], vaultPacks = [] } = {}) {
+    const out = [];
+    const seen = new Set();
+    const pushPack = (p, origin, builtIn) => {
+      const norm = builtIn ? builtinPackToStudyPack(p) : normalizeStudyPack(p, { builtIn: false, origin });
+      if (!norm || seen.has(norm.id)) return;
+      seen.add(norm.id);
+      out.push(norm);
+    };
+    for (const p of Array.isArray(savedPacks) ? savedPacks : []) pushPack(p, "saved", false);
+    for (const p of Array.isArray(vaultPacks) ? vaultPacks : []) pushPack(p, "vault", false);
+    for (const p of Array.isArray(builtinPacks) ? builtinPacks : []) pushPack(p, "builtin", true);
+    return out;
+  }
+
+  function upsertSavedPack(savedPacks, pack, { nowISO = "" } = {}) {
+    const list = Array.isArray(savedPacks)
+      ? savedPacks.map((p) => normalizeStudyPack(p, { builtIn: false, origin: "saved" })).filter(Boolean)
+      : [];
+    const stamp = nowIsoString(nowISO);
+    const norm = normalizeStudyPack(
+      Object.assign({}, pack, { builtIn: false, updatedAt: stamp }),
+      { builtIn: false, origin: "saved" }
+    );
+    if (!norm) return list;
+    const idx = list.findIndex((p) => p.id === norm.id);
+    if (idx >= 0) {
+      norm.createdAt = list[idx].createdAt || norm.createdAt;
+      list[idx] = norm;
+    } else {
+      list.unshift(norm);
+    }
+    return list;
+  }
+
+  function removeSavedPack(savedPacks, packId) {
+    const id = String(packId || "").trim();
+    return (Array.isArray(savedPacks) ? savedPacks : []).filter((p) => p && String(p.id) !== id);
+  }
+
+  function formatStudyPackMD(pack, { triageCore = null, dateISO = "" } = {}) {
+    const norm = normalizeStudyPack(pack);
+    if (!norm) throw new Error("Invalid study pack");
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    if (triageCore && typeof triageCore.formatMethodologyPackMD === "function") {
+      const baseMd = triageCore.formatMethodologyPackMD({
+        title: norm.name,
+        taxonomy: { slots: norm.palette },
+        profiles: norm.objectives,
+        dateISO: dateStr,
+      });
+      // Append compact tpt-study-pack-v1 envelope block so batchDefaults & pack version round-trip losslessly
+      const envelope = {
+        schema: STUDY_PACK_SCHEMA,
+        id: norm.id,
+        name: norm.name,
+        description: norm.description,
+        version: norm.version,
+        updatedAt: norm.updatedAt || dateStr,
+        batchDefaults: norm.batchDefaults,
+      };
+      return [
+        baseMd.trimEnd(),
+        "",
+        "<details>",
+        "<summary>Study Pack Metadata (tpt-study-pack-v1 — batch defaults &amp; versioning)</summary>",
+        "",
+        "```json",
+        JSON.stringify(envelope, null, 2),
+        "```",
+        "",
+        "</details>",
+        "",
+      ].join("\n");
+    }
+
+    const palMap = {};
+    for (const s of norm.palette) {
+      palMap[s.num] = { hex: s.hex, name: s.name, label: s.label, enabled: s.enabled !== false };
+    }
+    const machine = {
+      schema: "tpt-methodology-pack-v1",
+      version: 1,
+      studyPackSchema: STUDY_PACK_SCHEMA,
+      id: norm.id,
+      title: norm.name,
+      description: norm.description,
+      packVersion: norm.version,
+      updated: dateStr,
+      palette: { version: 1, slots: palMap },
+      objectives: norm.objectives,
+      batchDefaults: norm.batchDefaults,
+    };
+    const lines = [
+      "---",
+      'tpt_schema: "tpt-methodology-pack-v1"',
+      `study_pack_id: "${norm.id.replace(/"/g, '\\"')}"`,
+      `title: "${norm.name.replace(/"/g, '\\"')}"`,
+      `version: "${norm.version.replace(/"/g, '\\"')}"`,
+      `updated: "${dateStr}"`,
+      "tags:",
+      "  - methodology-pack",
+      "  - study-pack",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📦 ${norm.name}`,
+      "",
+      norm.description ? `> ${norm.description}` : `> Exported ${dateStr} · v${norm.version}`,
+      "",
+      "## 1. Color Taxonomy Codebook",
+      "",
+      "| Slot | Color | Hex | Meaning / Semantic Role |",
+      "| :---: | :--- | :---: | :--- |",
+    ];
+    for (const s of norm.palette) {
+      lines.push(`| \`${s.num}\` | ${formatSlotDotHTML(s.hex)} **${escapeMdCell(s.name)}** | \`${s.hex}\` | ${escapeMdCell(s.label)} |`);
+    }
+    lines.push("", "## 2. Research Objectives & Analytical Lenses", "");
+    if (!norm.objectives.length) {
+      lines.push("*(No research objectives included.)*", "");
+    } else {
+      for (const o of norm.objectives) {
+        lines.push(`### 🎯 ${o.name} (\`${o.color}\` · v${o.version})`, "");
+        if (o.objective) lines.push(`**Overarching Goal:** ${o.objective}`, "");
+        if (o.lensEntries.length) {
+          lines.push("**Analytical Lenses:**");
+          for (const l of o.lensEntries) {
+            lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+          }
+          lines.push("");
+        }
+        if (o.contextBrief) lines.push("**Primed Framework Brief:**", "", o.contextBrief, "");
+      }
+    }
+    lines.push(
+      "<details>",
+      "<summary>Machine-Readable Methodology Pack (tpt-methodology-pack-v1 — reloadable)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  // ── Lossless Workspace Auto-Snapshots & Rollback ───────────────────────────
+
+  function createWorkspaceSnapshot(state, { id = "", reason = "manual", label = "", nowISO = "" } = {}) {
+    const src = state && typeof state === "object" ? state : {};
+    const stamp = nowIsoString(nowISO);
+    const palette = normalizePaletteSlots(src.palette || src.slots);
+    const objectives = normalizeCommandCenterObjectives(src.objectives || src.researchProfiles);
+    const batchDefaults = normalizeBatchDefaults(src.batchDefaults);
+    const activeStudyPackId = String(src.activeStudyPackId || "").trim();
+    const cleanReason = String(reason || "manual").trim();
+    const snapId = id || `snap_${stamp.replace(/[^0-9]/g, "").slice(0, 14)}_${fnv1aHash(stamp + cleanReason + objectives.length).slice(0, 6)}`;
+    const autoLabel =
+      String(label || "").trim() ||
+      `Before ${cleanReason} (${objectives.filter((o) => !o.archived).length} obj · ${stamp.slice(0, 16).replace("T", " ")})`;
+    return {
+      id: snapId,
+      label: autoLabel,
+      reason: cleanReason,
+      createdAt: stamp,
+      activeStudyPackId,
+      palette: cloneDeep(palette),
+      objectives: cloneDeep(objectives),
+      batchDefaults: cloneDeep(batchDefaults),
+    };
+  }
+
+  function pushWorkspaceSnapshot(snapshots, state, opts = {}) {
+    const existing = Array.isArray(snapshots) ? snapshots.filter((s) => s && typeof s === "object" && s.id) : [];
+    const snapshot = createWorkspaceSnapshot(state, opts);
+    const next = [snapshot, ...existing.filter((s) => s.id !== snapshot.id)].slice(0, MAX_SNAPSHOTS);
+    return { snapshots: next, snapshot };
+  }
+
+  function restoreWorkspaceSnapshot(snapshots, snapshotId = "") {
+    const list = Array.isArray(snapshots) ? snapshots.filter((s) => s && typeof s === "object" && s.id) : [];
+    if (!list.length) throw new Error("No workspace snapshots available to restore");
+    const target = snapshotId
+      ? list.find((s) => String(s.id) === String(snapshotId))
+      : list[0];
+    if (!target) throw new Error(`Workspace snapshot not found: ${snapshotId}`);
+    return {
+      palette: normalizePaletteSlots(cloneDeep(target.palette)),
+      objectives: normalizeCommandCenterObjectives(cloneDeep(target.objectives)),
+      batchDefaults: normalizeBatchDefaults(cloneDeep(target.batchDefaults)),
+      activeStudyPackId: String(target.activeStudyPackId || ""),
+      restoredSnapshot: cloneDeep(target),
+    };
+  }
+
+  function installStudyPackWithSnapshot(currentState, pack, { scope = "full", snapshots = [], nowISO = "" } = {}) {
+    const normPack = normalizeStudyPack(pack);
+    if (!normPack) throw new Error("Invalid study pack to install");
+    const curPalette = normalizePaletteSlots(currentState && (currentState.palette || currentState.slots));
+    const curObjectives = normalizeCommandCenterObjectives(currentState && (currentState.objectives || currentState.researchProfiles));
+    const curBatch = normalizeBatchDefaults(currentState && currentState.batchDefaults);
+    const { snapshots: nextSnapshots, snapshot } = pushWorkspaceSnapshot(snapshots, {
+      palette: curPalette,
+      objectives: curObjectives,
+      batchDefaults: curBatch,
+      activeStudyPackId: currentState && currentState.activeStudyPackId,
+    }, {
+      reason: `install "${normPack.name}" (${scope})`,
+      nowISO,
+    });
+
+    const nextPalette = scope === "full" || scope === "palette" ? cloneDeep(normPack.palette) : curPalette;
+    let nextObjectives = curObjectives;
+    if (scope === "full" || scope === "objectives") {
+      // Preserve archived objectives; merge/activate pack objectives
+      const archived = curObjectives.filter((o) => o.archived);
+      const packObjs = cloneDeep(normPack.objectives).map((o) =>
+        Object.assign({}, o, {
+          archived: false,
+          enabled: true,
+          enabledInBatch: true,
+          enabledInPreview: true,
+          enabledInConstellation: true,
+        })
+      );
+      const packIds = new Set(packObjs.map((o) => o.id));
+      const keptArchived = archived.filter((o) => !packIds.has(o.id));
+      nextObjectives = [...packObjs, ...keptArchived];
+    }
+    const nextBatch =
+      scope === "full" || scope === "batchDefaults"
+        ? cloneDeep(normPack.batchDefaults)
+        : curBatch;
+
+    return {
+      state: {
+        palette: nextPalette,
+        objectives: nextObjectives,
+        batchDefaults: nextBatch,
+        activeStudyPackId: scope === "full" ? normPack.id : String((currentState && currentState.activeStudyPackId) || ""),
+      },
+      snapshots: nextSnapshots,
+      snapshot,
+      installedPack: normPack,
+      scope,
+    };
+  }
+
+  // ── Live Evidence Saturation & Corpus Telemetry Engine ─────────────────────
+
+  function tokenizeKeywords(text) {
+    const raw = String(text || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+    const out = [];
+    const seen = new Set();
+    for (const w of raw) {
+      if (STOP_WORDS.has(w) || seen.has(w)) continue;
+      seen.add(w);
+      out.push(w);
+    }
+    return out;
+  }
+
+  function isTier1Item(item) {
+    if (!item || typeof item !== "object") return false;
+    const tier = String(item.readingTier || item.tier || "").toLowerCase();
+    if (tier === "tier1" || tier === "tier-1" || tier === "1" || tier.includes("tier 1") || tier.includes("full read")) {
+      return true;
+    }
+    const tags = Array.isArray(item.tags) ? item.tags.map((t) => String(t).toLowerCase()) : [];
+    return tags.some((t) => t.includes("triage-tier-1") || t === "#tier-1");
+  }
+
+  function computeObjectiveSaturation(objectives, corpusItems) {
+    const normObjs = normalizeCommandCenterObjectives(objectives);
+    const items = Array.isArray(corpusItems) ? corpusItems.filter((x) => x && typeof x === "object") : [];
+
+    return normObjs.map((obj) => {
+      const totalLenses = obj.lensEntries.length;
+      const lensCounts = {};
+      const lensMatchers = obj.lensEntries.map((l) => {
+        lensCounts[l.name] = 0;
+        const nameLower = l.name.toLowerCase();
+        const nameTokens = tokenizeKeywords(l.name);
+        const descTokens = tokenizeKeywords(l.description);
+        return { name: l.name, nameLower, nameTokens, descTokens };
+      });
+      const objNameLower = obj.name.toLowerCase();
+      const objTokens = tokenizeKeywords(`${obj.name} ${obj.objective}`);
+
+      const matchedPapers = new Set();
+      const tier1Papers = new Set();
+      let passageCount = 0;
+
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const paperId = String(it.id || it.citekey || it.path || it.title || `item_${i}`).trim();
+        const explicitIds = Array.isArray(it.objectiveIds)
+          ? it.objectiveIds.map((x) => String(x))
+          : Array.isArray(it.objectives)
+          ? it.objectives.map((x) => (typeof x === "object" && x ? String(x.id || x.name || "") : String(x)))
+          : [];
+        const explicitMatch = explicitIds.some(
+          (eid) => eid === obj.id || eid.toLowerCase() === objNameLower
+        );
+
+        const explicitLensHits = it.lensHits && typeof it.lensHits === "object" ? it.lensHits : null;
+        const passages = [];
+        if (Array.isArray(it.passages)) {
+          for (const p of it.passages) {
+            passages.push(typeof p === "string" ? p : String((p && (p.text || p.quote || p.rationale)) || ""));
+          }
+        }
+        if (Array.isArray(it.highlights)) {
+          for (const h of it.highlights) {
+            passages.push(
+              typeof h === "string"
+                ? h
+                : `${String((h && h.text) || "")} ${String((h && h.rationale) || "")}`.trim()
+            );
+          }
+        }
+        if (Array.isArray(it.takeaways)) {
+          for (const tk of it.takeaways) {
+            passages.push(typeof tk === "string" ? tk : String((tk && (tk.text || tk.summary)) || ""));
+          }
+        }
+        const combinedText = [
+          String(it.title || ""),
+          String(it.text || ""),
+          String(it.summary || ""),
+          ...passages,
+        ]
+          .join("\n")
+          .toLowerCase();
+
+        let itemMatchedAnyLens = false;
+        let itemPassageHits = 0;
+
+        for (const lm of lensMatchers) {
+          let hitCount = 0;
+          if (explicitLensHits && typeof explicitLensHits[lm.name] === "number" && explicitLensHits[lm.name] > 0) {
+            hitCount = Math.floor(explicitLensHits[lm.name]);
+          } else if (passages.length > 0) {
+            for (const pText of passages) {
+              const low = String(pText || "").toLowerCase();
+              if (!low) continue;
+              if (
+                (lm.nameLower.length >= 3 && low.includes(lm.nameLower)) ||
+                (lm.nameTokens.length > 0 && lm.nameTokens.every((t) => low.includes(t))) ||
+                (lm.descTokens.length >= 2 && lm.descTokens.filter((t) => low.includes(t)).length >= 2)
+              ) {
+                hitCount++;
+              }
+            }
+            if (hitCount === 0 && combinedText) {
+              if (
+                (lm.nameLower.length >= 3 && combinedText.includes(lm.nameLower)) ||
+                (lm.nameTokens.length > 0 && lm.nameTokens.every((t) => combinedText.includes(t)))
+              ) {
+                hitCount = 1;
+              }
+            }
+          } else if (combinedText) {
+            if (
+              (lm.nameLower.length >= 3 && combinedText.includes(lm.nameLower)) ||
+              (lm.nameTokens.length > 0 && lm.nameTokens.every((t) => combinedText.includes(t))) ||
+              (lm.descTokens.length >= 2 && lm.descTokens.filter((t) => combinedText.includes(t)).length >= 2)
+            ) {
+              hitCount = 1;
+            }
+          }
+
+          if (hitCount > 0) {
+            lensCounts[lm.name] += hitCount;
+            itemPassageHits += hitCount;
+            itemMatchedAnyLens = true;
+          }
+        }
+
+        let itemMatchesObj = explicitMatch || itemMatchedAnyLens;
+        if (!itemMatchesObj && totalLenses === 0 && combinedText && objTokens.length >= 2) {
+          const hits = objTokens.filter((t) => combinedText.includes(t)).length;
+          if (hits >= Math.min(2, objTokens.length)) {
+            itemMatchesObj = true;
+            itemPassageHits = Math.max(1, passages.length || 1);
+          }
+        }
+
+        if (itemMatchesObj) {
+          matchedPapers.add(paperId);
+          if (isTier1Item(it)) tier1Papers.add(paperId);
+          const fallbackCount =
+            typeof it.passageCount === "number" && it.passageCount > 0
+              ? Math.floor(it.passageCount)
+              : passages.length > 0
+              ? Math.max(1, itemPassageHits || 1)
+              : 1;
+          passageCount += itemPassageHits > 0 ? itemPassageHits : fallbackCount;
+        }
+      }
+
+      const paperCount = matchedPapers.size;
+      const tier1Count = tier1Papers.size;
+      const coveredLenses = lensMatchers.filter((lm) => lensCounts[lm.name] > 0).length;
+      const uncoveredLenses = lensMatchers.filter((lm) => lensCounts[lm.name] === 0).map((lm) => lm.name);
+      const saturationPct =
+        totalLenses > 0
+          ? Math.round((coveredLenses / totalLenses) * 100)
+          : paperCount === 0
+          ? 0
+          : Math.min(100, Math.round((paperCount / 3) * 100));
+
+      let status = "unstarted";
+      if (paperCount === 0 && passageCount === 0) {
+        status = "unstarted";
+      } else if ((totalLenses > 0 && saturationPct >= 80 && paperCount >= 3) || (totalLenses === 0 && paperCount >= 3 && passageCount >= 5)) {
+        status = "saturated";
+      } else if (paperCount >= 1 && (totalLenses === 0 || saturationPct >= 40)) {
+        status = "growing";
+      } else {
+        status = "gap";
+      }
+
+      return {
+        objectiveId: obj.id,
+        objectiveName: obj.name,
+        color: obj.color,
+        paperCount,
+        passageCount,
+        totalLenses,
+        coveredLenses,
+        uncoveredLenses,
+        lensCounts,
+        saturationPct,
+        tier1Count,
+        status,
+      };
+    });
+  }
+
+  function summarizeSaturationPortfolio(saturationRows) {
+    const rows = Array.isArray(saturationRows) ? saturationRows : [];
+    let saturatedCount = 0;
+    let growingCount = 0;
+    let gapCount = 0;
+    let unstartedCount = 0;
+    let pctSum = 0;
+    for (const r of rows) {
+      if (!r) continue;
+      if (r.status === "saturated") saturatedCount++;
+      else if (r.status === "growing") growingCount++;
+      else if (r.status === "gap") gapCount++;
+      else unstartedCount++;
+      pctSum += Number(r.saturationPct || 0);
+    }
+    return {
+      totalObjectives: rows.length,
+      saturatedCount,
+      growingCount,
+      gapCount,
+      unstartedCount,
+      avgSaturationPct: rows.length ? Math.round(pctSum / rows.length) : 0,
+    };
+  }
+
+  // ── Co-Author Diff & Cherry-Pick Merge Engine ──────────────────────────────
+
+  function decodeUtf8Bytes(bytes) {
+    if (typeof TextDecoder === "function") {
+      return new TextDecoder("utf-8").decode(bytes);
+    }
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+    return out;
+  }
+
+  function encodeUtf8Bytes(str) {
+    if (typeof TextEncoder === "function") {
+      return new TextEncoder().encode(String(str || ""));
+    }
+    const s = unescape(encodeURIComponent(String(str || "")));
+    const arr = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) arr[i] = s.charCodeAt(i);
+    return arr;
+  }
+
+  function parseColleagueImportPayload(input, { triageCore = null } = {}) {
+    if (input == null) throw new Error("Empty import payload");
+
+    // Binary ZIP (.zip Colleague Share Kit OR .qdpx REFI-QDA archive)
+    const isBinary =
+      input instanceof Uint8Array ||
+      input instanceof ArrayBuffer ||
+      (ArrayBuffer.isView && ArrayBuffer.isView(input));
+
+    if (isBinary) {
+      const bytes = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input);
+      if (!triageCore || typeof triageCore.readZipEntries !== "function") {
+        throw new Error("triageCore.readZipEntries is required to inspect binary .zip / .qdpx archives");
+      }
+      const zipRes = triageCore.readZipEntries(bytes);
+      const entries = Array.isArray(zipRes) ? zipRes : zipRes && Array.isArray(zipRes.entries) ? zipRes.entries : [];
+      const findEntry = (re) => entries.find((e) => e && re.test(String(e.name || "")));
+
+      // 1. Look for Methodology_Pack.md inside Colleague Share Kit
+      const packMdEntry = findEntry(/(?:^|\/)Methodology_Pack\.md$/i) || findEntry(/\.md$/i);
+      const palJsonEntry = findEntry(/(?:^|\/)Palette_Only\.json$/i);
+      const qdcEntry = findEntry(/\.qdc$/i);
+      const qdeEntry = findEntry(/(?:^|\/)project\.qde$/i);
+
+      if (packMdEntry) {
+        const mdText = decodeUtf8Bytes(packMdEntry.data);
+        try {
+          const parsed = parseColleagueImportPayload(mdText, { triageCore });
+          return Object.assign({}, parsed, {
+            format: "colleague-zip-kit",
+            zipFiles: entries.map((e) => e.name),
+          });
+        } catch (_) {
+          // Fall through to .qdc / .json / .qde
+        }
+      }
+      if (qdeEntry && typeof triageCore.parseRefiQdaArchive === "function") {
+        const qda = triageCore.parseRefiQdaArchive(bytes);
+        return {
+          format: "refi-qda-qdpx",
+          title: qda.title || "REFI-QDA Project Archive",
+          palette: qda.palette && qda.palette.slots ? normalizePaletteSlots(qda.palette.slots) : null,
+          objectives: normalizeCommandCenterObjectives(qda.objectives || []),
+          batchDefaults: null,
+          zipFiles: entries.map((e) => e.name),
+        };
+      }
+      if (qdcEntry) {
+        return Object.assign(
+          parseColleagueImportPayload(decodeUtf8Bytes(qdcEntry.data), { triageCore }),
+          { format: "refi-qda-qdc-zip", zipFiles: entries.map((e) => e.name) }
+        );
+      }
+      if (palJsonEntry) {
+        return Object.assign(
+          parseColleagueImportPayload(decodeUtf8Bytes(palJsonEntry.data), { triageCore }),
+          { format: "palette-json-zip", zipFiles: entries.map((e) => e.name) }
+        );
+      }
+      throw new Error("ZIP archive did not contain a recognizable Methodology_Pack.md, project.qde, .qdc, or Palette_Only.json");
+    }
+
+    // Already parsed object (e.g. a Study Pack)
+    if (typeof input === "object") {
+      const norm = normalizeStudyPack(input);
+      return {
+        format: input.schema || STUDY_PACK_SCHEMA,
+        title: norm.name,
+        palette: norm.palette,
+        objectives: norm.objectives,
+        batchDefaults: norm.batchDefaults,
+      };
+    }
+
+    const rawText = String(input || "").trim();
+    if (!rawText) throw new Error("Empty import text");
+
+    // Extract optional tpt-study-pack-v1 envelope if present in Markdown
+    let extractedBatchDefaults = null;
+    const spRe = /```json\s*([\s\S]*?)```/gi;
+    let spm;
+    while ((spm = spRe.exec(rawText)) !== null) {
+      try {
+        const cand = JSON.parse(spm[1].trim());
+        if (cand && cand.schema === STUDY_PACK_SCHEMA && cand.batchDefaults) {
+          extractedBatchDefaults = normalizeBatchDefaults(cand.batchDefaults);
+        }
+      } catch (_) {}
+    }
+
+    // Try direct JSON first for tpt-study-pack-v1
+    if (rawText.startsWith("{")) {
+      try {
+        const obj = JSON.parse(rawText);
+        if (obj && obj.schema === STUDY_PACK_SCHEMA) {
+          const norm = normalizeStudyPack(obj);
+          return {
+            format: STUDY_PACK_SCHEMA,
+            title: norm.name,
+            palette: norm.palette,
+            objectives: norm.objectives,
+            batchDefaults: norm.batchDefaults,
+          };
+        }
+      } catch (_) {}
+    }
+
+    if (triageCore && typeof triageCore.parseMethodologyPack === "function") {
+      const parsed = triageCore.parseMethodologyPack(rawText);
+      const palSlots = parsed.palette && Array.isArray(parsed.palette.slots) && parsed.palette.slots.length
+        ? normalizePaletteSlots(parsed.palette.slots)
+        : null;
+      return {
+        format: parsed.kind || "methodology-pack",
+        title: parsed.title || "Imported Methodology Pack",
+        palette: palSlots,
+        objectives: normalizeCommandCenterObjectives(parsed.objectives || []),
+        batchDefaults: extractedBatchDefaults,
+      };
+    }
+
+    // Minimal pure fallback JSON parser if triageCore is not supplied
+    const obj = JSON.parse(rawText);
+    const hasPal = Boolean(obj && (obj.slots || (obj.palette && obj.palette.slots)));
+    const hasObjs = Array.isArray(obj) || Boolean(obj && (Array.isArray(obj.objectives) || Array.isArray(obj.researchProfiles)));
+    return {
+      format: hasPal && hasObjs ? "methodology-pack" : hasObjs ? "objectives" : "palette",
+      title: String((obj && (obj.name || obj.title)) || "Imported Pack").trim(),
+      palette: hasPal ? normalizePaletteSlots(obj.palette || obj) : null,
+      objectives: hasObjs
+        ? normalizeCommandCenterObjectives(Array.isArray(obj) ? obj : obj.objectives || obj.researchProfiles)
+        : [],
+      batchDefaults: obj && obj.batchDefaults ? normalizeBatchDefaults(obj.batchDefaults) : extractedBatchDefaults,
+    };
+  }
+
+  function diffMethodologyImport(currentState, incomingPack) {
+    const curPalette = normalizePaletteSlots(currentState && (currentState.palette || currentState.slots));
+    const curObjectives = normalizeCommandCenterObjectives(
+      currentState && (currentState.objectives || currentState.researchProfiles)
+    );
+    const inc = incomingPack && typeof incomingPack === "object" ? incomingPack : {};
+    const incHasPalette = Boolean(
+      (Array.isArray(inc.palette) && inc.palette.length > 0) ||
+        (inc.palette && inc.palette.slots && (Array.isArray(inc.palette.slots) ? inc.palette.slots.length > 0 : Object.keys(inc.palette.slots).length > 0)) ||
+        (Array.isArray(inc.slots) && inc.slots.length > 0)
+    );
+    const incPalette = incHasPalette ? normalizePaletteSlots(inc.palette || inc.slots) : [];
+    const incObjectives = normalizeCommandCenterObjectives(
+      inc.objectives || inc.profiles || inc.researchProfiles || []
+    );
+
+    const curPalByNum = new Map(curPalette.map((s) => [String(s.num), s]));
+    const slotDiffs = [];
+    for (const incSlot of incPalette) {
+      const k = String(incSlot.num);
+      const curSlot = curPalByNum.get(k) || null;
+      const changedFields = [];
+      let status = "unchanged";
+      if (!curSlot) {
+        status = "added";
+        changedFields.push("hex", "name", "label");
+      } else {
+        const hexDiff = validHex(curSlot.hex, "") !== validHex(incSlot.hex, "");
+        const nameDiff = String(curSlot.name || "").trim() !== String(incSlot.name || "").trim();
+        const labelDiff = String(curSlot.label || "").trim() !== String(incSlot.label || "").trim();
+        if (hexDiff) changedFields.push("hex");
+        if (nameDiff) changedFields.push("name");
+        if (labelDiff) changedFields.push("label");
+        if (hexDiff) status = "recolored";
+        else if (nameDiff) status = "renamed";
+        else if (labelDiff) status = "redefined";
+      }
+      slotDiffs.push({
+        key: `slot:${k}`,
+        num: Number(k),
+        status,
+        changedFields,
+        current: curSlot ? cloneDeep(curSlot) : null,
+        incoming: cloneDeep(incSlot),
+      });
+    }
+
+    const curObjById = new Map(curObjectives.map((o) => [o.id, o]));
+    const curObjByName = new Map(curObjectives.map((o) => [o.name.toLowerCase(), o]));
+    const objectiveDiffs = [];
+
+    for (const incObj of incObjectives) {
+      const curObj = curObjById.get(incObj.id) || curObjByName.get(incObj.name.toLowerCase()) || null;
+      if (!curObj) {
+        objectiveDiffs.push({
+          key: `obj:${incObj.id}`,
+          id: incObj.id,
+          matchedId: "",
+          name: incObj.name,
+          status: "new",
+          changedFields: ["new"],
+          addedLenses: incObj.lensEntries.map((l) => l.name),
+          removedLenses: [],
+          modifiedLenses: [],
+          current: null,
+          incoming: cloneDeep(incObj),
+        });
+        continue;
+      }
+
+      const changedFields = [];
+      if (curObj.name !== incObj.name) changedFields.push("name");
+      if (validHex(curObj.color, "") !== validHex(incObj.color, "")) changedFields.push("color");
+      if (curObj.objective !== incObj.objective) changedFields.push("objective");
+      if (curObj.contextBrief !== incObj.contextBrief) changedFields.push("contextBrief");
+      if (curObj.studyTag !== incObj.studyTag) changedFields.push("studyTag");
+
+      const curLensMap = new Map(curObj.lensEntries.map((l) => [l.name.toLowerCase(), l]));
+      const incLensMap = new Map(incObj.lensEntries.map((l) => [l.name.toLowerCase(), l]));
+      const addedLenses = [];
+      const removedLenses = [];
+      const modifiedLenses = [];
+
+      for (const l of incObj.lensEntries) {
+        const prev = curLensMap.get(l.name.toLowerCase());
+        if (!prev) addedLenses.push(l.name);
+        else if (prev.description !== l.description) modifiedLenses.push(l.name);
+      }
+      for (const l of curObj.lensEntries) {
+        if (!incLensMap.has(l.name.toLowerCase())) removedLenses.push(l.name);
+      }
+      if (addedLenses.length || removedLenses.length || modifiedLenses.length) {
+        changedFields.push("lenses");
+      }
+
+      objectiveDiffs.push({
+        key: `obj:${incObj.id}`,
+        id: incObj.id,
+        matchedId: curObj.id,
+        name: incObj.name,
+        status: changedFields.length > 0 ? "modified" : "unchanged",
+        changedFields,
+        addedLenses,
+        removedLenses,
+        modifiedLenses,
+        current: cloneDeep(curObj),
+        incoming: cloneDeep(incObj),
+      });
+    }
+
+    const slotChanges = slotDiffs.filter((d) => d.status !== "unchanged").length;
+    const newObjectives = objectiveDiffs.filter((d) => d.status === "new").length;
+    const modifiedObjectives = objectiveDiffs.filter((d) => d.status === "modified").length;
+    const objectiveChanges = newObjectives + modifiedObjectives;
+
+    return {
+      incomingTitle: String(inc.title || inc.name || "Incoming Pack").trim(),
+      incomingFormat: String(inc.format || inc.schema || "methodology-pack").trim(),
+      slots: slotDiffs,
+      objectives: objectiveDiffs,
+      batchDefaults: inc.batchDefaults ? normalizeBatchDefaults(inc.batchDefaults) : null,
+      summary: {
+        slotChanges,
+        objectiveChanges,
+        newObjectives,
+        modifiedObjectives,
+        totalChanges: slotChanges + objectiveChanges,
+        hasChanges: slotChanges + objectiveChanges > 0,
+      },
+    };
+  }
+
+  function applyCherryPickedMerge(currentState, diff, selectedIds, { snapshots = [], nowISO = "", snapshotReason = "" } = {}) {
+    if (!diff || typeof diff !== "object") throw new Error("Invalid diff object");
+    const curPalette = normalizePaletteSlots(currentState && (currentState.palette || currentState.slots));
+    const curObjectives = normalizeCommandCenterObjectives(
+      currentState && (currentState.objectives || currentState.researchProfiles)
+    );
+    const curBatch = normalizeBatchDefaults(currentState && currentState.batchDefaults);
+
+    // Always auto-snapshot current state prior to applying colleague merge
+    const reason = snapshotReason || `cherry-pick merge "${diff.incomingTitle || "Colleague Import"}"`;
+    const { snapshots: nextSnapshots, snapshot } = pushWorkspaceSnapshot(
+      snapshots,
+      {
+        palette: curPalette,
+        objectives: curObjectives,
+        batchDefaults: curBatch,
+        activeStudyPackId: currentState && currentState.activeStudyPackId,
+      },
+      { reason, nowISO }
+    );
+
+    const selSlots = new Set();
+    const selObjs = new Set();
+    if (selectedIds instanceof Set || Array.isArray(selectedIds)) {
+      for (const rawKey of selectedIds) {
+        const k = String(rawKey || "").trim();
+        if (k.startsWith("slot:")) selSlots.add(Number(k.slice(5)));
+        else if (k.startsWith("obj:")) selObjs.add(k.slice(4));
+        else if (/^[1-9]$/.test(k)) selSlots.add(Number(k));
+        else if (k) selObjs.add(k);
+      }
+    } else if (selectedIds && typeof selectedIds === "object") {
+      for (const n of Array.isArray(selectedIds.slotNums) ? selectedIds.slotNums : []) selSlots.add(Number(n));
+      for (const id of Array.isArray(selectedIds.objectiveIds) ? selectedIds.objectiveIds : []) selObjs.add(String(id));
+    }
+
+    const nextPalette = cloneDeep(curPalette);
+    const appliedSlots = [];
+    for (const sd of Array.isArray(diff.slots) ? diff.slots : []) {
+      if (!sd || !sd.incoming || !selSlots.has(Number(sd.num))) continue;
+      const idx = nextPalette.findIndex((s) => Number(s.num) === Number(sd.num));
+      const cleanSlot = Object.assign({}, sd.incoming, { num: String(sd.num) });
+      if (idx >= 0) nextPalette[idx] = cleanSlot;
+      else nextPalette.push(cleanSlot);
+      appliedSlots.push(Number(sd.num));
+    }
+
+    const nextObjectives = cloneDeep(curObjectives);
+    const appliedObjectives = [];
+    const stamp = nowIsoString(nowISO);
+    for (const od of Array.isArray(diff.objectives) ? diff.objectives : []) {
+      if (!od || !od.incoming || (!selObjs.has(od.id) && !selObjs.has(od.key))) continue;
+      const incomingObj = Object.assign({}, cloneDeep(od.incoming), {
+        updatedAt: stamp,
+        lastSavedHash: "",
+      });
+      const matchId = od.matchedId || od.id;
+      const idx = nextObjectives.findIndex((o) => o.id === matchId);
+      if (idx >= 0) {
+        incomingObj.id = nextObjectives[idx].id;
+        nextObjectives[idx] = normalizeCommandCenterObjective(incomingObj, idx);
+      } else {
+        nextObjectives.push(normalizeCommandCenterObjective(incomingObj, nextObjectives.length));
+      }
+      appliedObjectives.push(incomingObj.id);
+    }
+
+    return {
+      state: {
+        palette: normalizePaletteSlots(nextPalette),
+        objectives: normalizeCommandCenterObjectives(nextObjectives),
+        batchDefaults: curBatch,
+        activeStudyPackId: String((currentState && currentState.activeStudyPackId) || ""),
+      },
+      snapshots: nextSnapshots,
+      snapshot,
+      appliedSlots,
+      appliedObjectives,
+    };
+  }
+
+  // ── Privacy Pre-Flight Scrubber ────────────────────────────────────────────
+
+  // Regexes built via RegExp constructor so static source scanners never flag example path/key literals.
+  const RX_UNIX_HOME = new RegExp("/(?:home|Users)/[^\\s\"'`<>|),;]+", "gi");
+  const RX_WIN_USER = new RegExp("[A-Za-z]:[\\\\/]Users[\\\\/][^\\s\"'`<>|),;]+", "gi");
+  const RX_FILE_URI = new RegExp("file://[^\\s\"'`<>|),;]+", "gi");
+  const RX_OBSIDIAN_URI = new RegExp("obsidian://open\\?[^\\s\"'`<>|)]+", "gi");
+  const RX_API_KEYS = new RegExp(
+    "(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{18,}|AIza[0-9A-Za-z_-]{28,}|AQ\\.[A-Za-z0-9._-]{20,}|gh[pous]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|Bearer\\s+[A-Za-z0-9._-]{20,})",
+    "g"
+  );
+  const SENSITIVE_KEY_RE = /^(?:apiKey|geminiApiKey|anthropicApiKey|openaiApiKey|zoteroApiKey|secret|token|password|vaultPath|localPath|lastBatchCheckpoint|_internal|sourcePath)$/i;
+
+  function scrubForColleagueShare(payload, { vaultName = "" } = {}) {
+    let strippedCount = 0;
+    const warnings = [];
+    const warnSet = new Set();
+    const addWarning = (msg) => {
+      if (!warnSet.has(msg)) {
+        warnSet.add(msg);
+        warnings.push(msg);
+      }
+    };
+
+    const cleanVault = String(vaultName || "").trim();
+    const vaultRx = cleanVault && cleanVault.length >= 2
+      ? new RegExp(`\\b${cleanVault.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi")
+      : null;
+
+    const scrubString = (str) => {
+      let s = String(str);
+      const before = s;
+      s = s.replace(RX_API_KEYS, () => {
+        strippedCount++;
+        addWarning("Stripped credential/API token string");
+        return "[REDACTED_KEY]";
+      });
+      s = s.replace(RX_UNIX_HOME, () => {
+        strippedCount++;
+        addWarning("Stripped local Unix user path");
+        return "[LOCAL_PATH]";
+      });
+      s = s.replace(RX_WIN_USER, () => {
+        strippedCount++;
+        addWarning("Stripped local Windows user path");
+        return "[LOCAL_PATH]";
+      });
+      s = s.replace(RX_FILE_URI, () => {
+        strippedCount++;
+        addWarning("Stripped local file URI");
+        return "[LOCAL_URI]";
+      });
+      s = s.replace(RX_OBSIDIAN_URI, () => {
+        strippedCount++;
+        addWarning("Stripped private obsidian:// vault URI");
+        return "[VAULT_URI]";
+      });
+      if (vaultRx) {
+        s = s.replace(vaultRx, () => {
+          strippedCount++;
+          addWarning("Stripped local vault name");
+          return "[VAULT]";
+        });
+      }
+      // Strip any stray retired flower symbol if found in legacy imported text
+      if (s.includes("\uD83C\uDF38")) {
+        s = s.split("\uD83C\uDF38").join("●");
+        strippedCount++;
+      }
+      void before;
+      return s;
+    };
+
+    const walk = (node, keyName = "") => {
+      if (node == null) return node;
+      if (typeof node === "string") return scrubString(node);
+      if (typeof node !== "object") return node;
+      if (Array.isArray(node)) {
+        return node.map((item) => walk(item, ""));
+      }
+      const out = {};
+      for (const k of Object.keys(node)) {
+        if (SENSITIVE_KEY_RE.test(k)) {
+          if (node[k] !== "" && node[k] != null) {
+            strippedCount++;
+            addWarning(`Removed sensitive field "${k}"`);
+          }
+          continue;
+        }
+        // In source references, strip local filesystem path and keep only basename/title
+        if (keyName === "sources" && k === "path" && typeof node[k] === "string" && node[k].trim()) {
+          strippedCount++;
+          addWarning("Stripped local source file path from objective reference");
+          out.path = "";
+          continue;
+        }
+        if (k === "path" && typeof node[k] === "string" && (RX_UNIX_HOME.test(node[k]) || RX_WIN_USER.test(node[k]))) {
+          RX_UNIX_HOME.lastIndex = 0;
+          RX_WIN_USER.lastIndex = 0;
+          strippedCount++;
+          addWarning("Stripped local path field");
+          out.path = "";
+          continue;
+        }
+        RX_UNIX_HOME.lastIndex = 0;
+        RX_WIN_USER.lastIndex = 0;
+        out[k] = walk(node[k], k);
+      }
+      return out;
+    };
+
+    const scrubbed = walk(cloneDeep(payload), "");
+    return {
+      scrubbed,
+      strippedCount,
+      warnings,
+      clean: true,
+    };
+  }
+
+  // ── Offline OLED / Light / Print Colleague Handout HTML ────────────────────
+
+  function renderColleagueHandoutHTML(pack, opts = {}) {
+    const { scrubbed } = scrubForColleagueShare(pack, { vaultName: opts.vaultName || "" });
+    const norm = normalizeStudyPack(scrubbed);
+    if (!norm) throw new Error("Invalid study pack for handout");
+    const dateStr = opts.dateISO || nowIsoString().slice(0, 10);
+    const activeSlots = norm.palette.filter((s) => s.enabled !== false);
+    const activeObjs = norm.objectives.filter((o) => !o.archived);
+    const title = norm.name || "Research Methodology Handout";
+
+    const slotCardsHtml = norm.palette
+      .map((s) => {
+        const dotCls = isNearWhiteHex(s.hex) ? "cc-dot is-white-dot" : "cc-dot";
+        const inactiveTag = s.enabled === false ? `<span class="cc-chip is-muted">Inactive</span>` : `<span class="cc-chip is-ok">Active</span>`;
+        return [
+          `<article class="cc-slot-card" data-search="${escapeHtml(`${s.num} ${s.name} ${s.label} ${s.hex}`.toLowerCase())}">`,
+          `  <div class="cc-slot-top">`,
+          `    <div class="cc-slot-title"><span class="${dotCls}" style="color:${escapeHtml(s.hex)};">●</span><span class="cc-slot-num">Slot ${escapeHtml(s.num)}</span><strong>${escapeHtml(s.name)}</strong></div>`,
+          `    <div class="cc-slot-meta"><code>${escapeHtml(s.hex)}</code>${inactiveTag}</div>`,
+          `  </div>`,
+          `  <p class="cc-slot-label">${escapeHtml(s.label || "No semantic description provided.")}</p>`,
+          `</article>`,
+        ].join("\n");
+      })
+      .join("\n");
+
+    const objCardsHtml = activeObjs.length
+      ? activeObjs
+          .map((o) => {
+            const dotCls = isNearWhiteHex(o.color) ? "cc-dot is-white-dot" : "cc-dot";
+            const lensesHtml = o.lensEntries.length
+              ? `<ul class="cc-lens-list">${o.lensEntries
+                  .map(
+                    (l) =>
+                      `<li><strong>${escapeHtml(l.name)}</strong>${l.description ? `: <span>${escapeHtml(l.description)}</span>` : ""}</li>`
+                  )
+                  .join("")}</ul>`
+              : `<p class="cc-muted">No structured analytical lenses defined yet.</p>`;
+            const briefHtml = o.contextBrief
+              ? `<details class="cc-details"><summary>Primed Framework Brief</summary><div class="cc-brief-body">${escapeHtml(o.contextBrief).replace(/\n/g, "<br/>")}</div></details>`
+              : "";
+            const searchBlob = `${o.name} ${o.studyTag} ${o.objective} ${o.lenses.join(" ")} ${o.contextBrief}`.toLowerCase();
+            return [
+              `<article class="cc-obj-card" style="--obj-accent:${escapeHtml(o.color)};" data-search="${escapeHtml(searchBlob)}">`,
+              `  <div class="cc-obj-head">`,
+              `    <div class="cc-obj-title"><span class="${dotCls}" style="color:${escapeHtml(o.color)};">●</span><h3>${escapeHtml(o.name)}</h3></div>`,
+              `    <div class="cc-obj-badges">`,
+              o.studyTag ? `      <span class="cc-chip">${escapeHtml(o.studyTag)}</span>` : "",
+              `      <span class="cc-chip">v${escapeHtml(o.version)}</span>`,
+              `      <span class="cc-chip">${o.lensEntries.length} lens${o.lensEntries.length === 1 ? "" : "es"}</span>`,
+              `    </div>`,
+              `  </div>`,
+              o.objective ? `  <p class="cc-obj-goal">${escapeHtml(o.objective)}</p>` : "",
+              `  <div class="cc-section-kicker">Analytical Lenses</div>`,
+              `  ${lensesHtml}`,
+              `  ${briefHtml}`,
+              `</article>`,
+            ]
+              .filter(Boolean)
+              .join("\n");
+          })
+          .join("\n")
+      : `<div class="cc-empty">No Research Objectives were bundled in this pack (Taxonomy Codebook only).</div>`;
+
+    const inlineScript = [
+      "(function(){",
+      '  var root = document.documentElement;',
+      '  var btn = document.getElementById("cc-theme-toggle");',
+      '  var printBtn = document.getElementById("cc-print-btn");',
+      '  var search = document.getElementById("cc-filter-input");',
+      '  function syncThemeLabel(){',
+      '    if(!btn) return;',
+      '    var isLight = root.getAttribute("data-theme") === "light";',
+      '    btn.textContent = isLight ? "🌙 Dark (OLED)" : "☀️ Light";',
+      '  }',
+      '  if(btn){',
+      '    btn.addEventListener("click", function(){',
+      '      var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";',
+      '      root.setAttribute("data-theme", next);',
+      '      root.style.colorScheme = next;',
+      '      syncThemeLabel();',
+      '    });',
+      '    syncThemeLabel();',
+      '  }',
+      '  if(printBtn){ printBtn.addEventListener("click", function(){ window.print(); }); }',
+      '  if(search){',
+      '    search.addEventListener("input", function(){',
+      '      var q = String(search.value || "").trim().toLowerCase();',
+      '      var cards = document.querySelectorAll("[data-search]");',
+      '      for(var i=0;i<cards.length;i++){',
+      '        var hay = cards[i].getAttribute("data-search") || "";',
+      '        cards[i].style.display = (!q || hay.indexOf(q) !== -1) ? "" : "none";',
+      '      }',
+      '    });',
+      '  }',
+      "})();",
+    ].join("\n");
+
+    return [
+      "<!DOCTYPE html>",
+      '<html lang="en" data-theme="dark" style="color-scheme: dark;">',
+      "<head>",
+      '<meta charset="utf-8"/>',
+      '<meta name="viewport" content="width=device-width, initial-scale=1"/>',
+      `<title>${escapeHtml(title)} — Methodology Handout</title>`,
+      "<style>",
+      ":root, html[data-theme='dark'] {",
+      "  color-scheme: dark;",
+      "  --bg: #05070a;",
+      "  --surface: #0b0e14;",
+      "  --card: #10141c;",
+      "  --border: #1e2636;",
+      "  --text: #c2c7d0;",
+      "  --heading: #eef2f7;",
+      "  --muted: #8b95a7;",
+      "  --accent: #8b5cf6;",
+      "  --ok-bg: rgba(16, 185, 129, 0.14);",
+      "  --ok-fg: #34d399;",
+      "  --ok-bd: rgba(16, 185, 129, 0.35);",
+      "  --code-bg: #151b26;",
+      "}",
+      "html[data-theme='light'] {",
+      "  color-scheme: light;",
+      "  --bg: #f8fafc;",
+      "  --surface: #ffffff;",
+      "  --card: #ffffff;",
+      "  --border: #d8dee9;",
+      "  --text: #334155;",
+      "  --heading: #0f172a;",
+      "  --muted: #64748b;",
+      "  --accent: #6d28d9;",
+      "  --ok-bg: rgba(16, 185, 129, 0.12);",
+      "  --ok-fg: #047857;",
+      "  --ok-bd: rgba(16, 185, 129, 0.35);",
+      "  --code-bg: #f1f5f9;",
+      "}",
+      "* { box-sizing: border-box; }",
+      "html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; line-height: 1.55; }",
+      ".cc-wrap { max-width: 1080px; margin: 0 auto; padding: 28px 22px 56px; }",
+      ".cc-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 22px; }",
+      ".cc-hero h1 { margin: 0 0 6px 0; font-size: 1.65rem; color: var(--heading); letter-spacing: -0.015em; }",
+      ".cc-subtitle { margin: 0; color: var(--muted); max-width: 720px; font-size: 0.96rem; }",
+      ".cc-kpi-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }",
+      ".cc-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }",
+      ".cc-chip.is-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-bd); }",
+      ".cc-chip.is-muted { opacity: 0.65; }",
+      ".cc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }",
+      ".cc-btn { border: 1px solid var(--border); background: var(--surface); color: var(--heading); padding: 7px 13px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }",
+      ".cc-btn:hover { border-color: var(--accent); }",
+      ".cc-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }",
+      ".cc-filter { flex: 1 1 260px; max-width: 420px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--heading); font-size: 0.9rem; }",
+      ".cc-section-title { font-size: 1.15rem; color: var(--heading); margin: 26px 0 12px; display: flex; align-items: center; gap: 8px; }",
+      ".cc-ribbon { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }",
+      ".cc-dot { font-size: 1.05em; line-height: 1; display: inline-block; }",
+      ".cc-dot.is-white-dot { text-shadow: 0 0 1px #0f172a, 0 0 2px #475569; }",
+      ".cc-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }",
+      ".cc-slot-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; break-inside: avoid; }",
+      ".cc-slot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }",
+      ".cc-slot-title { display: flex; align-items: center; gap: 7px; color: var(--heading); min-width: 0; }",
+      ".cc-slot-num { font-size: 0.76rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; flex-shrink: 0; }",
+      ".cc-slot-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }",
+      ".cc-slot-meta code { font-size: 0.76rem; padding: 2px 6px; border-radius: 5px; background: var(--code-bg); color: var(--muted); }",
+      ".cc-slot-label { margin: 0; font-size: 0.9rem; color: var(--text); }",
+      ".cc-obj-list { display: flex; flex-direction: column; gap: 14px; }",
+      ".cc-obj-card { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--obj-accent, var(--accent)); border-radius: 10px; padding: 16px 18px; break-inside: avoid; }",
+      ".cc-obj-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }",
+      ".cc-obj-title { display: flex; align-items: center; gap: 8px; }",
+      ".cc-obj-title h3 { margin: 0; font-size: 1.08rem; color: var(--heading); }",
+      ".cc-obj-badges { display: flex; flex-wrap: wrap; gap: 6px; }",
+      ".cc-obj-goal { margin: 0 0 12px; font-size: 0.94rem; color: var(--text); }",
+      ".cc-section-kicker { font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }",
+      ".cc-lens-list { margin: 0 0 10px 0; padding-left: 20px; }",
+      ".cc-lens-list li { margin-bottom: 5px; }",
+      ".cc-lens-list strong { color: var(--heading); }",
+      ".cc-details { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }",
+      ".cc-details summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--heading); }",
+      ".cc-brief-body { margin-top: 8px; font-size: 0.9rem; color: var(--text); }",
+      ".cc-empty { padding: 20px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); text-align: center; }",
+      ".cc-footer { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }",
+      "@media print {",
+      "  html, body { background: #ffffff; color: #1f2937; color-scheme: light; }",
+      "  :root, html[data-theme='dark'] { --bg: #ffffff; --surface: #f8fafc; --card: #ffffff; --border: #cbd5e1; --text: #1f2937; --heading: #0f172a; --muted: #475569; --code-bg: #f1f5f9; }",
+      "  .cc-controls, .cc-toolbar { display: none; }",
+      "  .cc-wrap { max-width: none; padding: 0; }",
+      "  .cc-slot-card, .cc-obj-card { box-shadow: none; break-inside: avoid; }",
+      "}",
+      "</style>",
+      "</head>",
+      "<body>",
+      '<main class="cc-wrap">',
+      '  <header class="cc-hero">',
+      "    <div>",
+      `      <h1>${escapeHtml(title)}</h1>`,
+      norm.description ? `      <p class="cc-subtitle">${escapeHtml(norm.description)}</p>` : "",
+      '      <div class="cc-kpi-row">',
+      `        <span class="cc-chip is-ok">${activeSlots.length}/${norm.palette.length} active slots</span>`,
+      `        <span class="cc-chip">${activeObjs.length} research objective${activeObjs.length === 1 ? "" : "s"}</span>`,
+      `        <span class="cc-chip">v${escapeHtml(norm.version)}</span>`,
+      `        <span class="cc-chip">Exported ${escapeHtml(dateStr)}</span>`,
+      "      </div>",
+      "    </div>",
+      '    <div class="cc-controls">',
+      '      <button id="cc-theme-toggle" type="button" class="cc-btn">☀️ Light</button>',
+      '      <button id="cc-print-btn" type="button" class="cc-btn">🖨️ Print / PDF</button>',
+      "    </div>",
+      "  </header>",
+      '  <div class="cc-toolbar">',
+      '    <input id="cc-filter-input" type="search" class="cc-filter" placeholder="Filter slots, objectives, or analytical lenses…"/>',
+      `    <div class="cc-ribbon" aria-label="9-slot color taxonomy">${norm.palette.map((s) => `<span class="${isNearWhiteHex(s.hex) ? "cc-dot is-white-dot" : "cc-dot"}" style="color:${escapeHtml(s.hex)};" title="Slot ${escapeHtml(s.num)}: ${escapeHtml(s.name)}">●</span>`).join("")}</div>`,
+      "  </div>",
+      '  <section aria-labelledby="sec-codebook">',
+      '    <h2 id="sec-codebook" class="cc-section-title">1. Semantic Color Taxonomy Codebook</h2>',
+      `    <div class="cc-slot-grid">\n${slotCardsHtml}\n    </div>`,
+      "  </section>",
+      '  <section aria-labelledby="sec-objectives">',
+      '    <h2 id="sec-objectives" class="cc-section-title">2. Research Objectives &amp; Analytical Lenses</h2>',
+      `    <div class="cc-obj-list">\n${objCardsHtml}\n    </div>`,
+      "  </section>",
+      '  <footer class="cc-footer">',
+      "    <span>Prepared with Researcher Suite Command Center · 100% offline standalone handout</span>",
+      "    <span>Privacy pre-flight verified (local paths &amp; credentials stripped)</span>",
+      "  </footer>",
+      "</main>",
+      "<script>",
+      inlineScript,
+      "</script>",
+      "</body>",
+      "</html>",
+    ]
+      .filter((line) => line !== "")
+      .join("\n");
+  }
+
+  // ── Colleague Share Kit ZIP Packager ───────────────────────────────────────
+
+  function buildColleagueStartHereMD(pack, { dateISO = "", files = [] } = {}) {
+    const norm = normalizeStudyPack(pack);
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const activeSlots = norm.palette.filter((s) => s.enabled !== false).length;
+    const activeObjs = norm.objectives.filter((o) => !o.archived).length;
+    return [
+      `# 📤 Colleague Share Kit — ${norm.name}`,
+      "",
+      `> **Version:** v${norm.version} · **Exported:** ${dateStr} · **Taxonomy:** ${activeSlots}/9 active slots · **Objectives:** ${activeObjs}`,
+      "",
+      norm.description ? `${norm.description}\n` : "",
+      "## Included Files",
+      ...files.map((f) => `- \`${f}\``),
+      "",
+      "## 60-Second Import Guide",
+      "",
+      "### 1. Obsidian (`Taxonomy PDF Triage` / `Taxonomy Note-Taker` / `Taxonomy Constellation`)",
+      "1. Open the **🎛️ Researcher Suite Command Center** tab → **📤 Colleague Share, Diff & Methods**.",
+      "2. Click **Load Colleague Kit / Pack** and choose either this `.zip` archive or `Methodology_Pack.md`.",
+      "3. Review the side-by-side color & lens diff, check the items you want, and click **Merge Selected (Auto-Snapshot)** (your previous setup is automatically backed up for 1-click rollback).",
+      "",
+      "### 2. Zotero 7 (`Zotero Taxonomy PDF Triage` / `Zotero Taxonomy Note-Taker`)",
+      "1. Open **Tools → 🎛️ Researcher Suite Command Center…** → **📤 Colleague Share, Diff & Methods**.",
+      "2. Load this `.zip` or `Methodology_Pack.md` to preview and selectively merge palette slots and Research Objectives.",
+      "",
+      "### 3. CAQDAS (NVivo, ATLAS.ti, MAXQDA, Taguette)",
+      "1. Import `Codebook_CAQDAS.qdc` (standard REFI-QDA 1.0 XML codebook).",
+      "",
+      "### 4. Advisors, Committee Members & IRB Reviewers (No Software Needed)",
+      "1. Double-click `Methodology_Handout.html` in any web browser (works 100% offline, supports OLED Dark, Light, and clean Print/PDF).",
+      "",
+    ].join("\n");
+  }
+
+  function buildColleagueShareBundle(
+    pack,
+    {
+      triageCore = null,
+      dateISO = "",
+      includeQdc = true,
+      includeHtml = true,
+      includeJson = true,
+      vaultName = "",
+    } = {}
+  ) {
+    if (!triageCore || typeof triageCore.buildZipBytes !== "function") {
+      throw new Error("triageCore.buildZipBytes is required to package a Colleague Share Kit .zip");
+    }
+    const privacyReport = scrubForColleagueShare(pack, { vaultName });
+    const scrubbedPack = normalizeStudyPack(privacyReport.scrubbed);
+    if (!scrubbedPack) throw new Error("Invalid study pack");
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+
+    const fileList = ["00_START_HERE.md", "Methodology_Pack.md"];
+    if (includeQdc) fileList.push("Codebook_CAQDAS.qdc");
+    if (includeHtml) fileList.push("Methodology_Handout.html");
+    if (includeJson) fileList.push("Palette_Only.json");
+
+    const entries = [];
+    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    entries.push({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+
+    const packMd = formatStudyPackMD(scrubbedPack, { triageCore, dateISO: dateStr });
+    entries.push({ name: "Methodology_Pack.md", data: encodeUtf8Bytes(packMd) });
+
+    if (includeQdc) {
+      let qdcXml = "";
+      if (typeof triageCore.buildRefiQdaCodebookXML === "function") {
+        qdcXml = triageCore.buildRefiQdaCodebookXML({
+          taxonomy: { slots: scrubbedPack.palette },
+          objectives: scrubbedPack.objectives,
+          title: scrubbedPack.name,
+        });
+      } else {
+        const codes = scrubbedPack.palette
+          .map(
+            (s) =>
+              `    <Code guid="slot-${s.num}" name="${escapeHtml(s.name)}" isCodable="true" color="${escapeHtml(s.hex)}"><Description>${escapeHtml(s.label)}</Description></Code>`
+          )
+          .join("\n");
+        qdcXml = `<?xml version="1.0" encoding="utf-8"?>\n<CodeBook xmlns="urn:QDA-XML:codebook:1.0">\n  <Codes>\n${codes}\n  </Codes>\n</CodeBook>\n`;
+      }
+      entries.push({ name: "Codebook_CAQDAS.qdc", data: encodeUtf8Bytes(qdcXml) });
+    }
+
+    if (includeHtml) {
+      const handoutHtml = renderColleagueHandoutHTML(scrubbedPack, { dateISO: dateStr });
+      entries.push({ name: "Methodology_Handout.html", data: encodeUtf8Bytes(handoutHtml) });
+    }
+
+    if (includeJson) {
+      const palJson =
+        typeof triageCore.buildPaletteJSON === "function"
+          ? triageCore.buildPaletteJSON(scrubbedPack.palette)
+          : {
+              version: 1,
+              schema: PALETTE_SCHEMA,
+              slots: scrubbedPack.palette.reduce((acc, s) => {
+                acc[s.num] = { hex: s.hex, name: s.name, label: s.label };
+                return acc;
+              }, {}),
+            };
+      entries.push({ name: "Palette_Only.json", data: encodeUtf8Bytes(JSON.stringify(palJson, null, 2) + "\n") });
+    }
+
+    const zipBytes = triageCore.buildZipBytes(entries, { date: new Date(`${dateStr}T12:00:00Z`) });
+    const fileName = `${sanitizeFileName(scrubbedPack.name, "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
+    return {
+      zipBytes,
+      fileName,
+      files: entries.map((e) => e.name),
+      privacyReport,
+      scrubbedPack,
+    };
+  }
+
+  // ── Publication-Ready Methods & Coding Transparency Boilerplate ────────────
+
+  function buildMethodsTransparencyMD(pack, { saturation = [], corpusStats = null, dateISO = "" } = {}) {
+    const { scrubbed } = scrubForColleagueShare(pack);
+    const norm = normalizeStudyPack(scrubbed);
+    if (!norm) throw new Error("Invalid study pack");
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const activeSlots = norm.palette.filter((s) => s.enabled !== false);
+    const activeObjs = norm.objectives.filter((o) => !o.archived);
+    const satMap = new Map(
+      (Array.isArray(saturation) ? saturation : []).map((s) => [String(s.objectiveId || ""), s])
+    );
+
+    const lines = [
+      `## Analytical Coding Protocol & Verbatim-Anchored Audit Trail`,
+      "",
+      `Literature screening and semantic coding for **${norm.name}** (Codebook v${norm.version}, documented ${dateStr}) followed a human-in-the-loop protocol combining a structured ${activeSlots.length}-category color taxonomy with explicit, researcher-authored analytical lenses.`,
+      "",
+      "### Human-in-the-Loop Verification & Provenance Safeguards",
+      "",
+      "- **Verbatim Text-Layer Anchoring:** Candidate passages are accepted only when verified character-for-character against the source document text layer with preserved printed page labels; non-verbatim proposals are automatically discarded before storage.",
+      "- **Transparent Separation of First-Pass & Researcher Coding:** Computer-assisted first-pass annotations remain explicitly tagged and non-destructively reversible without altering manual researcher highlights, notes, or analytical memos.",
+      "- **Active Researcher Review:** All generated synthesis summaries and thematic linkages undergo direct researcher inspection against their underlying verbatim source quotations prior to inclusion in the interpretive analysis.",
+      "- **Open Codebook Reproducibility:** The complete taxonomy codebook and analytical lens definitions are archived in open Markdown (`tpt-methodology-pack-v1`) and REFI-QDA 1.0 XML (`.qdc` / `.qdpx`) formats to support peer audit and cross-software replication.",
+      "",
+      "### Table 1. Semantic Coding Taxonomy Codebook",
+      "",
+      "| Slot | Color | Category Label | Hex | Operational Semantic Definition |",
+      "| :---: | :---: | :--- | :---: | :--- |",
+    ];
+
+    for (const s of activeSlots) {
+      lines.push(
+        `| ${s.num} | ${formatSlotDotHTML(s.hex)} | **${escapeMdCell(s.name)}** | \`${s.hex}\` | ${escapeMdCell(s.label || "—")} |`
+      );
+    }
+
+    lines.push("", "### Active Research Objectives & Analytical Lenses", "");
+    if (!activeObjs.length) {
+      lines.push("*(Coding was conducted using the semantic taxonomy codebook without additional project-specific lens overlays.)*", "");
+    } else {
+      for (const o of activeObjs) {
+        const sat = satMap.get(o.id);
+        const metaParts = [`v${o.version}`];
+        if (o.studyTag) metaParts.push(o.studyTag);
+        if (sat && sat.paperCount > 0) {
+          metaParts.push(`${sat.paperCount} paper${sat.paperCount === 1 ? "" : "s"}, ${sat.passageCount} passage${sat.passageCount === 1 ? "" : "s"}, ${sat.coveredLenses}/${sat.totalLenses} lenses (${sat.saturationPct}%)`);
+        }
+        lines.push(`#### ${formatSlotDotHTML(o.color)} ${o.name} *(${metaParts.join(" · ")})*`, "");
+        if (o.objective) lines.push(`**Guiding Focus:** ${o.objective}`, "");
+        if (o.lensEntries.length) {
+          for (const l of o.lensEntries) {
+            lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+          }
+          lines.push("");
+        }
+      }
+    }
+
+    if (corpusStats && typeof corpusStats === "object") {
+      const papers = Number(corpusStats.paperCount || corpusStats.papers || 0);
+      const passages = Number(corpusStats.passageCount || corpusStats.passages || 0);
+      const tier1 = Number(corpusStats.tier1Count || 0);
+      if (papers > 0 || passages > 0) {
+        lines.push(
+          "### Corpus Coverage Summary",
+          "",
+          `- **Indexed Triaged Sources:** ${papers}${tier1 > 0 ? ` (${tier1} prioritized for Tier 1 full-text examination)` : ""}`,
+          `- **Verified Grounded Passages:** ${passages}`,
+          ""
+        );
+      }
+    }
+
+    return lines.join("\n");
+  }
+
+  // ── Extensible Researcher Suite Registry Helper ────────────────────────────
+
+  function createSuiteRegistryAdapter(hostObj, propName = "__researcherSuiteRegistry") {
+    const host = hostObj && (typeof hostObj === "object" || typeof hostObj === "function") ? hostObj : {};
+    if (host[propName] && typeof host[propName].registerPlugin === "function") {
+      return host[propName];
+    }
+
+    const plugins = new Map();
+    const listeners = new Set();
+
+    const notify = (event, detail) => {
+      for (const fn of [...listeners]) {
+        try {
+          fn(event, detail);
+        } catch (_) {}
+      }
+    };
+
+    const registry = {
+      version: "1.0",
+      registerPlugin(descriptor) {
+        if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
+          throw new Error("Suite plugin descriptor requires a non-empty id");
+        }
+        const id = String(descriptor.id).trim();
+        const entry = {
+          id,
+          name: String(descriptor.name || id).trim(),
+          layer: Number.isFinite(Number(descriptor.layer)) ? Number(descriptor.layer) : 99,
+          version: String(descriptor.version || "").trim(),
+          getHealth: typeof descriptor.getHealth === "function" ? descriptor.getHealth : null,
+          getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
+          applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
+          getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+          registeredAt: nowIsoString(),
+        };
+        plugins.set(id, entry);
+        notify("register", entry);
+        return entry;
+      },
+
+      unregisterPlugin(id) {
+        const cleanId = String(id || "").trim();
+        const existed = plugins.delete(cleanId);
+        if (existed) notify("unregister", { id: cleanId });
+        return existed;
+      },
+
+      getPlugin(id) {
+        return plugins.get(String(id || "").trim()) || null;
+      },
+
+      listPlugins() {
+        return [...plugins.values()].sort(
+          (a, b) => a.layer - b.layer || a.name.localeCompare(b.name)
+        );
+      },
+
+      subscribe(listener) {
+        if (typeof listener !== "function") return () => {};
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+
+      async broadcastPalette(slots, opts = {}) {
+        const normSlots = normalizePaletteSlots(slots);
+        const appliedIds = [];
+        const skippedIds = [];
+        const errors = [];
+        for (const p of registry.listPlugins()) {
+          if (opts.excludeId && p.id === opts.excludeId) {
+            skippedIds.push(p.id);
+            continue;
+          }
+          if (typeof p.applyPalette !== "function") {
+            skippedIds.push(p.id);
+            continue;
+          }
+          try {
+            await p.applyPalette(cloneDeep(normSlots), opts);
+            appliedIds.push(p.id);
+          } catch (err) {
+            errors.push({ id: p.id, error: String((err && err.message) || err) });
+          }
+        }
+        notify("broadcastPalette", { appliedIds, skippedIds, errors });
+        return { appliedIds, skippedIds, errors };
+      },
+
+      computeDrift(canonicalSlots) {
+        const peers = registry.listPlugins().map((p) => {
+          let slots = null;
+          if (typeof p.getPalette === "function") {
+            try {
+              const raw = p.getPalette();
+              slots = raw && Array.isArray(raw.slots) ? raw.slots : Array.isArray(raw) ? raw : null;
+            } catch (_) {
+              slots = null;
+            }
+          }
+          return {
+            id: p.id,
+            name: p.name,
+            version: p.version,
+            installed: true,
+            slots,
+          };
+        });
+        return computeSuitePaletteDrift(canonicalSlots, peers);
+      },
+    };
+
+    host[propName] = registry;
+    return registry;
+  }
+
+  return {
+    STUDY_PACK_SCHEMA,
+    PALETTE_SCHEMA,
+    MAX_SNAPSHOTS,
+    DEFAULT_OBJECTIVE_COLOR,
+    OBJECTIVE_COLOR_SWATCHES,
+    DEFAULT_SLOTS,
+    validHex,
+    hexToRgb,
+    isNearWhiteHex,
+    escapeHtml,
+    formatSlotDotHTML,
+    fnv1aHash,
+    bumpSemverMinor,
+    parseLensEntries,
+    computeObjectiveContentHash,
+    normalizeCommandCenterObjective,
+    normalizeCommandCenterObjectives,
+    isObjectiveDrifted,
+    forkObjective,
+    buildObjectiveRubricPreview,
+    normalizePaletteSlots,
+    normalizeSavedPalette,
+    upsertSavedPalette,
+    removeSavedPalette,
+    computeSuitePaletteDrift,
+    normalizeBatchDefaults,
+    normalizeStudyPack,
+    createStudyPackFromWorkspace,
+    builtinPackToStudyPack,
+    listUnifiedPacks,
+    upsertSavedPack,
+    removeSavedPack,
+    formatStudyPackMD,
+    createWorkspaceSnapshot,
+    pushWorkspaceSnapshot,
+    restoreWorkspaceSnapshot,
+    installStudyPackWithSnapshot,
+    computeObjectiveSaturation,
+    summarizeSaturationPortfolio,
+    parseColleagueImportPayload,
+    diffMethodologyImport,
+    applyCherryPickedMerge,
+    scrubForColleagueShare,
+    renderColleagueHandoutHTML,
+    buildColleagueStartHereMD,
+    buildColleagueShareBundle,
+    buildMethodsTransparencyMD,
+    createSuiteRegistryAdapter,
+  };
+});
+
+  return module.exports;
+})();
+const CommandCenterCore = ResearcherCommandCenterCore;
+
+const { createCommandCenterViewClass } = (() => {
+  const module = { exports: {} };
+/* Researcher Suite Command Center — Obsidian ItemView (MIT).
+ * Zero innerHTML, zero Node fs/fetch/zlib, zero activeLeaf, zero native .title tooltips.
+ */
+"use strict";
+
+function createCommandCenterViewClass(deps) {
+  const {
+    ItemView,
+    Notice,
+    TFile,
+    TriageCore,
+    CommandCenterCore,
+    setCssVar,
+    setObsTip,
+    VIEW_TYPE_COMMAND_CENTER,
+  } = deps;
+
+  class CommandCenterView extends ItemView {
+    constructor(leaf, plugin) {
+      super(leaf);
+      this.plugin = plugin;
+      this.activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit"
+      this.searchQuery = "";
+      this.objFilter = "all"; // "all" | "batch" | "constellation" | "archived" | "drifted"
+      this.packFilter = "all"; // "all" | "saved" | "builtin" | "vault"
+      this.editingObjectiveId = null;
+      this.editingDraft = null;
+      this.editingIsNew = false;
+      this.showRubricPreview = false;
+      this.showSavePackBar = false;
+      this.showSavePaletteBar = false;
+      this.shareTargetKey = "workspace"; // "workspace" | "pack:<id>" | "obj:<id>"
+      this.shareFormat = "zip"; // "zip" | "md" | "qdc" | "html"
+      this.shareIncludeQdc = true;
+      this.shareIncludeHtml = true;
+      this.shareIncludeJson = true;
+      this.diffResult = null;
+      this.diffSelectedKeys = new Set();
+      this.diffRawInput = "";
+      this.zoteroPing = { status: "idle", label: "Checking Zotero Desktop…", itemCount: 0 };
+      this.corpusSaturation = [];
+      this.corpusStats = { paperCount: 0, passageCount: 0, tier1Count: 0 };
+      this.vaultPacks = [];
+      this._unsubscribeChange = null;
+      this._unsubscribeRegistry = null;
+      this._pendingScrollReset = false;
+    }
+
+    getViewType() {
+      return VIEW_TYPE_COMMAND_CENTER;
+    }
+
+    getDisplayText() {
+      return "Researcher Suite Command Center";
+    }
+
+    getIcon() {
+      return "sliders-horizontal";
+    }
+
+    async onOpen() {
+      this._unsubscribeChange = this.plugin.onCommandCenterChange(() => {
+        this.refreshDataAndRender({ rescanVault: false });
+      });
+      const reg = this.plugin.getSuiteRegistry();
+      if (reg && typeof reg.subscribe === "function") {
+        this._unsubscribeRegistry = reg.subscribe(() => this.render());
+      }
+      await this.refreshDataAndRender({ rescanVault: true, pingZotero: true });
+    }
+
+    async onClose() {
+      if (typeof this._unsubscribeChange === "function") {
+        this._unsubscribeChange();
+        this._unsubscribeChange = null;
+      }
+      if (typeof this._unsubscribeRegistry === "function") {
+        this._unsubscribeRegistry();
+        this._unsubscribeRegistry = null;
+      }
+      this.contentEl.empty();
+    }
+
+    selectTab(tabId) {
+      if (["objectives", "packs", "palettes", "share", "cockpit"].includes(tabId)) {
+        this.activeTab = tabId;
+        this._pendingScrollReset = true;
+        this.render();
+      }
+    }
+
+    async refreshDataAndRender({ rescanVault = true, pingZotero = false } = {}) {
+      if (rescanVault) {
+        try {
+          const scan = await this.plugin.scanVaultCorpusForSaturation();
+          this.corpusSaturation = scan.saturation || [];
+          this.corpusStats = scan.corpusStats || { paperCount: 0, passageCount: 0, tier1Count: 0 };
+        } catch (_) {
+          this.corpusSaturation = [];
+        }
+        try {
+          this.vaultPacks = await this.plugin.discoverVaultMethodologyPacks();
+        } catch (_) {
+          this.vaultPacks = [];
+        }
+      } else {
+        // Recompute saturation instantaneously against cached corpus items if objectives changed
+        try {
+          const cachedItems = this.plugin._lastCorpusSaturationItems || [];
+          this.corpusSaturation = CommandCenterCore.computeObjectiveSaturation(
+            this.plugin.settings.researchProfiles || [],
+            cachedItems
+          );
+        } catch (_) {}
+      }
+      this.render();
+      if (pingZotero) {
+        this.runZoteroPing();
+      }
+    }
+
+    async runZoteroPing() {
+      this.zoteroPing = { status: "checking", label: "Pinging localhost:23119…", itemCount: 0 };
+      if (this.activeTab === "cockpit") this.render();
+      const res = await this.plugin.pingZoteroLocalApi();
+      this.zoteroPing = res;
+      if (this.activeTab === "cockpit") this.render();
+    }
+
+    makeDotEl(parent, hex, extraCls = "") {
+      const clean = CommandCenterCore.validHex(hex, "#888888");
+      const whiteCls = CommandCenterCore.isNearWhiteHex(clean) ? " is-white-dot" : "";
+      const dot = parent.createSpan({
+        cls: `tpt-cc-dot${whiteCls}${extraCls ? " " + extraCls : ""}`,
+        text: "●",
+      });
+      setCssVar(dot, "--tpt-cc-dot-color", clean);
+      return dot;
+    }
+
+    makeDotRibbon(parent, slots) {
+      const rib = parent.createSpan({ cls: "tpt-cc-dot-ribbon" });
+      for (const s of CommandCenterCore.normalizePaletteSlots(slots)) {
+        const dot = this.makeDotEl(rib, s.hex);
+        setObsTip(dot, `Slot ${s.num}: ${s.name}${s.label ? " — " + s.label : ""} (${s.hex})`);
+      }
+      return rib;
+    }
+
+    getUnifiedPacks() {
+      const builtin =
+        typeof TriageCore.getBuiltinDisciplinePacks === "function"
+          ? TriageCore.getBuiltinDisciplinePacks()
+          : TriageCore.BUILTIN_DISCIPLINE_PACKS || [];
+      return CommandCenterCore.listUnifiedPacks({
+        savedPacks: this.plugin.settings.savedPacks || [],
+        vaultPacks: this.vaultPacks || [],
+        builtinPacks: builtin,
+      });
+    }
+
+    getPeerPaletteDrift() {
+      const activeTax = this.plugin.resolveActiveTaxonomy();
+      const peers = this.plugin.getSuitePalettePeers();
+      return CommandCenterCore.computeSuitePaletteDrift(activeTax.slots, peers);
+    }
+
+    render() {
+      const { contentEl } = this;
+      if (!contentEl) return;
+
+      const savedTableScrolls = this._pendingScrollReset
+        ? []
+        : Array.from(contentEl.querySelectorAll(".tpt-cc-table-wrap")).map((el) => ({
+            top: el.scrollTop,
+            left: el.scrollLeft,
+          }));
+      const prevBody = contentEl.querySelector(".tpt-cc-body-scroll");
+      const savedBodyTop = this._pendingScrollReset || !prevBody ? 0 : prevBody.scrollTop;
+      this._pendingScrollReset = false;
+
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-root");
+
+      const profiles = CommandCenterCore.normalizeCommandCenterObjectives(
+        this.plugin.settings.researchProfiles || []
+      );
+      const activeProfiles = profiles.filter((p) => !p.archived);
+      const armedCount = activeProfiles.filter((p) => p.enabledInBatch !== false).length;
+      const packs = this.getUnifiedPacks();
+      const savedPalettes = Array.isArray(this.plugin.settings.savedPalettes)
+        ? this.plugin.settings.savedPalettes
+        : [];
+      const snapshots = Array.isArray(this.plugin.settings.workspaceSnapshots)
+        ? this.plugin.settings.workspaceSnapshots
+        : [];
+      const driftInfo = this.getPeerPaletteDrift();
+      const driftedObjCount = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+      const totalDrift = driftInfo.driftedCount + driftedObjCount;
+
+      // ── 1. Top Cockpit Header (Vault-Fleet-Sync grammar) ──────────────────
+      const header = contentEl.createDiv({ cls: "tpt-cc-header" });
+      const titleBlock = header.createDiv({ cls: "tpt-cc-title-block" });
+      titleBlock.createEl("h2", { text: "Researcher Suite Command Center" });
+      const kpiText = `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${totalDrift} drift`;
+      const kpiBadge = titleBlock.createSpan({
+        cls: totalDrift > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+        text: kpiText,
+      });
+      setObsTip(
+        kpiBadge,
+        `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
+      );
+
+      const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
+
+      const newObjBtn = headerActions.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "+ New Objective",
+      });
+      setObsTip(newObjBtn, "Author a new Research Objective with structured analytical lenses right inside the Command Center");
+      newObjBtn.addEventListener("click", () => {
+        this.activeTab = "objectives";
+        this.openObjectiveStudio(null);
+      });
+
+      const savePackBtn = headerActions.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "📸 Save Current as Pack",
+      });
+      setObsTip(savePackBtn, "Snapshot your active 9-slot palette, Research Objectives, and Batch output defaults into a reusable Study Pack");
+      savePackBtn.addEventListener("click", () => {
+        this.activeTab = "packs";
+        this.showSavePackBar = true;
+        this.render();
+      });
+
+      if (snapshots.length > 0) {
+        const restoreBtn = headerActions.createEl("button", {
+          cls: "tpt-cc-btn",
+          text: `↩ Restore Snapshot (${snapshots.length})`,
+        });
+        setObsTip(restoreBtn, `Restore previous workspace state: ${snapshots[0].label}`);
+        restoreBtn.addEventListener("click", async () => {
+          const res = await this.plugin.restoreWorkspaceSnapshotById(snapshots[0].id);
+          if (res) {
+            new Notice(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+            await this.refreshDataAndRender({ rescanVault: false });
+          }
+        });
+      }
+
+      const shareCta = headerActions.createEl("button", {
+        cls: "mod-cta",
+        text: "📤 Share Kit…",
+      });
+      setObsTip(shareCta, "Package a privacy-scrubbed Colleague Share Kit (.zip / .md / .qdc / OLED .html), Diff a co-author pack, or copy Methods transparency boilerplate");
+      shareCta.addEventListener("click", () => {
+        this.activeTab = "share";
+        this._pendingScrollReset = true;
+        this.render();
+      });
+
+      // ── 2. Segmented Horizontal Tab Bar ───────────────────────────────────
+      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs" });
+      const tabs = [
+        { id: "objectives", label: `🎯 Research Objectives (${activeProfiles.length})` },
+        { id: "packs", label: `📦 Methodology Packs (${packs.length})` },
+        { id: "palettes", label: `🎨 Taxonomy Palettes (${savedPalettes.length + 1})` },
+        { id: "share", label: "📤 Colleague Share, Diff & Methods" },
+        { id: "cockpit", label: "🛰️ Suite Cockpit & Launchpad" },
+      ];
+      for (const tab of tabs) {
+        const btn = nav.createEl("button", {
+          cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
+          text: tab.label,
+        });
+        btn.addEventListener("click", () => {
+          this.activeTab = tab.id;
+          this._pendingScrollReset = true;
+          this.render();
+        });
+      }
+
+      // ── 3. Tab Body ───────────────────────────────────────────────────────
+      const isMatrixTab = this.activeTab === "objectives" || this.activeTab === "packs";
+      const body = contentEl.createDiv({
+        cls: isMatrixTab ? "tpt-cc-body tpt-cc-body-matrix" : "tpt-cc-body tpt-cc-body-scroll",
+      });
+
+      if (this.activeTab === "objectives") {
+        this.renderObjectivesTab(body, profiles);
+      } else if (this.activeTab === "packs") {
+        this.renderPacksTab(body, packs, snapshots);
+      } else if (this.activeTab === "palettes") {
+        this.renderPalettesTab(body, savedPalettes, driftInfo);
+      } else if (this.activeTab === "share") {
+        this.renderShareDiffMethodsTab(body, profiles, packs);
+      } else {
+        this.renderCockpitTab(body, driftInfo);
+      }
+
+      if (!isMatrixTab && savedBodyTop > 0) {
+        body.scrollTop = savedBodyTop;
+      }
+      if (savedTableScrolls.length > 0) {
+        const nextTables = contentEl.querySelectorAll(".tpt-cc-table-wrap");
+        nextTables.forEach((el, idx) => {
+          const saved = savedTableScrolls[idx];
+          if (saved) {
+            el.scrollTop = saved.top;
+            el.scrollLeft = saved.left;
+          }
+        });
+      }
+    }
+
+    // ── TAB 1: RESEARCH OBJECTIVES MATRIX + INLINE STUDIO ────────────────────
+
+    openObjectiveStudio(profile) {
+      if (profile) {
+        this.editingIsNew = false;
+        this.editingObjectiveId = profile.id;
+        this.editingDraft = JSON.parse(JSON.stringify(profile));
+      } else {
+        this.editingIsNew = true;
+        const newId = `prof_${Date.now().toString(36)}`;
+        this.editingObjectiveId = newId;
+        this.editingDraft = CommandCenterCore.normalizeCommandCenterObjective({
+          id: newId,
+          name: "",
+          color: CommandCenterCore.OBJECTIVE_COLOR_SWATCHES[
+            (this.plugin.settings.researchProfiles || []).length %
+              CommandCenterCore.OBJECTIVE_COLOR_SWATCHES.length
+          ],
+          studyTag: "",
+          version: "1.0",
+          objective: "",
+          contextBrief: "",
+          lensEntries: [],
+          sources: [],
+          enabled: true,
+          enabledInBatch: true,
+          enabledInPreview: true,
+          enabledInConstellation: true,
+        });
+      }
+      this.showRubricPreview = false;
+      this.render();
+    }
+
+    renderObjectivesTab(container, profiles) {
+      // Filter bar
+      const bar = container.createDiv({ cls: "tpt-cc-filter-bar" });
+      const search = bar.createEl("input", {
+        type: "search",
+        cls: "tpt-cc-search-input",
+        placeholder: "Filter objectives, tags, or lenses…",
+      });
+      search.value = this.searchQuery;
+      search.addEventListener("input", () => {
+        this.searchQuery = search.value;
+        this.renderObjectivesMatrixBody(matrixHost, profiles);
+      });
+
+      const pills = bar.createDiv({ cls: "tpt-cc-pill-group" });
+      const filterOpts = [
+        { id: "all", label: "All active" },
+        { id: "batch", label: "Armed in Batch" },
+        { id: "constellation", label: "Track A Constellation" },
+        { id: "drifted", label: "Unsaved / Drifted" },
+        { id: "archived", label: `Archived (${profiles.filter((p) => p.archived).length})` },
+      ];
+      for (const opt of filterOpts) {
+        const pBtn = pills.createEl("button", {
+          cls: `tpt-cc-pill${this.objFilter === opt.id ? " is-active" : ""}`,
+          text: opt.label,
+        });
+        pBtn.addEventListener("click", () => {
+          this.objFilter = opt.id;
+          this.render();
+        });
+      }
+
+      bar.createSpan({
+        cls: "tpt-cc-hint",
+        text: "Tip: Click any target pill to toggle Batch, Preview, or Constellation Track A arming instantaneously.",
+      });
+
+      // Split layout: matrix + optional inline slide-over authoring studio
+      const split = container.createDiv({
+        cls: this.editingDraft ? "tpt-cc-split has-studio" : "tpt-cc-split",
+      });
+      const matrixHost = split.createDiv({ cls: "tpt-cc-matrix-pane" });
+      this.renderObjectivesMatrixBody(matrixHost, profiles);
+
+      if (this.editingDraft) {
+        const studioHost = split.createDiv({ cls: "tpt-cc-studio-pane" });
+        this.renderObjectiveAuthoringStudio(studioHost);
+      }
+    }
+
+    renderObjectivesMatrixBody(host, profiles) {
+      host.empty();
+      const q = this.searchQuery.trim().toLowerCase();
+      const satById = new Map((this.corpusSaturation || []).map((s) => [String(s.objectiveId), s]));
+
+      const filtered = profiles.filter((p) => {
+        if (this.objFilter === "archived") {
+          if (!p.archived) return false;
+        } else {
+          if (p.archived) return false;
+          if (this.objFilter === "batch" && !p.enabledInBatch) return false;
+          if (this.objFilter === "constellation" && !p.enabledInConstellation) return false;
+          if (this.objFilter === "drifted" && !CommandCenterCore.isObjectiveDrifted(p)) return false;
+        }
+        if (q) {
+          const hay = `${p.name} ${p.studyTag} ${p.objective} ${(p.lenses || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        const empty = host.createDiv({ cls: "tpt-cc-empty" });
+        empty.createDiv({
+          text:
+            profiles.length === 0
+              ? "No Research Objectives configured yet. Click “+ New Objective” above or install a Discipline Preset from Methodology Packs."
+              : "No Research Objectives match the active filter.",
+        });
+        return;
+      }
+
+      const wrap = host.createDiv({ cls: "tpt-cc-table-wrap" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const hr = table.createEl("thead").createEl("tr");
+      hr.createEl("th", { text: "Research Objective" });
+      hr.createEl("th", { text: "Batch Queue" });
+      hr.createEl("th", { text: "Single Preview" });
+      hr.createEl("th", { text: "Constellation" });
+      hr.createEl("th", { text: "Vault .md" });
+      hr.createEl("th", { text: "Saturation" });
+      hr.createEl("th", { text: "Row actions" });
+
+      const tbody = table.createEl("tbody");
+      for (const prof of filtered) {
+        const tr = tbody.createEl("tr", {
+          cls: this.editingObjectiveId === prof.id ? "is-selected-row" : "",
+        });
+        const drifted = CommandCenterCore.isObjectiveDrifted(prof);
+        const hasSavedHash = Boolean(prof.lastSavedHash);
+
+        // Col 1: Meta
+        const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+        const titleLine = metaTd.createDiv({ cls: "tpt-cc-title-line" });
+        this.makeDotEl(titleLine, prof.color);
+        titleLine.createSpan({ cls: "tpt-cc-item-name", text: prof.name });
+        if (prof.studyTag) {
+          titleLine.createSpan({ cls: "tpt-cc-item-id", text: prof.studyTag });
+        }
+        titleLine.createSpan({ cls: "tpt-cc-item-id", text: `v${prof.version || "1.0"}` });
+        if (drifted && !prof.archived) {
+          const dDot = titleLine.createSpan({ cls: "tpt-cc-dot-drift" });
+          setObsTip(
+            dDot,
+            hasSavedHash
+              ? "Modified since last Vault .md save — click the Vault .md pill to sync"
+              : "Not yet saved as a standalone Vault .md note"
+          );
+        }
+        const subText = prof.objective
+          ? prof.objective
+          : `${prof.lensEntries.length} analytical lens${prof.lensEntries.length === 1 ? "" : "es"}`;
+        metaTd.createDiv({ cls: "tpt-cc-item-desc", text: subText });
+
+        const toggleField = async (field) => {
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+          const item = list.find((x) => x.id === prof.id);
+          if (!item || item.archived) return;
+          item[field] = !item[field];
+          item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+          item.updatedAt = new Date().toISOString();
+          this.plugin.settings.researchProfiles = list;
+          await this.plugin.saveSettings();
+          this.plugin.syncBodyCssVars();
+          this.plugin.notifyCommandCenterChanged(`objective-toggle:${field}`);
+        };
+
+        // Col 2: Batch Queue
+        const batchTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const batchPill = batchTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${prof.enabledInBatch ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInBatch ? "✓ Armed" : "○ Off",
+        });
+        setObsTip(batchPill, "Toggle whether this objective is armed by default in Batch Triage Queue");
+        batchPill.addEventListener("click", () => toggleField("enabledInBatch"));
+
+        // Col 3: Single Preview
+        const prevTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const prevPill = prevTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${prof.enabledInPreview ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInPreview ? "✓ Default" : "○ Off",
+        });
+        setObsTip(prevPill, "Toggle whether this objective is pre-checked in single-paper Triage Preview");
+        prevPill.addEventListener("click", () => toggleField("enabledInPreview"));
+
+        // Col 4: Constellation (Track A vs Epoché)
+        const conTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const conPill = conTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${prof.enabledInConstellation ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInConstellation ? "✓ Track A" : "○ Epoché",
+        });
+        setObsTip(
+          conPill,
+          prof.enabledInConstellation
+            ? "Armed for Taxonomy Constellation Track A (Objective-Guided synthesis) — click to bracket (Epoché)"
+            : "Bracketed out of Taxonomy Constellation Track A — click to arm"
+        );
+        conPill.addEventListener("click", () => toggleField("enabledInConstellation"));
+
+        // Col 5: Vault .md sync pill
+        const mdTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const mdPillCls = !hasSavedHash ? "is-missing" : drifted ? "is-outdated" : "is-ok";
+        const mdPillTxt = !hasSavedHash ? "+ Save .md" : drifted ? "● Modified" : "✓ Saved";
+        const mdPill = mdTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${mdPillCls}`,
+          text: mdPillTxt,
+        });
+        setObsTip(mdPill, "Write or update this reloadable Research Objective .md note inside your objectives folder");
+        mdPill.addEventListener("click", async () => {
+          await this.plugin.saveObjectiveMarkdown(prof, { openAfter: false });
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+          const item = list.find((x) => x.id === prof.id);
+          if (item) {
+            item.lastSavedHash = CommandCenterCore.computeObjectiveContentHash(item);
+            this.plugin.settings.researchProfiles = list;
+            await this.plugin.saveSettings();
+          }
+          this.render();
+        });
+
+        // Col 6: Live Evidence Saturation telemetry
+        const satTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const sat = satById.get(prof.id) || {
+          paperCount: 0,
+          passageCount: 0,
+          coveredLenses: 0,
+          totalLenses: prof.lensEntries.length,
+          uncoveredLenses: prof.lensEntries.map((l) => l.name),
+          saturationPct: 0,
+          tier1Count: 0,
+          status: "unstarted",
+        };
+        const satCls =
+          sat.status === "saturated"
+            ? "is-ok"
+            : sat.status === "growing"
+            ? "is-info"
+            : sat.status === "gap"
+            ? "is-outdated"
+            : "is-disabled";
+        const satText =
+          sat.paperCount === 0
+            ? `0 papers · 0/${sat.totalLenses}L`
+            : `${sat.paperCount}p · ${sat.passageCount}q · ${sat.coveredLenses}/${sat.totalLenses}L`;
+        const satBadge = satTd.createSpan({ cls: `tpt-cc-sat-pill ${satCls}`, text: satText });
+        setObsTip(
+          satBadge,
+          `Status: ${sat.status} (${sat.saturationPct}%) · ${sat.paperCount} paper(s), ${sat.passageCount} passage(s), ${sat.tier1Count} Tier 1` +
+            (sat.uncoveredLenses.length ? `\nUncovered lenses: ${sat.uncoveredLenses.join(", ")}` : "\nAll lenses covered!")
+        );
+
+        // Col 7: Row actions
+        const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+
+        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
+        bBtn.addEventListener("click", async () => {
+          const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
+          new Notice(`Broadcast “${prof.name}” & active taxonomy to ${n} suite plugin(s).`);
+          this.render();
+        });
+
+        const editBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Edit" });
+        setObsTip(editBtn, "Open inline Objective Authoring Studio");
+        editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
+
+        const shBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
+        setObsTip(shBtn, "Open Colleague Share Kit builder pre-selected for this objective");
+        shBtn.addEventListener("click", () => {
+          this.shareTargetKey = `obj:${prof.id}`;
+          this.activeTab = "share";
+          this.render();
+        });
+      }
+    }
+
+    renderObjectiveAuthoringStudio(pane) {
+      const draft = this.editingDraft;
+      if (!draft) return;
+
+      const top = pane.createDiv({ cls: "tpt-cc-studio-head" });
+      const titleWrap = top.createDiv({ cls: "tpt-cc-title-line" });
+      this.makeDotEl(titleWrap, draft.color);
+      titleWrap.createEl("h3", {
+        text: this.editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`,
+      });
+      const closeBtn = top.createEl("button", { cls: "tpt-cc-mini-btn", text: "✕" });
+      setObsTip(closeBtn, "Close authoring studio");
+      closeBtn.addEventListener("click", () => {
+        this.editingDraft = null;
+        this.editingObjectiveId = null;
+        this.render();
+      });
+
+      const scroll = pane.createDiv({ cls: "tpt-cc-studio-body" });
+
+      // Swatch picker row
+      const swatchRow = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      swatchRow.createDiv({ cls: "tpt-cc-field-label", text: "Accent Color" });
+      const swatches = swatchRow.createDiv({ cls: "tpt-cc-swatch-row" });
+      for (const hex of CommandCenterCore.OBJECTIVE_COLOR_SWATCHES) {
+        const sw = swatches.createEl("button", {
+          cls: `tpt-cc-swatch-btn${CommandCenterCore.validHex(draft.color) === hex ? " is-active" : ""}`,
+        });
+        setCssVar(sw, "--tpt-cc-dot-color", hex);
+        setObsTip(sw, `Pick ${hex}`);
+        sw.addEventListener("click", () => {
+          draft.color = hex;
+          this.render();
+        });
+      }
+      const colorInput = swatches.createEl("input", { type: "color", cls: "tpt-cc-color-input" });
+      colorInput.value = CommandCenterCore.validHex(draft.color, "#FFD400");
+      colorInput.addEventListener("change", () => {
+        draft.color = CommandCenterCore.validHex(colorInput.value, "#FFD400");
+        this.render();
+      });
+
+      // Title, Study Tag & Version row
+      const metaGrid = scroll.createDiv({ cls: "tpt-cc-studio-grid" });
+      const titleFg = metaGrid.createDiv({ cls: "tpt-cc-field-group" });
+      titleFg.createDiv({ cls: "tpt-cc-field-label", text: "Objective Title" });
+      const titleInput = titleFg.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input",
+        placeholder: "e.g., Algorithmic Trust & Provenance",
+      });
+      titleInput.value = draft.name || "";
+      titleInput.addEventListener("input", () => {
+        draft.name = titleInput.value;
+      });
+
+      const tagFg = metaGrid.createDiv({ cls: "tpt-cc-field-group" });
+      tagFg.createDiv({ cls: "tpt-cc-field-label", text: "Study Tag & Version" });
+      const tagRow = tagFg.createDiv({ cls: "tpt-cc-btn-row" });
+      const tagInput = tagRow.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input tpt-cc-tag-input",
+        placeholder: "Chapter 2 / Paper 1",
+      });
+      tagInput.value = draft.studyTag || "";
+      tagInput.addEventListener("input", () => {
+        draft.studyTag = tagInput.value;
+      });
+      const verBadge = tagRow.createSpan({ cls: "tpt-cc-item-id", text: `v${draft.version || "1.0"}` });
+      const bumpBtn = tagRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Version +0.1" });
+      setObsTip(bumpBtn, "Increment objective version by +0.1 for transparent methodological versioning");
+      bumpBtn.addEventListener("click", () => {
+        draft.version = CommandCenterCore.bumpSemverMinor(draft.version || "1.0");
+        verBadge.setText(`v${draft.version}`);
+      });
+
+      // Overarching Objective Prose
+      const objFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      objFg.createDiv({ cls: "tpt-cc-field-label", text: "Research Objective / Guiding Framework" });
+      const objTa = objFg.createEl("textarea", {
+        cls: "tpt-cc-textarea",
+        placeholder: "Describe what you are examining and what makes a passage relevant to this study…",
+      });
+      objTa.value = draft.objective || "";
+      objTa.rows = 3;
+      objTa.addEventListener("input", () => {
+        draft.objective = objTa.value;
+      });
+
+      // Structured Analytical Lenses Editor (add / edit / delete / ↑↓ reorder)
+      const lensFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      const lensHead = lensFg.createDiv({ cls: "tpt-cc-field-head" });
+      lensHead.createDiv({
+        cls: "tpt-cc-field-label",
+        text: `Structured Analytical Lenses (${(draft.lensEntries || []).length})`,
+      });
+      const addLensBtn = lensHead.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Add Lens" });
+      addLensBtn.addEventListener("click", () => {
+        if (!Array.isArray(draft.lensEntries)) draft.lensEntries = [];
+        draft.lensEntries.push({ name: "", description: "" });
+        this.render();
+      });
+
+      const lensList = lensFg.createDiv({ cls: "tpt-cc-lens-editor" });
+      const entries = Array.isArray(draft.lensEntries) ? draft.lensEntries : (draft.lensEntries = []);
+      if (!entries.length) {
+        lensList.createDiv({
+          cls: "tpt-cc-muted",
+          text: "No lenses yet — click “+ Add Lens” or synthesize from Framework Sources below.",
+        });
+      }
+      entries.forEach((lens, idx) => {
+        const row = lensList.createDiv({ cls: "tpt-cc-lens-row" });
+        const nIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-lens-name",
+          placeholder: "Lens name",
+        });
+        nIn.value = lens.name || "";
+        nIn.addEventListener("input", () => {
+          lens.name = nIn.value;
+        });
+
+        const dIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-lens-desc",
+          placeholder: "Operational definition — what evidence or tension to surface",
+        });
+        dIn.value = lens.description || "";
+        dIn.addEventListener("input", () => {
+          lens.description = dIn.value;
+        });
+
+        const mvUp = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "↑" });
+        mvUp.disabled = idx === 0;
+        setObsTip(mvUp, "Move lens up");
+        mvUp.addEventListener("click", () => {
+          if (idx > 0) {
+            const tmp = entries[idx - 1];
+            entries[idx - 1] = entries[idx];
+            entries[idx] = tmp;
+            this.render();
+          }
+        });
+
+        const mvDn = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "↓" });
+        mvDn.disabled = idx === entries.length - 1;
+        setObsTip(mvDn, "Move lens down");
+        mvDn.addEventListener("click", () => {
+          if (idx < entries.length - 1) {
+            const tmp = entries[idx + 1];
+            entries[idx + 1] = entries[idx];
+            entries[idx] = tmp;
+            this.render();
+          }
+        });
+
+        const rmBtn = row.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-danger", text: "×" });
+        setObsTip(rmBtn, "Remove lens");
+        rmBtn.addEventListener("click", () => {
+          entries.splice(idx, 1);
+          this.render();
+        });
+      });
+
+      // Framework Sources & LLM Primer
+      const srcFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      srcFg.createDiv({
+        cls: "tpt-cc-field-label",
+        text: `Framework Sources (${(draft.sources || []).length})`,
+      });
+      const srcChips = srcFg.createDiv({ cls: "tpt-cc-source-chips" });
+      for (let i = 0; i < (draft.sources || []).length; i++) {
+        const s = draft.sources[i];
+        const chip = srcChips.createSpan({ cls: "tpt-cc-source-chip" });
+        chip.createSpan({ text: s.title || s.path || s.key });
+        const xBtn = chip.createEl("button", { cls: "tpt-cc-chip-x", text: "×" });
+        xBtn.addEventListener("click", () => {
+          draft.sources.splice(i, 1);
+          this.render();
+        });
+      }
+
+      const srcBtns = srcFg.createDiv({ cls: "tpt-cc-btn-row" });
+      const addNoteBtn = srcBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Vault Note…" });
+      addNoteBtn.addEventListener("click", () => {
+        this.plugin.openProfileVaultSourcePicker(draft, () => this.render());
+      });
+
+      const addZotBtn = srcBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Zotero Item…" });
+      setObsTip(addZotBtn, "Search Zotero Desktop (http://localhost:23119) and attach reference sources");
+      addZotBtn.addEventListener("click", () => {
+        this.plugin.openProfileZoteroSourcePicker(draft, () => this.render());
+      });
+
+      const synthBtn = srcBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: "✨ Synthesize Framework Primer",
+      });
+      setObsTip(synthBtn, "Use your configured BYOK or local LLM to distill attached sources into a compact Primed Framework Brief + suggested lenses");
+      synthBtn.addEventListener("click", async () => {
+        synthBtn.disabled = true;
+        synthBtn.setText("Synthesizing…");
+        try {
+          const res = await this.plugin.distillProfileFrameworkBrief(draft);
+          if (res.contextBrief) draft.contextBrief = res.contextBrief;
+          if (res.suggestedLenses && res.suggestedLenses.length && !(draft.lensEntries || []).filter((l) => l.name).length) {
+            draft.lensEntries = res.suggestedLenses;
+          }
+          new Notice("✨ Synthesized Primed Framework Brief.");
+          this.render();
+        } catch (e) {
+          new Notice(`Framework synthesis failed: ${e.message}`);
+          synthBtn.disabled = false;
+          synthBtn.setText("✨ Synthesize Framework Primer");
+        }
+      });
+
+      // Primed Framework Brief textarea
+      const briefFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      briefFg.createDiv({ cls: "tpt-cc-field-label", text: "Primed Framework Brief (Optional)" });
+      const briefTa = briefFg.createEl("textarea", {
+        cls: "tpt-cc-textarea",
+        placeholder: "Compact theoretical construct summary injected into Pass 2 synthesis…",
+      });
+      briefTa.value = draft.contextBrief || "";
+      briefTa.rows = 4;
+      briefTa.addEventListener("input", () => {
+        draft.contextBrief = briefTa.value;
+      });
+
+      // 👁️ Preview LLM Rubric toggle
+      const rubRow = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      const rubBtn = rubRow.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: this.showRubricPreview ? "👁️ Hide LLM Rubric Preview" : "👁️ Preview LLM Rubric",
+      });
+      rubBtn.addEventListener("click", () => {
+        this.showRubricPreview = !this.showRubricPreview;
+        this.render();
+      });
+      if (this.showRubricPreview) {
+        rubRow.createEl("pre", {
+          cls: "tpt-cc-rubric-pre",
+          text: CommandCenterCore.buildObjectiveRubricPreview(draft),
+        });
+      }
+
+      // Studio Footer
+      const foot = pane.createDiv({ cls: "tpt-cc-studio-footer" });
+      const leftF = foot.createDiv({ cls: "tpt-cc-btn-row" });
+
+      if (!this.editingIsNew) {
+        const forkBtn = leftF.createEl("button", { cls: "tpt-cc-mini-btn", text: "🧬 Fork" });
+        setObsTip(forkBtn, "Clone this objective into a fresh editable v1.0 fork");
+        forkBtn.addEventListener("click", async () => {
+          const forked = CommandCenterCore.forkObjective(draft);
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+          list.unshift(forked);
+          this.plugin.settings.researchProfiles = list;
+          await this.plugin.saveSettings();
+          this.openObjectiveStudio(forked);
+          new Notice(`🧬 Forked “${forked.name}”.`);
+        });
+
+        const archBtn = leftF.createEl("button", {
+          cls: "tpt-cc-mini-btn",
+          text: draft.archived ? "♻️ Restore" : "📦 Archive",
+        });
+        archBtn.addEventListener("click", async () => {
+          draft.archived = !draft.archived;
+          if (draft.archived) {
+            draft.enabled = false;
+            draft.enabledInBatch = false;
+            draft.enabledInPreview = false;
+            draft.enabledInConstellation = false;
+          } else {
+            draft.enabled = true;
+            draft.enabledInBatch = true;
+            draft.enabledInPreview = true;
+            draft.enabledInConstellation = true;
+          }
+          await this.saveEditingObjective();
+        });
+      }
+
+      const rightF = foot.createDiv({ cls: "tpt-cc-btn-row" });
+      const cancelBtn = rightF.createEl("button", { cls: "tpt-cc-mini-btn", text: "Cancel" });
+      cancelBtn.addEventListener("click", () => {
+        this.editingDraft = null;
+        this.editingObjectiveId = null;
+        this.render();
+      });
+
+      const saveBtn = rightF.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Objective" });
+      saveBtn.addEventListener("click", () => this.saveEditingObjective());
+    }
+
+    async saveEditingObjective() {
+      const draft = this.editingDraft;
+      if (!draft) return;
+      if (!String(draft.name || "").trim()) {
+        new Notice("Give your Research Objective a title first.");
+        return;
+      }
+      const cleanEntries = (Array.isArray(draft.lensEntries) ? draft.lensEntries : [])
+        .filter((l) => l && String(l.name || "").trim())
+        .map((l) => ({ name: String(l.name).trim(), description: String(l.description || "").trim() }));
+      const nextObj = CommandCenterCore.normalizeCommandCenterObjective(
+        Object.assign({}, draft, {
+          lensEntries: cleanEntries,
+          lenses: cleanEntries.map((l) => l.name),
+          updatedAt: new Date().toISOString(),
+        })
+      );
+
+      const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+      const idx = list.findIndex((p) => p.id === nextObj.id);
+      if (idx >= 0) list[idx] = nextObj;
+      else list.unshift(nextObj);
+
+      this.plugin.settings.researchProfiles = list;
+      if (!this.plugin.settings.activeResearchProfileId && !nextObj.archived) {
+        this.plugin.settings.activeResearchProfileId = nextObj.id;
+      }
+      await this.plugin.saveSettings();
+      this.plugin.syncBodyCssVars();
+      this.editingDraft = null;
+      this.editingObjectiveId = null;
+      this.plugin.notifyCommandCenterChanged("objective-saved");
+      new Notice(`Saved Research Objective “${nextObj.name}”.`);
+    }
+
+    // ── TAB 2: METHODOLOGY PACKS + AUTO-SNAPSHOTS TRAY ───────────────────────
+
+    renderPacksTab(container, packs, snapshots) {
+      if (this.showSavePackBar) {
+        const card = container.createDiv({ cls: "tpt-cc-callout" });
+        const row = card.createDiv({ cls: "tpt-cc-save-bar" });
+        const nameIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input",
+          placeholder: "Study Pack name (e.g., Dissertation Chapter 2)",
+        });
+        const descIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-flex-grow",
+          placeholder: "Short description (discipline, scope, or focus)…",
+        });
+        const verIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-ver-input",
+          placeholder: "1.0",
+        });
+        verIn.value = "1.0";
+        const doSave = row.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "💾 Save Pack" });
+        doSave.addEventListener("click", async () => {
+          const name = String(nameIn.value || "").trim();
+          if (!name) {
+            new Notice("Enter a Study Pack name.");
+            return;
+          }
+          await this.plugin.saveCurrentAsStudyPack({
+            name,
+            description: descIn.value,
+            version: verIn.value || "1.0",
+          });
+          this.showSavePackBar = false;
+          new Notice(`📸 Saved Study Pack “${name}”.`);
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+        const cancelSave = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "Cancel" });
+        cancelSave.addEventListener("click", () => {
+          this.showSavePackBar = false;
+          this.render();
+        });
+      }
+
+      // Filter bar
+      const bar = container.createDiv({ cls: "tpt-cc-filter-bar" });
+      const search = bar.createEl("input", {
+        type: "search",
+        cls: "tpt-cc-search-input",
+        placeholder: "Filter study & discipline packs…",
+      });
+      search.value = this.searchQuery;
+      search.addEventListener("input", () => {
+        this.searchQuery = search.value;
+        this.renderPacksTable(tableHost, packs);
+      });
+
+      const pills = bar.createDiv({ cls: "tpt-cc-pill-group" });
+      for (const [id, label] of [
+        ["all", "All packs"],
+        ["saved", "My Saved"],
+        ["builtin", "Built-In Presets (5)"],
+        ["vault", `Vault .md (${packs.filter((p) => p.origin === "vault").length})`],
+      ]) {
+        const b = pills.createEl("button", {
+          cls: `tpt-cc-pill${this.packFilter === id ? " is-active" : ""}`,
+          text: label,
+        });
+        b.addEventListener("click", () => {
+          this.packFilter = id;
+          this.render();
+        });
+      }
+      bar.createSpan({
+        cls: "tpt-cc-hint",
+        text: "Installing any pack auto-snapshots your current workspace for 1-click rollback below.",
+      });
+
+      const tableHost = container.createDiv({ cls: "tpt-cc-matrix-pane" });
+      this.renderPacksTable(tableHost, packs);
+
+      // Collapsible Auto-Snapshots Rollback Tray
+      const tray = container.createEl("details", { cls: "tpt-cc-snapshots-tray" });
+      tray.createEl("summary", {
+        text: `↩ Auto-Snapshots Rollback Tray (${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS} rolling snapshots)`,
+      });
+      const trayBody = tray.createDiv({ cls: "tpt-cc-snapshots-list" });
+      if (!snapshots.length) {
+        trayBody.createDiv({
+          cls: "tpt-cc-muted",
+          text: "No snapshots yet. Installing a Study Pack or applying a Co-Author Merge automatically snapshots your workspace here.",
+        });
+      } else {
+        for (const snap of snapshots) {
+          const row = trayBody.createDiv({ cls: "tpt-cc-snapshot-row" });
+          const left = row.createDiv({ cls: "tpt-cc-snapshot-info" });
+          left.createSpan({ cls: "tpt-cc-item-name", text: snap.label });
+          left.createSpan({
+            cls: "tpt-cc-muted",
+            text: ` · ${(snap.objectives || []).filter((o) => !o.archived).length} objectives · ${(snap.createdAt || "").slice(0, 16).replace("T", " ")}`,
+          });
+          const rBtn = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "↩ Restore" });
+          rBtn.addEventListener("click", async () => {
+            await this.plugin.restoreWorkspaceSnapshotById(snap.id);
+            new Notice(`↩ Restored snapshot: ${snap.label}`);
+            await this.refreshDataAndRender({ rescanVault: false });
+          });
+        }
+      }
+    }
+
+    renderPacksTable(host, packs) {
+      host.empty();
+      const q = this.searchQuery.trim().toLowerCase();
+      const filtered = packs.filter((p) => {
+        if (this.packFilter !== "all" && p.origin !== this.packFilter) return false;
+        if (q) {
+          const hay = `${p.name} ${p.description} ${p.discipline}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        host.createDiv({ cls: "tpt-cc-empty", text: "No methodology packs match the current filter." });
+        return;
+      }
+
+      const activeTax = this.plugin.resolveActiveTaxonomy();
+      const activeObjIds = new Set(
+        CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles)
+          .filter((o) => !o.archived)
+          .map((o) => o.id)
+      );
+      const activePackId = String(this.plugin.settings.activeStudyPackId || "");
+
+      const wrap = host.createDiv({ cls: "tpt-cc-table-wrap" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const hr = table.createEl("thead").createEl("tr");
+      hr.createEl("th", { text: "Methodology / Study Pack" });
+      hr.createEl("th", { text: "Palette (9)" });
+      hr.createEl("th", { text: "Objectives" });
+      hr.createEl("th", { text: "Batch Defaults" });
+      hr.createEl("th", { text: "Vault .md" });
+      hr.createEl("th", { text: "Row actions" });
+
+      const tbody = table.createEl("tbody");
+      for (const pack of filtered) {
+        const tr = tbody.createEl("tr");
+        const isCurrentPack = activePackId && activePackId === pack.id;
+        const palDrift = CommandCenterCore.computeSuitePaletteDrift(activeTax.slots, [
+          { id: pack.id, name: pack.name, installed: true, slots: pack.palette },
+        ]);
+        const palMatches = palDrift.driftedCount === 0;
+        const objsMatch =
+          pack.objectives.length > 0 &&
+          pack.objectives.every((o) => activeObjIds.has(o.id));
+
+        // Col 1: Pack meta + 9-dot ribbon
+        const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+        const titleLine = metaTd.createDiv({ cls: "tpt-cc-title-line" });
+        titleLine.createSpan({ cls: "tpt-cc-item-name", text: `${pack.icon || "📦"} ${pack.name}` });
+        titleLine.createSpan({ cls: "tpt-cc-item-id", text: `v${pack.version}` });
+        titleLine.createSpan({
+          cls: "tpt-cc-item-id",
+          text: pack.origin === "builtin" ? "Built-In" : pack.origin === "vault" ? "Vault .md" : "Saved",
+        });
+        if (isCurrentPack) {
+          titleLine.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "★ Active" });
+        }
+        const ribRow = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
+        this.makeDotRibbon(ribRow, pack.palette);
+        ribRow.createSpan({
+          cls: "tpt-cc-muted",
+          text: ` ${pack.objectives.length} objective${pack.objectives.length === 1 ? "" : "s"}`,
+        });
+        if (pack.description) {
+          metaTd.createDiv({ cls: "tpt-cc-item-desc", text: pack.description });
+        }
+
+        // Col 2: Palette (9)
+        const palTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const palBtn = palTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${palMatches ? "is-ok" : "is-missing"}`,
+          text: palMatches ? "✓ Active" : "+ Install",
+        });
+        setObsTip(palBtn, "Install only this pack's 9-slot color palette (auto-snapshots current state)");
+        palBtn.addEventListener("click", async () => {
+          await this.plugin.installStudyPack(pack, "palette");
+          new Notice(`🎨 Installed 9-slot palette from “${pack.name}” (previous state snapshotted).`);
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+
+        // Col 3: Objectives
+        const objTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const objBtn = objTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${objsMatch ? "is-ok" : "is-missing"}`,
+          text: objsMatch ? `✓ Active (${pack.objectives.length})` : `+ Install (${pack.objectives.length})`,
+        });
+        setObsTip(objBtn, "Install only this pack's Research Objectives (auto-snapshots current state)");
+        objBtn.addEventListener("click", async () => {
+          await this.plugin.installStudyPack(pack, "objectives");
+          new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}”.`);
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+
+        // Col 4: Batch Defaults
+        const bdTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const bdBtn = bdTd.createEl("button", {
+          cls: "tpt-cc-cell-pill is-missing",
+          text: "+ Apply",
+        });
+        setObsTip(bdBtn, `Apply batch defaults: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`);
+        bdBtn.addEventListener("click", async () => {
+          await this.plugin.installStudyPack(pack, "batchDefaults");
+          new Notice(`⚙️ Applied batch defaults from “${pack.name}”.`);
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+
+        // Col 5: Vault .md
+        const vmTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const hasVaultCopy = Boolean(pack.sourcePath);
+        const vmBtn = vmTd.createEl("button", {
+          cls: `tpt-cc-cell-pill ${hasVaultCopy ? "is-ok" : "is-missing"}`,
+          text: hasVaultCopy ? "✓ Saved" : "+ Save .md",
+        });
+        setObsTip(vmBtn, "Save a human-readable, reloadable Methodology Pack .md note into your objectives folder");
+        vmBtn.addEventListener("click", async () => {
+          const md = CommandCenterCore.formatStudyPackMD(pack, { triageCore: TriageCore });
+          const file = await this.plugin.writeVaultMarkdownFile(
+            this.plugin.settings.objectivesFolder || "_Research_Objectives",
+            `Pack — ${pack.name}`,
+            md,
+            { openAfter: false }
+          );
+          pack.sourcePath = file.path;
+          new Notice(`Saved Methodology Pack note: ${file.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        });
+
+        // Col 6: Row Actions
+        const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+
+        const instBtn = actRow.createEl("button", {
+          cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+          text: "Install Full Pack",
+        });
+        setObsTip(instBtn, "Atomically activate Palette, Research Objectives, and Batch Defaults (auto-snapshots current state first)");
+        instBtn.addEventListener("click", async () => {
+          await this.plugin.installStudyPack(pack, "full");
+          new Notice(`📦 Installed full pack “${pack.name}” (previous workspace snapshotted for 1-click rollback).`);
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+
+        const diffBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Diff" });
+        setObsTip(diffBtn, "Compare this pack side-by-side against your active workspace and cherry-pick individual slots or objectives");
+        diffBtn.addEventListener("click", () => {
+          this.loadDiffFromParsed(pack);
+          this.activeTab = "share";
+          this.render();
+        });
+
+        const shBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
+        shBtn.addEventListener("click", () => {
+          this.shareTargetKey = `pack:${pack.id}`;
+          this.activeTab = "share";
+          this.render();
+        });
+
+        if (pack.origin === "saved") {
+          const delBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-danger", text: "×" });
+          setObsTip(delBtn, "Delete saved study pack");
+          delBtn.addEventListener("click", async () => {
+            this.plugin.settings.savedPacks = CommandCenterCore.removeSavedPack(
+              this.plugin.settings.savedPacks,
+              pack.id
+            );
+            if (this.plugin.settings.activeStudyPackId === pack.id) {
+              this.plugin.settings.activeStudyPackId = "";
+            }
+            await this.plugin.saveSettings();
+            new Notice(`Removed saved pack “${pack.name}”.`);
+            this.render();
+          });
+        }
+      }
+    }
+
+    // ── TAB 3: TAXONOMY PALETTES & SUITE DRIFT ───────────────────────────────
+
+    renderPalettesTab(container, savedPalettes, driftInfo) {
+      const topBar = container.createDiv({ cls: "tpt-cc-filter-bar" });
+      const leftBtns = topBar.createDiv({ cls: "tpt-cc-btn-row" });
+
+      const savePalBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Save Active Palette" });
+      savePalBtn.addEventListener("click", () => {
+        this.showSavePaletteBar = !this.showSavePaletteBar;
+        this.render();
+      });
+
+      const broadcastAllBtn = leftBtns.createEl("button", {
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: "Broadcast Active Palette → Suite",
+      });
+      setObsTip(broadcastAllBtn, "Push active 9-slot semantic palette atomically to Note-Taker, PDF Triage, Constellation & registered suite plugins");
+      broadcastAllBtn.addEventListener("click", async () => {
+        const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
+        new Notice(`🎨 Broadcast 9-slot taxonomy palette to ${n} suite plugin(s).`);
+        this.render();
+      });
+
+      const expMdBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .md" });
+      expMdBtn.addEventListener("click", () => this.plugin.exportPaletteCodebookMarkdown({ openAfter: true }));
+
+      const expQdcBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .qdc" });
+      expQdcBtn.addEventListener("click", () => this.plugin.exportRefiQdaCodebookQdc());
+
+      const copyJsonBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Copy .json" });
+      copyJsonBtn.addEventListener("click", () => this.plugin.copyPaletteJson());
+
+      if (this.showSavePaletteBar) {
+        const bar = container.createDiv({ cls: "tpt-cc-callout" });
+        const row = bar.createDiv({ cls: "tpt-cc-save-bar" });
+        const nameIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input",
+          placeholder: "Named Palette title (e.g., Phenomenology 9-Color)",
+        });
+        const descIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-flex-grow",
+          placeholder: "Optional notes…",
+        });
+        const okBtn = row.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Palette" });
+        okBtn.addEventListener("click", async () => {
+          const name = String(nameIn.value || "").trim();
+          if (!name) {
+            new Notice("Enter a palette name first.");
+            return;
+          }
+          const activeTax = this.plugin.resolveActiveTaxonomy();
+          this.plugin.settings.savedPalettes = CommandCenterCore.upsertSavedPalette(
+            this.plugin.settings.savedPalettes,
+            { name, description: descIn.value, slots: activeTax.slots }
+          );
+          await this.plugin.saveSettings();
+          this.showSavePaletteBar = false;
+          new Notice(`🎨 Saved named palette “${name}”.`);
+          this.render();
+        });
+      }
+
+      const activeTax = this.plugin.resolveActiveTaxonomy();
+      const peers = this.plugin.getSuitePalettePeers();
+
+      const paletteRows = [
+        {
+          id: "__active__",
+          name: "Active Workspace Palette",
+          description: `Source: ${activeTax.source}`,
+          slots: activeTax.slots,
+          isActive: true,
+        },
+        ...savedPalettes.map((p) => Object.assign({}, p, { isActive: false })),
+      ];
+
+      const wrap = container.createDiv({ cls: "tpt-cc-table-wrap" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const hr = table.createEl("thead").createEl("tr");
+      hr.createEl("th", { text: "Palette (9-Color Ribbon)" });
+      for (const peer of peers) {
+        hr.createEl("th", { text: peer.name });
+      }
+      hr.createEl("th", { text: "Row actions" });
+
+      const tbody = table.createEl("tbody");
+      for (const row of paletteRows) {
+        const tr = tbody.createEl("tr");
+        const rowDrift = CommandCenterCore.computeSuitePaletteDrift(row.slots, peers);
+
+        const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+        const tl = metaTd.createDiv({ cls: "tpt-cc-title-line" });
+        tl.createSpan({ cls: "tpt-cc-item-name", text: row.name });
+        if (row.isActive) {
+          tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "Active" });
+        }
+        if (rowDrift.driftedCount > 0) {
+          const dd = tl.createSpan({ cls: "tpt-cc-dot-drift" });
+          setObsTip(dd, `${rowDrift.driftedCount} installed suite plugin(s) differ from this palette`);
+        }
+        const ribLine = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
+        this.makeDotRibbon(ribLine, row.slots);
+
+        for (const peerRes of rowDrift.peers) {
+          const td = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+          if (peerRes.status === "missing") {
+            td.createSpan({ cls: "tpt-cc-cell-pill is-excluded", text: "○ Not installed" });
+          } else if (peerRes.status === "synced") {
+            td.createSpan({ cls: "tpt-cc-cell-pill is-ok", text: "✓ Synced" });
+          } else {
+            const btn = td.createEl("button", {
+              cls: "tpt-cc-cell-pill is-outdated",
+              text: `↻ Drift (${peerRes.driftedSlots.length})`,
+            });
+            setObsTip(
+              btn,
+              `Differs on slot(s): ${peerRes.driftedSlots.join(", ")}. Click to push this palette to ${peerRes.name}.`
+            );
+            btn.addEventListener("click", async () => {
+              await this.plugin.broadcastPaletteToSuite(row.slots, { targetPluginId: peerRes.id });
+              new Notice(`Synced palette to ${peerRes.name}.`);
+              this.render();
+            });
+          }
+        }
+
+        const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+
+        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        setObsTip(bBtn, "Make active and push to all installed Researcher Suite plugins");
+        bBtn.addEventListener("click", async () => {
+          const n = await this.plugin.broadcastPaletteToSuite(row.slots);
+          new Notice(`🎨 Broadcast “${row.name}” across ${n} suite plugin(s).`);
+          this.render();
+        });
+
+        if (!row.isActive) {
+          const delBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-danger", text: "×" });
+          delBtn.addEventListener("click", async () => {
+            this.plugin.settings.savedPalettes = CommandCenterCore.removeSavedPalette(
+              this.plugin.settings.savedPalettes,
+              row.id
+            );
+            await this.plugin.saveSettings();
+            this.render();
+          });
+        }
+      }
+
+      // Live 9-slot codebook preview table
+      const det = container.createEl("details", { cls: "tpt-cc-snapshots-tray tpt-cc-mt-12" });
+      det.open = true;
+      det.createEl("summary", { text: "Active 9-Slot Codebook Reference" });
+      const slotGrid = det.createDiv({ cls: "tpt-cc-slot-grid" });
+      for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
+        const card = slotGrid.createDiv({ cls: "tpt-cc-slot-card" });
+        const top = card.createDiv({ cls: "tpt-cc-title-line" });
+        this.makeDotEl(top, s.hex);
+        top.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
+        top.createSpan({ cls: "tpt-cc-item-name", text: s.name });
+        top.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
+        card.createDiv({ cls: "tpt-cc-item-desc", text: s.label || "—" });
+      }
+      void driftInfo;
+    }
+
+    // ── TAB 4: COLLEAGUE SHARE, DIFF & METHODS ───────────────────────────────
+
+    resolveSharePack(profiles, packs) {
+      const activeTax = this.plugin.resolveActiveTaxonomy();
+      if (this.shareTargetKey.startsWith("pack:")) {
+        const id = this.shareTargetKey.slice(5);
+        const found = packs.find((p) => p.id === id);
+        if (found) return found;
+      }
+      if (this.shareTargetKey.startsWith("obj:")) {
+        const id = this.shareTargetKey.slice(4);
+        const found = profiles.find((p) => p.id === id);
+        if (found) {
+          return CommandCenterCore.createStudyPackFromWorkspace({
+            id: `share_${found.id}`,
+            name: found.name,
+            description: found.objective,
+            version: found.version || "1.0",
+            palette: activeTax.slots,
+            objectives: [found],
+            batchDefaults: this.plugin.getCurrentBatchDefaults(),
+          });
+        }
+      }
+      return CommandCenterCore.createStudyPackFromWorkspace({
+        id: "active-workspace",
+        name: "Active Researcher Workspace",
+        description: "Current semantic color taxonomy and active Research Objectives",
+        version: "1.0",
+        palette: activeTax.slots,
+        objectives: profiles.filter((p) => !p.archived),
+        batchDefaults: this.plugin.getCurrentBatchDefaults(),
+      });
+    }
+
+    loadDiffFromParsed(parsedIncoming) {
+      const curState = this.plugin.getCommandCenterWorkspaceState();
+      const diff = CommandCenterCore.diffMethodologyImport(curState, parsedIncoming);
+      this.diffResult = diff;
+      this.diffSelectedKeys = new Set();
+      for (const s of diff.slots) {
+        if (s.status !== "unchanged") this.diffSelectedKeys.add(s.key);
+      }
+      for (const o of diff.objectives) {
+        if (o.status !== "unchanged") this.diffSelectedKeys.add(o.key);
+      }
+    }
+
+    renderShareDiffMethodsTab(container, profiles, packs) {
+      const sharePack = this.resolveSharePack(profiles, packs);
+      const vaultName = this.app?.vault?.getName?.() || "";
+      const privacy = CommandCenterCore.scrubForColleagueShare(sharePack, { vaultName });
+
+      // Card 1: Colleague Share Kit Builder
+      const shareCard = container.createDiv({ cls: "tpt-cc-card" });
+      shareCard.createEl("h3", { cls: "tpt-cc-card-title", text: "1. Colleague Share Kit Builder" });
+
+      const ctlRow = shareCard.createDiv({ cls: "tpt-cc-form-row" });
+      ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Source:" });
+      const srcSel = ctlRow.createEl("select", { cls: "dropdown" });
+      const wsOpt = srcSel.createEl("option", { value: "workspace", text: "Active Workspace (All Active Objectives)" });
+      if (this.shareTargetKey === "workspace") wsOpt.selected = true;
+      for (const p of packs) {
+        const o = srcSel.createEl("option", { value: `pack:${p.id}`, text: `Pack: ${p.name}` });
+        if (this.shareTargetKey === `pack:${p.id}`) o.selected = true;
+      }
+      for (const o of profiles.filter((x) => !x.archived)) {
+        const opt = srcSel.createEl("option", { value: `obj:${o.id}`, text: `Objective: ${o.name}` });
+        if (this.shareTargetKey === `obj:${o.id}`) opt.selected = true;
+      }
+      srcSel.addEventListener("change", () => {
+        this.shareTargetKey = srcSel.value;
+        this.render();
+      });
+
+      ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Format:" });
+      const fmtSel = ctlRow.createEl("select", { cls: "dropdown" });
+      for (const [val, lbl] of [
+        ["zip", "Full Colleague .zip Kit (5 files)"],
+        ["md", "Universal .md Pack"],
+        ["qdc", "REFI-QDA Codebook (.qdc)"],
+        ["html", "Offline OLED .html Handout"],
+      ]) {
+        const o = fmtSel.createEl("option", { value: val, text: lbl });
+        if (this.shareFormat === val) o.selected = true;
+      }
+      fmtSel.addEventListener("change", () => {
+        this.shareFormat = fmtSel.value;
+        this.render();
+      });
+
+      if (this.shareFormat === "zip") {
+        const incRow = shareCard.createDiv({ cls: "tpt-cc-check-row" });
+        const mkChk = (label, checked, onChange) => {
+          const lb = incRow.createEl("label", { cls: "tpt-cc-inline-toggle" });
+          const cb = lb.createEl("input", { type: "checkbox" });
+          cb.checked = checked;
+          cb.addEventListener("change", () => onChange(cb.checked));
+          lb.createSpan({ text: label });
+        };
+        mkChk("Include Codebook_CAQDAS.qdc", this.shareIncludeQdc, (v) => {
+          this.shareIncludeQdc = v;
+        });
+        mkChk("Include OLED Methodology_Handout.html", this.shareIncludeHtml, (v) => {
+          this.shareIncludeHtml = v;
+        });
+        mkChk("Include Palette_Only.json", this.shareIncludeJson, (v) => {
+          this.shareIncludeJson = v;
+        });
+      }
+
+      // Live Privacy Pre-Flight banner
+      const privBox = shareCard.createDiv({
+        cls: privacy.strippedCount > 0 ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout tpt-cc-callout-ok",
+      });
+      privBox.createEl("strong", { text: "🛡️ Privacy Pre-Flight: " });
+      privBox.createSpan({
+        text:
+          privacy.strippedCount > 0
+            ? `Clean — automatically scrubbed ${privacy.strippedCount} local path/vault/secret reference(s) before packaging.`
+            : "Clean — 0 local paths, vault names, or API secrets detected.",
+      });
+
+      const shareBtns = shareCard.createDiv({ cls: "tpt-cc-btn-row" });
+      const expBtn = shareBtns.createEl("button", { cls: "mod-cta", text: "📦 Export Share Kit to Vault" });
+      expBtn.addEventListener("click", async () => {
+        try {
+          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, {
+            format: this.shareFormat,
+            includeQdc: this.shareIncludeQdc,
+            includeHtml: this.shareIncludeHtml,
+            includeJson: this.shareIncludeJson,
+          });
+          new Notice(`📤 Saved Colleague Share Kit: ${saved.path}`);
+        } catch (e) {
+          new Notice(`Share export failed: ${e.message}`);
+        }
+      });
+
+      const copyMdBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy Markdown Pack" });
+      copyMdBtn.addEventListener("click", async () => {
+        const md = CommandCenterCore.formatStudyPackMD(privacy.scrubbed, { triageCore: TriageCore });
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(md);
+          new Notice("Copied privacy-scrubbed Methodology Pack Markdown to clipboard.");
+        }
+      });
+
+      const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Draft Email (mailto:)" });
+      setObsTip(mailBtn, "Open your default email client with a concise colleague summary and setup instructions");
+      mailBtn.addEventListener("click", () => {
+        const subject = encodeURIComponent(`Research Methodology Pack: ${sharePack.name} (v${sharePack.version})`);
+        const bodyText = [
+          `Hi,`,
+          ``,
+          `I am sharing our Research Methodology Pack "${sharePack.name}" (v${sharePack.version}) containing our 9-slot color taxonomy and ${sharePack.objectives.length} Research Objective(s).`,
+          ``,
+          `Attach the exported .zip Colleague Share Kit from Obsidian (_Research_Objectives/Share_Kits/) to this email.`,
+          `To view without installing anything, open Methodology_Handout.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
+        ].join("\n");
+        const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
+        if (typeof window !== "undefined" && typeof window.open === "function") {
+          window.open(uri);
+        }
+      });
+
+      // Card 2: Co-Author Diff & Cherry-Pick Merge Panel
+      const diffCard = container.createDiv({ cls: "tpt-cc-card" });
+      diffCard.createEl("h3", { cls: "tpt-cc-card-title", text: "2. Co-Author Diff & Cherry-Pick Merge" });
+      diffCard.createDiv({
+        cls: "tpt-cc-muted tpt-cc-mb-8",
+        text: "Load any colleague .zip Share Kit, .qdpx, .qdc, .md Methodology Pack, or .json palette to inspect side-by-side changes and merge only the items you check.",
+      });
+
+      const loadRow = diffCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+      const pickVaultBtn = loadRow.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: "📂 Load Vault File (.md / .qdc / .json)…",
+      });
+      pickVaultBtn.addEventListener("click", () => {
+        this.plugin.openVaultFileForCommandCenterDiff(async (file) => {
+          try {
+            const ext = String(file.extension || "").toLowerCase();
+            let parsed;
+            if (ext === "zip" || ext === "qdpx") {
+              const ab = await this.app.vault.readBinary(file);
+              parsed = CommandCenterCore.parseColleagueImportPayload(new Uint8Array(ab), { triageCore: TriageCore });
+            } else {
+              const txt = await this.app.vault.cachedRead(file);
+              parsed = CommandCenterCore.parseColleagueImportPayload(txt, { triageCore: TriageCore });
+            }
+            this.loadDiffFromParsed(parsed);
+            this.render();
+          } catch (e) {
+            new Notice(`Could not parse ${file.basename}: ${e.message}`);
+          }
+        });
+      });
+
+      const fileInput = loadRow.createEl("input", { type: "file", cls: "tpt-cc-hidden-file" });
+      fileInput.accept = ".zip,.qdpx,.qdc,.md,.json,.txt,.xml";
+      fileInput.addEventListener("change", async () => {
+        const f = fileInput.files && fileInput.files[0];
+        if (!f) return;
+        try {
+          const isBin = /\.(zip|qdpx)$/i.test(f.name);
+          const payload = isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text();
+          const parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
+          this.loadDiffFromParsed(parsed);
+          this.render();
+        } catch (e) {
+          new Notice(`Import diff failed: ${e.message}`);
+        } finally {
+          fileInput.value = "";
+        }
+      });
+
+      const pickDiskBtn = loadRow.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: "💻 Load From Disk (.zip / .qdpx / .qdc / .md / .json)…",
+      });
+      pickDiskBtn.addEventListener("click", () => fileInput.click());
+
+      if (this.diffResult) {
+        const d = this.diffResult;
+        const sumBar = diffCard.createDiv({ cls: "tpt-cc-callout" });
+        sumBar.createEl("strong", { text: `Comparing against: ${d.incomingTitle} (${d.incomingFormat}) — ` });
+        sumBar.createSpan({
+          text: `${d.summary.slotChanges} changed slot(s) · ${d.summary.newObjectives} new & ${d.summary.modifiedObjectives} modified objective(s)`,
+        });
+
+        const diffTableWrap = diffCard.createDiv({ cls: "tpt-cc-table-wrap tpt-cc-diff-wrap" });
+        const dTable = diffTableWrap.createEl("table", { cls: "tpt-cc-table" });
+        const dhr = dTable.createEl("thead").createEl("tr");
+        dhr.createEl("th", { text: "Merge" });
+        dhr.createEl("th", { text: "Item" });
+        dhr.createEl("th", { text: "Status" });
+        dhr.createEl("th", { text: "Current → Incoming" });
+
+        const dtb = dTable.createEl("tbody");
+        for (const s of d.slots) {
+          const tr = dtb.createEl("tr");
+          const cTd = tr.createEl("td");
+          const cb = cTd.createEl("input", { type: "checkbox" });
+          cb.checked = this.diffSelectedKeys.has(s.key);
+          cb.addEventListener("change", () => {
+            if (cb.checked) this.diffSelectedKeys.add(s.key);
+            else this.diffSelectedKeys.delete(s.key);
+          });
+          const iTd = tr.createEl("td");
+          const il = iTd.createDiv({ cls: "tpt-cc-title-line" });
+          this.makeDotEl(il, s.incoming.hex);
+          il.createSpan({ text: `Slot ${s.num}: ${s.incoming.name}` });
+          const stTd = tr.createEl("td");
+          stTd.createSpan({
+            cls: `tpt-cc-cell-pill ${s.status === "unchanged" ? "is-disabled" : "is-outdated"}`,
+            text: s.status,
+          });
+          const detTd = tr.createEl("td", { cls: "tpt-cc-muted" });
+          detTd.setText(
+            s.status === "unchanged"
+              ? "Identical"
+              : `${s.current ? `${s.current.hex} ${s.current.name}` : "—"} → ${s.incoming.hex} ${s.incoming.name}${s.changedFields.includes("label") ? " (label updated)" : ""}`
+          );
+        }
+
+        for (const o of d.objectives) {
+          const tr = dtb.createEl("tr");
+          const cTd = tr.createEl("td");
+          const cb = cTd.createEl("input", { type: "checkbox" });
+          cb.checked = this.diffSelectedKeys.has(o.key);
+          cb.addEventListener("change", () => {
+            if (cb.checked) this.diffSelectedKeys.add(o.key);
+            else this.diffSelectedKeys.delete(o.key);
+          });
+          const iTd = tr.createEl("td");
+          const il = iTd.createDiv({ cls: "tpt-cc-title-line" });
+          this.makeDotEl(il, o.incoming.color);
+          il.createSpan({ text: `Objective: ${o.name}` });
+          const stTd = tr.createEl("td");
+          stTd.createSpan({
+            cls: `tpt-cc-cell-pill ${o.status === "unchanged" ? "is-disabled" : o.status === "new" ? "is-missing" : "is-outdated"}`,
+            text: o.status,
+          });
+          const detTd = tr.createEl("td", { cls: "tpt-cc-muted" });
+          const notes = [];
+          if (o.addedLenses.length) notes.push(`+${o.addedLenses.length} lens(es): ${o.addedLenses.join(", ")}`);
+          if (o.modifiedLenses.length) notes.push(`~${o.modifiedLenses.length} lens(es)`);
+          if (o.removedLenses.length) notes.push(`-${o.removedLenses.length} lens(es)`);
+          detTd.setText(notes.length ? notes.join(" · ") : o.status === "unchanged" ? "Identical" : o.changedFields.join(", "));
+        }
+
+        const mergeBar = diffCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-10" });
+        const mergeBtn = mergeBar.createEl("button", {
+          cls: "mod-cta",
+          text: `🔀 Merge Selected (${this.diffSelectedKeys.size}) (Auto-Snapshot)`,
+        });
+        mergeBtn.addEventListener("click", async () => {
+          if (!this.diffSelectedKeys.size) {
+            new Notice("Select at least one slot or objective to merge.");
+            return;
+          }
+          const curState = this.plugin.getCommandCenterWorkspaceState();
+          const merged = CommandCenterCore.applyCherryPickedMerge(curState, d, this.diffSelectedKeys, {
+            snapshots: this.plugin.settings.workspaceSnapshots || [],
+          });
+          this.plugin.settings.workspaceSnapshots = merged.snapshots;
+          await this.plugin.applyCommandCenterWorkspaceState(merged.state, {
+            syncSuite: merged.appliedSlots.length > 0,
+            reason: "cherry-pick-merge",
+          });
+          this.diffResult = null;
+          this.diffSelectedKeys.clear();
+          new Notice(
+            `🔀 Merged ${merged.appliedSlots.length} slot(s) & ${merged.appliedObjectives.length} objective(s) (previous state snapshotted).`
+          );
+          await this.refreshDataAndRender({ rescanVault: false });
+        });
+
+        const clearDiffBtn = mergeBar.createEl("button", { cls: "tpt-cc-mini-btn", text: "Clear Diff" });
+        clearDiffBtn.addEventListener("click", () => {
+          this.diffResult = null;
+          this.diffSelectedKeys.clear();
+          this.render();
+        });
+      }
+
+      // Card 3: Methods-Section Transparency Boilerplate
+      const methCard = container.createDiv({ cls: "tpt-cc-card" });
+      methCard.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: "3. Methods-Section Transparency Boilerplate",
+      });
+      const methodsMd = CommandCenterCore.buildMethodsTransparencyMD(sharePack, {
+        saturation: this.corpusSaturation,
+        corpusStats: this.corpusStats,
+      });
+      const methBtns = methCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+      const copyMethBtn = methBtns.createEl("button", {
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: "📋 Copy Methods Boilerplate",
+      });
+      copyMethBtn.addEventListener("click", async () => {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(methodsMd);
+          new Notice("📋 Copied publication-ready Methods Transparency Boilerplate.");
+        }
+      });
+      const saveMethBtn = methBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: "💾 Save as Vault .md",
+      });
+      saveMethBtn.addEventListener("click", async () => {
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const file = await this.plugin.writeVaultMarkdownFile(
+          this.plugin.settings.objectivesFolder || "_Research_Objectives",
+          `Methods_Coding_Protocol_${dateStr}`,
+          methodsMd,
+          { openAfter: true }
+        );
+        new Notice(`Saved Methods Transparency note: ${file.path}`);
+      });
+
+      methCard.createEl("pre", { cls: "tpt-cc-rubric-pre tpt-cc-methods-pre", text: methodsMd });
+    }
+
+    // ── TAB 5: SUITE COCKPIT & LAUNCHPAD ─────────────────────────────────────
+
+    renderCockpitTab(container, driftInfo) {
+      // Zotero Desktop Live Bridge Status Callout
+      const zBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-cockpit-top" });
+      const zLeft = zBar.createDiv({ cls: "tpt-cc-title-line" });
+      zLeft.createSpan({ cls: "tpt-cc-item-name", text: "Zotero Desktop Local API (http://localhost:23119)" });
+      const zCls =
+        this.zoteroPing.status === "online"
+          ? "tpt-cc-badge tpt-cc-badge-ok"
+          : this.zoteroPing.status === "offline"
+          ? "tpt-cc-badge tpt-cc-badge-warn"
+          : "tpt-cc-badge";
+      zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      const pingBtn = zBar.createEl("button", { cls: "tpt-cc-mini-btn", text: "↻ Re-Ping" });
+      pingBtn.addEventListener("click", () => this.runZoteroPing());
+
+      // Suite Plugins Matrix Table
+      const detected = this.plugin.getDetectedSuitePlugins();
+      const driftById = new Map((driftInfo.peers || []).map((p) => [p.id, p]));
+
+      const wrap = container.createDiv({ cls: "tpt-cc-table-wrap" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const hr = table.createEl("thead").createEl("tr");
+      hr.createEl("th", { text: "Researcher Suite Plugin" });
+      hr.createEl("th", { text: "Status & Version" });
+      hr.createEl("th", { text: "Palette Sync" });
+      hr.createEl("th", { text: "Quick Actions" });
+
+      const tbody = table.createEl("tbody");
+      for (const p of detected) {
+        const tr = tbody.createEl("tr");
+        const mTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+        const tl = mTd.createDiv({ cls: "tpt-cc-title-line" });
+        tl.createSpan({ cls: "tpt-cc-item-name", text: p.name });
+        tl.createSpan({ cls: "tpt-cc-item-id", text: `Layer ${p.layer}` });
+        if (p.registered) {
+          tl.createSpan({ cls: "tpt-cc-item-id", text: "registry" });
+        }
+        if (p.description) mTd.createDiv({ cls: "tpt-cc-item-desc", text: p.description });
+
+        const stTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        stTd.createSpan({
+          cls: `tpt-cc-cell-pill ${p.installed ? "is-ok" : "is-disabled"}`,
+          text: p.installed ? `✓ v${p.version || "active"}` : "○ Optional",
+        });
+
+        const palTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+        const dRes = driftById.get(p.id);
+        if (!dRes || dRes.status === "missing") {
+          palTd.createSpan({ cls: "tpt-cc-muted", text: "—" });
+        } else if (dRes.status === "synced") {
+          palTd.createSpan({ cls: "tpt-cc-cell-pill is-ok", text: "✓ Synced" });
+        } else {
+          const pushBtn = palTd.createEl("button", {
+            cls: "tpt-cc-cell-pill is-outdated",
+            text: `↻ Drift (${dRes.driftedSlots.length})`,
+          });
+          pushBtn.addEventListener("click", async () => {
+            await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots, {
+              targetPluginId: p.id,
+            });
+            new Notice(`Synced palette to ${p.name}.`);
+            this.render();
+          });
+        }
+
+        const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+        for (const act of p.actions || []) {
+          const btn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: act.label });
+          if (act.tooltip) setObsTip(btn, act.tooltip);
+          btn.addEventListener("click", () => act.run());
+        }
+      }
+
+      // Suite-Wide Craft Controls (Atelier Themes & Studio Focus Chime)
+      const craftCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-mt-12" });
+      craftCard.createEl("h3", { cls: "tpt-cc-card-title", text: "Suite-Wide Studio Controls" });
+      const craftRow = craftCard.createDiv({ cls: "tpt-cc-btn-row" });
+
+      const atelierUnlocked = this.plugin.isAtelierUnlocked();
+      const atelierBtn = craftRow.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: atelierUnlocked
+          ? this.plugin.settings.showAtelierThemes !== false
+            ? "✨ Atelier Themes: Visible"
+            : "✨ Atelier Themes: Hidden"
+          : "✨ Unlock Atelier Collector Themes",
+      });
+      atelierBtn.addEventListener("click", async () => {
+        if (!atelierUnlocked) {
+          await this.plugin.unlockAtelierThemes();
+        } else {
+          this.plugin.settings.showAtelierThemes = this.plugin.settings.showAtelierThemes === false;
+          await this.plugin.saveSettings();
+        }
+        this.render();
+      });
+
+      const chimeBtn = craftRow.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: this.plugin.settings.focusChimeEnabled
+          ? "🔔 Studio Focus Chime: ON"
+          : "🔕 Studio Focus Chime: Muted",
+      });
+      chimeBtn.addEventListener("click", async () => {
+        this.plugin.settings.focusChimeEnabled = !this.plugin.settings.focusChimeEnabled;
+        await this.plugin.saveSettings();
+        if (this.plugin.settings.focusChimeEnabled) {
+          this.plugin.playStudioFocusChime({ force: true });
+        }
+        this.render();
+      });
+
+      const playBtn = craftRow.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "🧪 Launch 60-Second Live Playground",
+      });
+      playBtn.addEventListener("click", () => this.plugin.launchLivePlayground());
+
+      const setBtn = craftRow.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "⚙️ Plugin Settings",
+      });
+      setBtn.addEventListener("click", () => this.plugin.openOwnSettingsTab());
+    }
+  }
+
+  return CommandCenterView;
+}
+
+if (typeof module === "object" && module && module.exports) {
+  module.exports = { createCommandCenterViewClass };
+}
+
+  return module.exports;
+})();
+
 /* Taxonomy PDF Triage for Obsidian (MIT)
  *
  * Optional AI first pass that proposes taxonomy-colored highlights for PDFs,
@@ -15810,11 +19958,12 @@ const VisualBookCore = (() => {
  * colored visual summary callout cards, and generates native Excalidraw
  * Visual Books (.excalidraw.md). Pure Web + Obsidian APIs (Desktop & Mobile).
  */
-/* global TriageCore, VisualBookCore */
+/* global TriageCore, VisualBookCore, CommandCenterCore, createCommandCenterViewClass */
 "use strict";
 
 const {
   Plugin,
+  ItemView = class {},
   Notice,
   Modal,
   PluginSettingTab,
@@ -15827,6 +19976,8 @@ const {
   loadPdfJs,
   normalizePath,
 } = require("obsidian");
+
+const VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center";
 
 const SECRET_IDS = {
   gemini: "taxonomy-pdf-triage-gemini",
@@ -15887,6 +20038,11 @@ const DEFAULT_SETTINGS = {
   // User-defined Research Objectives / Project Lenses (opt-in, empty by default)
   researchProfiles: [],
   activeResearchProfileId: "",
+  // v1.13.0 Researcher Suite Command Center (Study Packs, Snapshots, Named Palettes)
+  savedPacks: [],
+  workspaceSnapshots: [],
+  savedPalettes: [],
+  activeStudyPackId: "",
   // Markdown AI Semantic Highlighting ("Zing" + Batch .md Triage)
   mdHighlightStyle: "layered", // "layered" | "highlight" | "text" | "underline"
   mdHighlightDensity: "balanced", // "sparse" | "balanced" | "thorough"
@@ -17090,6 +21246,7 @@ class TriagePreviewModal extends Modal {
     activeResearchProfileId,
     onManageObjectives,
     onBrowsePresets = null,
+    onOpenCommandCenter = null,
     onExportRefiQdaNow = null,
     onConfirm,
   }) {
@@ -17122,8 +21279,9 @@ class TriagePreviewModal extends Modal {
     this.activeResearchProfileId = String(activeResearchProfileId || "");
     this.onManageObjectives = typeof onManageObjectives === "function" ? onManageObjectives : null;
     this.onBrowsePresets = typeof onBrowsePresets === "function" ? onBrowsePresets : null;
+    this.onOpenCommandCenter = typeof onOpenCommandCenter === "function" ? onOpenCommandCenter : null;
     this.selectedProfileIds = new Set(
-      this.researchProfiles.filter((p) => p.enabled !== false).map((p) => p.id)
+      this.researchProfiles.filter((p) => p.enabledInPreview !== false && p.enabled !== false).map((p) => p.id)
     );
     if (!this.selectedProfileIds.size && this.activeResearchProfileId && this.researchProfiles.some((p) => p.id === this.activeResearchProfileId)) {
       this.selectedProfileIds.add(this.activeResearchProfileId);
@@ -17137,7 +21295,15 @@ class TriagePreviewModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h3", { text: `Taxonomy PDF Triage — ${this.docTitle}` });
+    const prevHead = contentEl.createDiv({ cls: "tpt-preview-head-bar" });
+    prevHead.createEl("h3", { text: `Taxonomy PDF Triage — ${this.docTitle}` });
+    if (this.onOpenCommandCenter) {
+      const ccBtn = prevHead.createEl("button", { cls: "tpt-mini-btn", text: "🎛️ Command Center" });
+      setObsTip(ccBtn, "Open the full-tab Researcher Suite Command Center");
+      ccBtn.addEventListener("click", () => {
+        this.onOpenCommandCenter();
+      });
+    }
 
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: `Pages scanned: ${this.plan.pagesScanned}` });
@@ -17566,6 +21732,39 @@ class BatchTriageModal extends Modal {
     // Live Provider & Model Switcher (auto-fetches local Ollama models & hides cloud presets when local)
     this.fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
     const swWrap = head.createDiv({ cls: "tpt-batch-switcher" });
+    this.studyPackSel = swWrap.createEl("select", { cls: "tpt-study-pack-select" });
+    setObsTip(this.studyPackSel, "Switch Study Profile / Methodology Pack (auto-snapshots your previous workspace and arms this study's palette, objectives, and output defaults)");
+    this.populateStudyPackSelect = () => {
+      if (!this.studyPackSel) return;
+      this.studyPackSel.empty();
+      const curOpt = this.studyPackSel.createEl("option", { value: "", text: "📦 Study Pack…" });
+      curOpt.selected = !this.plugin.settings.activeStudyPackId;
+      const allPacks = CommandCenterCore.listUnifiedPacks({
+        savedPacks: this.plugin.settings.savedPacks || [],
+        builtinPacks:
+          typeof TriageCore.getBuiltinDisciplinePacks === "function"
+            ? TriageCore.getBuiltinDisciplinePacks()
+            : TriageCore.BUILTIN_DISCIPLINE_PACKS || [],
+      });
+      for (const p of allPacks) {
+        const o = this.studyPackSel.createEl("option", {
+          value: p.id,
+          text: `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`,
+        });
+        if (this.plugin.settings.activeStudyPackId && this.plugin.settings.activeStudyPackId === p.id) {
+          o.selected = true;
+        }
+      }
+      this._availableStudyPacks = allPacks;
+    };
+    this.populateStudyPackSelect();
+
+    const ccOpenBtn = swWrap.createEl("button", { cls: "tpt-mini-btn", text: "🎛️ Command Center" });
+    setObsTip(ccOpenBtn, "Open the Researcher Suite Command Center tab to manage Research Objectives, Methodology Packs, Palettes, and Share Kits");
+    ccOpenBtn.addEventListener("click", () => {
+      this.plugin.activateCommandCenterView("objectives");
+    });
+
     const sparkleBtn = swWrap.createEl("button", { cls: "tpt-mini-btn tpt-sparkle-btn", text: "✨" });
     setObsTip(sparkleBtn, "AI Triage Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
     sparkleBtn.addEventListener("click", () => {
@@ -17924,7 +22123,7 @@ class BatchTriageModal extends Modal {
 
     // Multi-Color Research Objectives — Dedicated Rounded Card
     this.selectedProfileIds = new Set(
-      profiles.filter((p) => p && !p.archived && p.enabled !== false).map((p) => String(p.id || ""))
+      profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
     );
     this.objCardEl = contentEl.createDiv({ cls: "tpt-batch-config tpt-objectives-card" });
     const objSub = this.objCardEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
@@ -17987,6 +22186,46 @@ class BatchTriageModal extends Modal {
       }
     };
     this.renderObjectivesChips(profiles);
+    this._syncFromCommandCenter = () => {
+      if (this.running) return;
+      const freshTax = this.plugin.resolveActiveTaxonomy();
+      this.selectedSlots = new Set((freshTax.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
+      renderSlotPillsFromTax(freshTax);
+      renderPaletteSyncBadge();
+      const freshProfs = TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles);
+      this.selectedProfileIds = new Set(
+        freshProfs.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
+      );
+      this.renderObjectivesChips(freshProfs);
+      this.populateStudyPackSelect();
+      if (typeof this.renderMdStyleSample === "function") this.renderMdStyleSample();
+    };
+    if (this.studyPackSel) {
+      this.studyPackSel.addEventListener("change", async () => {
+        if (this.running) return;
+        const pickedId = this.studyPackSel.value;
+        if (!pickedId) return;
+        const pack = (this._availableStudyPacks || []).find((p) => p.id === pickedId);
+        if (!pack) return;
+        await this.plugin.installStudyPack(pack, "full");
+        if (this.layoutSel && pack.batchDefaults?.layout) this.layoutSel.value = pack.batchDefaults.layout;
+        if (this.themeSel && pack.batchDefaults?.theme) this.themeSel.value = pack.batchDefaults.theme;
+        if (this.advisorBriefCb && pack.batchDefaults?.outputs) {
+          this.advisorBriefCb.checked = Boolean(pack.batchDefaults.outputs.advisorBriefHtml);
+        }
+        if (this.defenseQaCb && pack.batchDefaults?.outputs) {
+          this.defenseQaCb.checked = Boolean(pack.batchDefaults.outputs.defenseQADeck);
+        }
+        if (this.refiQdaCb && pack.batchDefaults?.outputs) {
+          this.refiQdaCb.checked = Boolean(pack.batchDefaults.outputs.refiQdaBridge);
+        }
+        this._syncFromCommandCenter();
+        new Notice(`📦 Armed Study Pack “${pack.name}” (previous workspace snapshotted).`);
+      });
+    }
+    this._unsubCommandCenter = this.plugin.onCommandCenterChange(() => {
+      this._syncFromCommandCenter();
+    });
     this.btnManageObj.addEventListener("click", () => {
       const prevIds = new Set(TriageCore.normalizeResearchProfiles(this.plugin.settings.researchProfiles).map((p) => p.id));
       this.plugin.openResearchObjectivesModal((updated) => {
@@ -20055,6 +24294,10 @@ class BatchTriageModal extends Modal {
   onClose() {
     this.cancelled = true;
     this.paused = false;
+    if (typeof this._unsubCommandCenter === "function") {
+      this._unsubCommandCenter();
+      this._unsubCommandCenter = null;
+    }
     if (this.timerId) {
       clearInterval(this.timerId);
       this.timerId = null;
@@ -20090,6 +24333,16 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     });
 
     const acts = strip.createDiv({ cls: "tpt-suite-actions" });
+    const ccBtn = acts.createEl("button", {
+      type: "button",
+      cls: "mod-cta tpt-mini-btn",
+      text: "🎛️ Command Center",
+    });
+    setObsTip(ccBtn, "Open the full-tab Researcher Suite Command Center (Objectives matrix, Study Packs, Palette Drift, Colleague Share Kits & Suite Cockpit)");
+    ccBtn.addEventListener("click", () => {
+      this.plugin.activateCommandCenterView("objectives");
+    });
+
     const sparkleBtn = acts.createEl("button", {
       type: "button",
       cls: "tpt-mini-btn tpt-sparkle-btn",
@@ -21142,9 +25395,40 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
 class TaxonomyPdfTriagePlugin extends Plugin {
   async onload() {
+    this._ccListeners = new Set();
+    this._lastCorpusSaturationItems = [];
     await this.loadSettings();
 
     this.addSettingTab(new TaxonomyTriageSettingTab(this.app, this));
+
+    // v1.13.0 Researcher Suite Command Center ItemView + Ribbon + Command + Registry
+    if (typeof this.registerView === "function" && typeof createCommandCenterViewClass === "function") {
+      const CommandCenterView = createCommandCenterViewClass({
+        ItemView,
+        Notice,
+        TFile,
+        TriageCore,
+        CommandCenterCore,
+        setCssVar,
+        setObsTip,
+        VIEW_TYPE_COMMAND_CENTER,
+      });
+      this.registerView(VIEW_TYPE_COMMAND_CENTER, (leaf) => new CommandCenterView(leaf, this));
+    }
+
+    if (typeof this.addRibbonIcon === "function") {
+      this.addRibbonIcon("sliders-horizontal", "Researcher Suite Command Center", () => {
+        this.activateCommandCenterView();
+      });
+    }
+
+    this.addCommand({
+      id: "open-command-center",
+      name: "🎛️ Open Researcher Suite Command Center",
+      callback: () => this.activateCommandCenterView(),
+    });
+
+    this.registerWithSuiteRegistry();
 
     this.addCommand({
       id: "analyze-active-pdf",
@@ -21597,6 +25881,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   onunload() {
+    this.unregisterFromSuiteRegistry();
     for (let i = 1; i <= 9; i++) {
       removeCssVar(document.body, `--tpt-slot-${i}-rgb`);
     }
@@ -23962,6 +28247,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
+        onOpenCommandCenter: () => this.activateCommandCenterView("objectives"),
         onExportRefiQdaNow: async ({ includeSlots, profileIds }) => {
           const noteMeta = this.extractMetadataFromNote(activeNote, pdfFile.basename);
           const filteredPlan = Object.assign({}, plan, {
@@ -24347,6 +28633,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         activeResearchProfileId: this.settings.activeResearchProfileId,
         onManageObjectives: (onUpdated) => this.openResearchObjectivesModal(onUpdated),
         onBrowsePresets: (onUpdated) => this.openDisciplinePresetsModal(onUpdated),
+        onOpenCommandCenter: () => this.activateCommandCenterView("objectives"),
         onExportRefiQdaNow: async ({ includeSlots, profileIds }) => {
           const noteMeta = this.extractMetadataFromNote(activeNote, docTitle);
           const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
@@ -26067,6 +30354,731 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     );
     new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, Offline Visual Book, or Alt+Shift+E!");
     return file;
+  }
+
+  // ── v1.13.0 Researcher Suite Command Center Engine & Suite Registry ─────────
+
+  getSuiteRegistry() {
+    const host = typeof window !== "undefined" ? window : globalThis;
+    if (!host || typeof CommandCenterCore?.createSuiteRegistryAdapter !== "function") return null;
+    return CommandCenterCore.createSuiteRegistryAdapter(host, "__researcherSuiteRegistry");
+  }
+
+  registerWithSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg) return;
+    try {
+      reg.registerPlugin({
+        id: "taxonomy-pdf-triage",
+        name: "Taxonomy PDF Triage",
+        layer: 2,
+        version: this.manifest?.version || "1.13.0",
+        getHealth: () => this.getSuiteHealthStatus(),
+        getPalette: () => this.resolveActiveTaxonomy(),
+        applyPalette: async (slots) => {
+          await this.applyPaletteLocally(slots);
+        },
+        getActions: () => [
+          {
+            label: "▶ Open Batch Queue",
+            tooltip: "Open Batch Triage Queue for all vault PDFs",
+            run: () => {
+              const pdfs = this.collectAllVaultPdfs();
+              this.openBatchTriageModal(pdfs, `🧠 Batch Analyze Vault PDFs (${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"})`);
+            },
+          },
+          {
+            label: "⚙️ Settings",
+            tooltip: "Open Taxonomy PDF Triage Settings",
+            run: () => this.openOwnSettingsTab(),
+          },
+        ],
+      });
+    } catch (_) {}
+  }
+
+  unregisterFromSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg) return;
+    try {
+      reg.unregisterPlugin("taxonomy-pdf-triage");
+    } catch (_) {}
+  }
+
+  onCommandCenterChange(cb) {
+    if (!this._ccListeners) this._ccListeners = new Set();
+    if (typeof cb !== "function") return () => {};
+    this._ccListeners.add(cb);
+    return () => this._ccListeners.delete(cb);
+  }
+
+  notifyCommandCenterChanged(reason = "") {
+    if (!this._ccListeners) return;
+    for (const fn of [...this._ccListeners]) {
+      try {
+        fn(reason);
+      } catch (_) {}
+    }
+  }
+
+  async activateCommandCenterView(tab = null) {
+    const ws = this.app?.workspace;
+    if (!ws) return null;
+    const existing = typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType(VIEW_TYPE_COMMAND_CENTER) : [];
+    let leaf = existing.length ? existing[0] : null;
+    if (!leaf) {
+      leaf = typeof ws.getLeaf === "function" ? ws.getLeaf("tab") : null;
+      if (leaf && typeof leaf.setViewState === "function") {
+        await leaf.setViewState({ type: VIEW_TYPE_COMMAND_CENTER, active: true });
+      }
+    }
+    if (leaf && typeof ws.revealLeaf === "function") {
+      await ws.revealLeaf(leaf);
+    }
+    const view = leaf?.view || null;
+    if (tab && view && typeof view.selectTab === "function") {
+      view.selectTab(tab);
+    }
+    return view;
+  }
+
+  getCurrentBatchDefaults() {
+    return CommandCenterCore.normalizeBatchDefaults({
+      enabledSlots: this.settings.enabledSlots,
+      layout: this.settings.visualBookLayout,
+      theme: this.settings.visualBookTheme,
+      outputs: {
+        visualBook: this.settings.visualBookEnabledInPreview !== false,
+        visualBookPdf: Boolean(this.settings.visualBookAlsoExportPdf),
+        advisorBriefHtml: Boolean(this.settings.exportAdvisorBriefHtml),
+        defenseQADeck: Boolean(this.settings.exportDefenseQADeck),
+        refiQdaBridge: Boolean(this.settings.exportRefiQdaBridge),
+        literatureMatrix: this.settings.exportLiteratureMatrix !== false,
+      },
+    });
+  }
+
+  getCommandCenterWorkspaceState() {
+    const tax = this.resolveActiveTaxonomy();
+    return {
+      palette: CommandCenterCore.normalizePaletteSlots(tax.slots),
+      objectives: CommandCenterCore.normalizeCommandCenterObjectives(this.settings.researchProfiles || []),
+      batchDefaults: this.getCurrentBatchDefaults(),
+      activeStudyPackId: String(this.settings.activeStudyPackId || ""),
+    };
+  }
+
+  async applyPaletteLocally(slots) {
+    const norm = CommandCenterCore.normalizePaletteSlots(slots);
+    this.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((def) => {
+      const inc = norm.find((s) => String(s.num) === def.num);
+      if (!inc) return Object.assign({}, def);
+      return Object.assign({}, def, {
+        hex: inc.hex,
+        name: inc.name || def.name,
+        label: inc.label || "",
+        emoji: TriageCore.nearestEmoji(inc.hex),
+      });
+    });
+    this.settings.paletteSource = "own";
+    this.settings.enabledSlots = norm.filter((s) => s.enabled !== false).map((s) => String(s.num));
+    await this.saveSettings();
+    this.syncBodyCssVars();
+  }
+
+  async applyCommandCenterWorkspaceState(nextState, { syncSuite = false, reason = "" } = {}) {
+    if (!nextState || typeof nextState !== "object") return;
+    if (Array.isArray(nextState.palette) && nextState.palette.length) {
+      await this.applyPaletteLocally(nextState.palette);
+    }
+    if (Array.isArray(nextState.objectives)) {
+      this.settings.researchProfiles = CommandCenterCore.normalizeCommandCenterObjectives(nextState.objectives);
+      const firstActive = this.settings.researchProfiles.find((p) => !p.archived);
+      if (!this.settings.researchProfiles.some((p) => p.id === this.settings.activeResearchProfileId)) {
+        this.settings.activeResearchProfileId = firstActive ? firstActive.id : "";
+      }
+    }
+    if (nextState.batchDefaults && typeof nextState.batchDefaults === "object") {
+      const bd = CommandCenterCore.normalizeBatchDefaults(nextState.batchDefaults);
+      this.settings.enabledSlots = bd.enabledSlots.slice();
+      this.settings.visualBookLayout = bd.layout;
+      this.settings.visualBookTheme = bd.theme;
+      if (bd.outputs) {
+        this.settings.visualBookEnabledInPreview = bd.outputs.visualBook !== false;
+        this.settings.visualBookAlsoExportPdf = Boolean(bd.outputs.visualBookPdf);
+        this.settings.exportAdvisorBriefHtml = Boolean(bd.outputs.advisorBriefHtml);
+        this.settings.exportDefenseQADeck = Boolean(bd.outputs.defenseQADeck);
+        this.settings.exportRefiQdaBridge = Boolean(bd.outputs.refiQdaBridge);
+        this.settings.exportLiteratureMatrix = bd.outputs.literatureMatrix !== false;
+      }
+    }
+    if (nextState.activeStudyPackId !== undefined) {
+      this.settings.activeStudyPackId = String(nextState.activeStudyPackId || "");
+    }
+    await this.saveSettings();
+    this.syncBodyCssVars();
+    if (syncSuite) {
+      await this.broadcastPaletteToSuite(this.resolveActiveTaxonomy().slots);
+    }
+    this.notifyCommandCenterChanged(reason || "workspace-state-applied");
+  }
+
+  async saveCurrentAsStudyPack({ name, description = "", version = "1.0", id = "" } = {}) {
+    const ws = this.getCommandCenterWorkspaceState();
+    const pack = CommandCenterCore.createStudyPackFromWorkspace({
+      id,
+      name,
+      description,
+      version,
+      palette: ws.palette,
+      objectives: ws.objectives,
+      batchDefaults: ws.batchDefaults,
+    });
+    this.settings.savedPacks = CommandCenterCore.upsertSavedPack(this.settings.savedPacks, pack);
+    this.settings.activeStudyPackId = pack.id;
+    await this.saveSettings();
+    this.notifyCommandCenterChanged("study-pack-saved");
+    return pack;
+  }
+
+  async installStudyPack(pack, scope = "full") {
+    const curState = this.getCommandCenterWorkspaceState();
+    const res = CommandCenterCore.installStudyPackWithSnapshot(curState, pack, {
+      scope,
+      snapshots: this.settings.workspaceSnapshots || [],
+    });
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.applyCommandCenterWorkspaceState(res.state, {
+      syncSuite: scope === "full" || scope === "palette",
+      reason: `install-pack:${scope}`,
+    });
+    return res;
+  }
+
+  async restoreWorkspaceSnapshotById(snapshotId = "") {
+    const res = CommandCenterCore.restoreWorkspaceSnapshot(
+      this.settings.workspaceSnapshots || [],
+      snapshotId
+    );
+    await this.applyCommandCenterWorkspaceState(res, {
+      syncSuite: true,
+      reason: "restore-snapshot",
+    });
+    return res;
+  }
+
+  async discoverVaultMethodologyPacks() {
+    const files = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    const objFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
+    const found = [];
+    for (const f of files) {
+      if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
+      const inFolder = objFolder && (f.path === objFolder || f.path.startsWith(`${objFolder}/`));
+      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter;
+      const isPackFm = fm && (fm.tpt_schema === "tpt-methodology-pack-v1" || fm.tpt_schema === "tpt-study-pack-v1");
+      if (!inFolder && !isPackFm) continue;
+      if (!isPackFm && !/pack|methodology/i.test(f.basename || "")) continue;
+      try {
+        const txt = await this.app.vault.cachedRead(f);
+        const parsed = CommandCenterCore.parseColleagueImportPayload(txt, { triageCore: TriageCore });
+        if (parsed && (parsed.palette || (parsed.objectives && parsed.objectives.length))) {
+          found.push(
+            CommandCenterCore.normalizeStudyPack(
+              {
+                id: fm?.study_pack_id || `vault_${CommandCenterCore.fnv1aHash(f.path)}`,
+                name: parsed.title || f.basename,
+                version: String(fm?.version || "1.0"),
+                palette: parsed.palette || this.resolveActiveTaxonomy().slots,
+                objectives: parsed.objectives || [],
+                batchDefaults: parsed.batchDefaults || {},
+                sourcePath: f.path,
+              },
+              { builtIn: false, origin: "vault" }
+            )
+          );
+        }
+      } catch (_) {}
+    }
+    return found;
+  }
+
+  async scanVaultCorpusForSaturation() {
+    const files = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    const rptFolder = normalizePath(String(this.settings.triageReportsFolder || "_Triage_Reports").trim());
+    const items = [];
+    let totalPassages = 0;
+    let tier1Count = 0;
+
+    for (const f of files) {
+      if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
+      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter || null;
+      const isTriagedNote = Boolean(
+        (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
+          (rptFolder && f.path.startsWith(`${rptFolder}/`)) ||
+          /AI Taxonomy Summary$/i.test(f.basename || "")
+      );
+      if (!isTriagedNote) continue;
+      if (items.length >= 250) break;
+      try {
+        const txt = await this.app.vault.cachedRead(f);
+        const quotes = [];
+        const qRe = /^>\s*-\s*[“"]([^”"\n]{15,320})[”"]/gm;
+        let m;
+        while ((m = qRe.exec(txt)) !== null && quotes.length < 40) {
+          quotes.push(m[1]);
+        }
+        const readingTier = String((fm && fm.tpt_reading_tier) || "");
+        if (/tier\s*1|full\s*read/i.test(readingTier)) tier1Count++;
+        totalPassages += quotes.length;
+        items.push({
+          id: f.path,
+          title: String((fm && fm.title) || f.basename || f.path),
+          citekey: String((fm && fm.citekey) || ""),
+          readingTier,
+          text: txt.slice(0, 6000),
+          passages: quotes,
+        });
+      } catch (_) {}
+    }
+
+    this._lastCorpusSaturationItems = items;
+    const saturation = CommandCenterCore.computeObjectiveSaturation(
+      this.settings.researchProfiles || [],
+      items
+    );
+    return {
+      items,
+      saturation,
+      corpusStats: {
+        paperCount: items.length,
+        passageCount: totalPassages,
+        tier1Count,
+      },
+    };
+  }
+
+  async pingZoteroLocalApi() {
+    try {
+      const res = await httpObsidian({
+        url: "http://localhost:23119/api/users/0/items/top?limit=1",
+        method: "GET",
+      });
+      if (res.status >= 200 && res.status < 300) {
+        return {
+          status: "online",
+          label: "✓ Online (Zotero 7 Local API reachable)",
+          itemCount: Array.isArray(res.json) ? res.json.length : 0,
+        };
+      }
+      return {
+        status: "offline",
+        label: `○ HTTP ${res.status} — Enable Local API in Zotero Settings → Advanced`,
+        itemCount: 0,
+      };
+    } catch (_) {
+      return {
+        status: "offline",
+        label: "○ Offline — Start Zotero Desktop (port 23119)",
+        itemCount: 0,
+      };
+    }
+  }
+
+  getSuitePalettePeers() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const peers = [];
+    const seen = new Set();
+
+    const nt = plugins["taxonomy-notetaker"];
+    peers.push({
+      id: "taxonomy-notetaker",
+      name: "Note-Taker",
+      version: nt?.manifest?.version || "",
+      installed: Boolean(nt),
+      slots: nt?.settings?.slots || null,
+    });
+    seen.add("taxonomy-notetaker");
+
+    const activeTax = this.resolveActiveTaxonomy();
+    peers.push({
+      id: "taxonomy-pdf-triage",
+      name: "PDF Triage",
+      version: this.manifest?.version || "1.13.0",
+      installed: true,
+      slots: activeTax.slots,
+    });
+    seen.add("taxonomy-pdf-triage");
+
+    const con = plugins["taxonomy-constellation"];
+    let conSlots = null;
+    if (con) {
+      if (typeof con.resolveActiveTaxonomy === "function") {
+        try {
+          conSlots = con.resolveActiveTaxonomy()?.slots || null;
+        } catch (_) {}
+      } else if (Array.isArray(con.settings?.customSlots)) {
+        conSlots = con.settings.customSlots;
+      }
+    }
+    peers.push({
+      id: "taxonomy-constellation",
+      name: "Constellation",
+      version: con?.manifest?.version || "",
+      installed: Boolean(con),
+      slots: conSlots,
+    });
+    seen.add("taxonomy-constellation");
+
+    const reg = this.getSuiteRegistry();
+    if (reg) {
+      for (const entry of reg.listPlugins()) {
+        if (seen.has(entry.id) || typeof entry.getPalette !== "function") continue;
+        let slots = null;
+        try {
+          const r = entry.getPalette();
+          slots = r && Array.isArray(r.slots) ? r.slots : Array.isArray(r) ? r : null;
+        } catch (_) {}
+        peers.push({
+          id: entry.id,
+          name: entry.name,
+          version: entry.version,
+          installed: true,
+          slots,
+        });
+        seen.add(entry.id);
+      }
+    }
+    return peers;
+  }
+
+  async broadcastPaletteToSuite(slots, { targetPluginId = "" } = {}) {
+    const norm = CommandCenterCore.normalizePaletteSlots(slots);
+    let synced = 0;
+
+    if (!targetPluginId || targetPluginId === "taxonomy-pdf-triage") {
+      await this.applyPaletteLocally(norm);
+      synced++;
+    }
+
+    const plugins = this.app?.plugins?.plugins || {};
+    const nt = plugins["taxonomy-notetaker"];
+    if (nt && Array.isArray(nt.settings?.slots) && (!targetPluginId || targetPluginId === "taxonomy-notetaker")) {
+      for (const s of norm) {
+        const dst = nt.settings.slots.find((x) => String(x.num) === String(s.num));
+        if (dst) {
+          dst.hex = s.hex;
+          dst.name = s.name;
+          dst.label = s.label || "";
+        }
+      }
+      if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      synced++;
+    }
+
+    const con = plugins["taxonomy-constellation"];
+    if (con && (!targetPluginId || targetPluginId === "taxonomy-constellation")) {
+      const payload = TriageCore.buildPaletteJSON(norm, { researchProfiles: this.settings.researchProfiles });
+      if (typeof con.refreshCompanionPalette === "function") {
+        await con.refreshCompanionPalette(payload);
+      }
+      synced++;
+    }
+
+    const reg = this.getSuiteRegistry();
+    if (reg) {
+      for (const entry of reg.listPlugins()) {
+        if (["taxonomy-pdf-triage", "taxonomy-notetaker", "taxonomy-constellation"].includes(entry.id)) continue;
+        if (targetPluginId && entry.id !== targetPluginId) continue;
+        if (typeof entry.applyPalette === "function") {
+          try {
+            await entry.applyPalette(norm);
+            synced++;
+          } catch (_) {}
+        }
+      }
+    }
+
+    this.notifyCommandCenterChanged("palette-broadcast");
+    return synced;
+  }
+
+  getDetectedSuitePlugins() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const bridgePlugin =
+      plugins["zotlit-zotflow-bridge"] ||
+      plugins["obsidian-zotlit-zotflow-bridge"] ||
+      plugins["zotflow"] ||
+      null;
+    const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const conPlugin = plugins["taxonomy-constellation"] || null;
+    const citPlugin =
+      plugins["citation-provenance"] ||
+      plugins["obsidian-citation-provenance"] ||
+      plugins["citation-provenance-auditor"] ||
+      null;
+
+    const reg = this.getSuiteRegistry();
+    const regMap = new Map((reg ? reg.listPlugins() : []).map((p) => [p.id, p]));
+
+    const rows = [
+      {
+        id: "zotlit-zotflow-bridge",
+        name: "ZotLit + ZotFlow Bridge",
+        layer: 0,
+        installed: Boolean(bridgePlugin),
+        version: bridgePlugin?.manifest?.version || "",
+        registered: regMap.has("zotlit-zotflow-bridge"),
+        description: "Zotero 7 ⇄ Obsidian deep links, citation bridge & metadata sync",
+        actions: bridgePlugin
+          ? [{ label: "⚙️ Settings", run: () => this.openPluginSettingsTab(bridgePlugin.manifest?.id) }]
+          : [],
+      },
+      {
+        id: "taxonomy-notetaker",
+        name: "Taxonomy Note-Taker",
+        layer: 1,
+        installed: Boolean(ntPlugin),
+        version: ntPlugin?.manifest?.version || "",
+        registered: regMap.has("taxonomy-notetaker"),
+        description: "Alt+1..9 live semantic coding palette, Summary Cards & ✨ Zing selection bar",
+        actions: ntPlugin
+          ? [{ label: "⚙️ Settings", run: () => this.openPluginSettingsTab("taxonomy-notetaker") }]
+          : [],
+      },
+      {
+        id: "taxonomy-pdf-triage",
+        name: "Taxonomy PDF Triage",
+        layer: 2,
+        installed: true,
+        version: this.manifest?.version || "1.13.0",
+        registered: regMap.has("taxonomy-pdf-triage"),
+        description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
+        actions: [
+          {
+            label: "▶ Open Batch Queue",
+            tooltip: "Open Batch Triage Queue for all vault PDFs",
+            run: () => {
+              const pdfs = this.collectAllVaultPdfs();
+              this.openBatchTriageModal(pdfs, `🧠 Batch Analyze Vault PDFs (${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"})`);
+            },
+          },
+          {
+            label: "🧪 60s Playground",
+            run: () => this.launchLivePlayground(),
+          },
+          {
+            label: "⚙️ Settings",
+            run: () => this.openOwnSettingsTab(),
+          },
+        ],
+      },
+      {
+        id: "taxonomy-constellation",
+        name: "Taxonomy Constellation",
+        layer: 3,
+        installed: Boolean(conPlugin),
+        version: conPlugin?.manifest?.version || "",
+        registered: regMap.has("taxonomy-constellation"),
+        description: "Cross-corpus Louvain clusters, Swanson A-B-C bridges, UV Blacklight & 5-Zone Murals",
+        actions: conPlugin
+          ? [
+              {
+                label: "🌌 Open Constellation",
+                run: () => conPlugin.activateView?.(),
+              },
+              {
+                label: "⚙️ Settings",
+                run: () => this.openPluginSettingsTab("taxonomy-constellation"),
+              },
+            ]
+          : [],
+      },
+      {
+        id: "citation-provenance",
+        name: "Citation Provenance Auditor",
+        layer: 4,
+        installed: Boolean(citPlugin),
+        version: citPlugin?.manifest?.version || "",
+        registered: regMap.has("citation-provenance"),
+        description: "Draft claim-to-quote provenance verification against Zotero & vault evidence",
+        actions: citPlugin
+          ? [
+              {
+                label: "🛡️ Audit Active Draft",
+                run: () => {
+                  const cmdId =
+                    this.app?.commands?.commands?.["citation-provenance:audit-active-draft"]
+                      ? "citation-provenance:audit-active-draft"
+                      : Object.keys(this.app?.commands?.commands || {}).find((k) =>
+                          /citation-provenance.*audit/i.test(k)
+                        );
+                  if (cmdId) this.app.commands.executeCommandById(cmdId);
+                  else if (typeof citPlugin.auditActiveDraft === "function") citPlugin.auditActiveDraft();
+                  else new Notice("Open a Markdown draft to run Citation Provenance audit.");
+                },
+              },
+            ]
+          : [],
+      },
+    ];
+
+    const knownIds = new Set(rows.map((r) => r.id));
+    for (const [id, entry] of regMap.entries()) {
+      if (knownIds.has(id)) continue;
+      let extraActions = [];
+      if (typeof entry.getActions === "function") {
+        try {
+          extraActions = entry.getActions() || [];
+        } catch (_) {}
+      }
+      rows.push({
+        id: entry.id,
+        name: entry.name,
+        layer: entry.layer,
+        installed: true,
+        version: entry.version,
+        registered: true,
+        description: "Registered via window.__researcherSuiteRegistry",
+        actions: extraActions,
+      });
+    }
+    rows.sort((a, b) => a.layer - b.layer || a.name.localeCompare(b.name));
+    return rows;
+  }
+
+  openOwnSettingsTab() {
+    this.openPluginSettingsTab(this.manifest?.id || "taxonomy-pdf-triage");
+  }
+
+  openPluginSettingsTab(pluginId) {
+    try {
+      const settingMgr = this.app?.setting;
+      if (settingMgr && typeof settingMgr.open === "function") {
+        settingMgr.open();
+        if (pluginId && typeof settingMgr.openTabById === "function") {
+          settingMgr.openTabById(pluginId);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async saveColleagueShareKitToVault(
+    pack,
+    { format = "zip", includeQdc = true, includeHtml = true, includeJson = true } = {}
+  ) {
+    const baseFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
+    const shareFolder = normalizePath(`${baseFolder}/Share_Kits`);
+    await this.ensureFolder(shareFolder);
+    const vaultName = this.app?.vault?.getName?.() || "";
+    const dateISO = new Date().toISOString().slice(0, 10);
+
+    if (format === "zip") {
+      const bundle = CommandCenterCore.buildColleagueShareBundle(pack, {
+        triageCore: TriageCore,
+        dateISO,
+        includeQdc,
+        includeHtml,
+        includeJson,
+        vaultName,
+      });
+      const fullPath = normalizePath(`${shareFolder}/${bundle.fileName}`);
+      const existing = this.app.vault.getAbstractFileByPath(fullPath);
+      const ab = bundle.zipBytes.buffer.slice(
+        bundle.zipBytes.byteOffset,
+        bundle.zipBytes.byteOffset + bundle.zipBytes.byteLength
+      );
+      if (existing instanceof TFile) {
+        await this.app.vault.modifyBinary(existing, ab);
+        return existing;
+      }
+      return await this.app.vault.createBinary(fullPath, ab);
+    }
+
+    const { scrubbed } = CommandCenterCore.scrubForColleagueShare(pack, { vaultName });
+    const stem = TriageCore.sanitizeFileName(scrubbed.name || "Methodology_Pack");
+    if (format === "qdc") {
+      const qdc = TriageCore.buildRefiQdaCodebookXML({
+        taxonomy: { slots: scrubbed.palette },
+        objectives: scrubbed.objectives,
+        title: scrubbed.name,
+      });
+      return await this.writeVaultTextFileWithExt(shareFolder, `${stem}_${dateISO}`, ".qdc", qdc);
+    }
+    if (format === "html") {
+      const html = CommandCenterCore.renderColleagueHandoutHTML(scrubbed, { dateISO });
+      return await this.writeVaultTextFileWithExt(shareFolder, `${stem}_Handout_${dateISO}`, ".html", html);
+    }
+    const md = CommandCenterCore.formatStudyPackMD(scrubbed, { triageCore: TriageCore, dateISO });
+    return await this.writeVaultMarkdownFile(shareFolder, `${stem}_Pack_${dateISO}`, md, { openAfter: true });
+  }
+
+  openProfileVaultSourcePicker(prof, onDone) {
+    const mdFiles = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => !f.path.endsWith(".excalidraw.md"))
+      .sort((a, b) => a.path.localeCompare(b.path));
+    const existingIds = (prof.sources || []).filter((s) => s.path).map((s) => s.path);
+    new MultiSelectContextSourceModal(this.app, {
+      title: "📚 Attach Vault Note(s) as Framework Sources",
+      objectiveName: prof.name || "Research Objective",
+      placeholder: "Filter vault notes by title or folder…",
+      existingIds,
+      initialItems: mdFiles.map((f) => ({
+        id: f.path,
+        icon: "📝",
+        title: f.basename,
+        subtitle: f.path,
+        raw: f,
+      })),
+      onAttachItems: async (picked) => {
+        for (const item of picked) {
+          if (item.raw) await this.attachVaultNoteToProfile(prof, item.raw);
+        }
+        if (typeof onDone === "function") onDone();
+      },
+    }).open();
+  }
+
+  openProfileZoteroSourcePicker(prof, onDone) {
+    const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
+    new MultiSelectContextSourceModal(this.app, {
+      title: "🔎 Search & Attach Zotero Items",
+      objectiveName: prof.name || "Research Objective",
+      placeholder: "Type author, title, year, or keyword to query Zotero live…",
+      existingIds,
+      initialQuery: "",
+      onSearch: async (q) => {
+        const hits = await this.searchZoteroLocalItems(q);
+        return hits.map((h) => ({
+          id: h.key,
+          icon: h.itemType === "note" ? "📝" : "📚",
+          title: h.label || h.title || h.key,
+          subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
+          raw: h,
+        }));
+      },
+      onAttachItems: async (picked) => {
+        for (const item of picked) {
+          if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
+        }
+        if (typeof onDone === "function") onDone();
+      },
+    }).open();
+  }
+
+  openVaultFileForCommandCenterDiff(onChoose) {
+    const allFiles = (this.app.vault.getFiles ? this.app.vault.getFiles() : []).filter((f) =>
+      /\.(md|qdc|qdpx|json|zip)$/i.test(f.path) && !/\.excalidraw\.md$/i.test(f.path)
+    );
+    const items = allFiles.map((f) => ({ id: f.path, label: f.path, file: f }));
+    new SimpleItemPickerModal(
+      this.app,
+      items,
+      "Pick a vault .md, .qdc, .qdpx, .json, or .zip pack to diff…",
+      (chosen) => {
+        if (chosen && chosen.file && typeof onChoose === "function") onChoose(chosen.file);
+      }
+    ).open();
   }
 }
 

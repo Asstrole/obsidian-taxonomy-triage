@@ -1,12 +1,12 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.12.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.13.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 > - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book & REFI-QDA `.qdpx` engine (`triage-core.js` + `visual-book-core.js`) inside Zotero 7 Desktop (`v1.12.0`).
-> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.1.0`), automatically inheriting your Triage credentials and Research Objectives.
+> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx` & Researcher Suite Command Center engine (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.13.0`).
+> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), honoring Command Center Track A arming and `window.__researcherSuiteRegistry`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
@@ -23,7 +23,19 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 
 ---
 
-## What's New in `v1.12.0` (Bidirectional REFI-QDA `.qdpx` / `.qdc` & Qualitative Coded-Excerpt `.csv` Bridge)
+## What's New in `v1.13.0` (Researcher Suite Command Center, Study Switcher & Colleague Share Kit)
+
+- **🎛️ Researcher Suite Command Center (Full-Tab Workspace Console):**
+  - Open from the Ribbon (`sliders-horizontal`), Command Palette (`🎛️ Open Researcher Suite Command Center`), Settings, Batch Workspace, Preview, or Constellation (`1.2.0+`).
+  - **🎯 Research Objectives Matrix & Inline Authoring Studio:** Toggle per-objective activation across **Batch Queue**, **Single Preview**, and **Constellation (Track A vs. Epoché)** in 1 click, monitor deterministic live **Evidence Saturation** (`papers · quotes · X/Y lenses`) across triaged vault notes, detect unsaved `.md` drift, and author/version/fork objectives with structured lenses and **`👁️ Preview LLM Rubric`** without nested popups.
+  - **📦 Methodology Packs & Lossless Study Switcher:** Save your active workspace as a reusable Study Pack (`tpt-study-pack-v1`), switch studies directly inside the Command Center or the **`📦 Study Pack…`** dropdown in `BatchTriageModal`, and roll back anytime via **10 rolling Auto-Snapshots** (`↩ Restore Snapshot`).
+  - **🎨 Taxonomy Palettes & Cross-Suite Broadcast:** Compare saved 9-color palettes against Note-Taker, PDF Triage, Constellation, and registered plugins (`window.__researcherSuiteRegistry`), with amber drift dots and 1-click **`Broadcast →`**.
+  - **📤 Colleague Share Kit (`.zip`), Co-Author Diff & Methods Boilerplate:** Export a privacy-scrubbed 5-file **Colleague Share Kit `.zip`** (`00_START_HERE.md`, `Methodology_Pack.md`, `Codebook_CAQDAS.qdc`, offline OLED `#05070a`/Light/Print `Methodology_Handout.html`, `Palette_Only.json`) with live **`🛡️ Privacy Pre-Flight`** scrubbing, inspect side-by-side diffs from colleague `.zip`/`.qdpx`/`.qdc`/`.md`/`.json` packs to cherry-pick merge with auto-snapshot protection, and copy publication-ready **Methods-Section Transparency Boilerplate**.
+  - **🛰️ Suite Cockpit & Launchpad:** Monitor all installed suite layers plus live **`Zotero Desktop (http://localhost:23119)`** connectivity in one view.
+
+---
+
+## Highlights From `v1.12.0` (Bidirectional REFI-QDA `.qdpx` / `.qdc` & Qualitative Coded-Excerpt `.csv` Bridge)
 
 - **🔬 Bidirectional REFI-QDA 1.0 Project Export (`.qdpx`) & Codebook Export (`.qdc`):**
   - Export triaged PDFs and Markdown notes directly into standards-compliant **REFI-QDA 1.0 (`.qdpx`)** archives (`xmlns="urn:QDA-XML:project:1.0"`) for institutional CAQDAS platforms (**NVivo, ATLAS.ti, MAXQDA, and Taguette**) — packaged via an audited, zero-dependency **pure-JS CRC-32 ZIP writer/reader** right inside `triage-core.js` (`isDesktopOnly: false`, works identically on Desktop & Mobile!).

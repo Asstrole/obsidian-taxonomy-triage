@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.0 · 2026-12-17
+
+- **🎛️ Researcher Suite Command Center (`VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center"`, full Obsidian `ItemView` workspace tab):**
+  - Added canonical pure-JS **`src/core/command-center-core.js`** (`ResearcherCommandCenterCore`, zero DOM/Node/network dependencies, byte-identical via `cmp -s` with Zotero Triage `v1.13.0`) alongside backwards-compatible Research Objective activation targets (`enabledInBatch`, `enabledInPreview`, `enabledInConstellation`, `studyTag`, `version`, `updatedAt`, `lastSavedHash`) in `triage-core.js`.
+  - **5-Tab Control Matrix:**
+    1. **🎯 Research Objectives:** Search & filter pills (`All`, `Armed in Batch`, `Track A Constellation`, `Unsaved / Drifted`, `Archived`), clickable target arming pills (`Batch Queue`, `Single Preview`, `Constellation Track A vs. Epoché`, `Vault .md` with amber drift dot), deterministic live **Evidence Saturation** telemetry (`papers · quotes · X/Y lenses`), and a spacious **Inline Slide-Over Objective Authoring Studio** (swatches, study tag, `Version +0.1`, structured lens editor with `↑↓` reorder, Vault & Zotero `http://localhost:23119` framework source pickers, `✨ Synthesize Framework Primer`, `👁️ Preview LLM Rubric`, `🧬 Fork`, and `Archive/Restore`).
+    2. **📦 Methodology Packs & Study Switcher:** Unified matrix of saved Study Packs (`tpt-study-pack-v1`), 5 Built-In Discipline Presets, and vault-discovered packs in `_Research_Objectives/`, with 9 true-color circular dot ribbons, selective `Palette` / `Objectives` / `Batch Defaults` / `Install Full Pack` actions, and a collapsible **Auto-Snapshots Rollback Tray** (10 rolling snapshots for 1-click lossless `↩ Restore`).
+    3. **🎨 Taxonomy Palettes & Drift:** Save named `tnt-palette-v1` palettes and compare/broadcast atomically across Note-Taker, PDF Triage, Constellation, and registered suite plugins with live amber drift indicators.
+    4. **📤 Colleague Share, Diff & Methods:** Package a privacy-scrubbed **Colleague Share Kit `.zip`** (`00_START_HERE.md`, `Methodology_Pack.md`, `Codebook_CAQDAS.qdc`, offline OLED `#05070a` / Light / Print `Methodology_Handout.html`, `Palette_Only.json`) with live **`🛡️ Privacy Pre-Flight`** stripping of local paths, vault names, and API keys; side-by-side **Co-Author Diff & Cherry-Pick Merge** from `.zip`/`.qdpx`/`.qdc`/`.md`/`.json` (auto-snapshotting prior state); and publication-ready **Methods-Section Transparency Boilerplate** copy/export.
+    5. **🛰️ Suite Cockpit & Launchpad:** Live status of Bridge, Note-Taker, PDF Triage, Constellation, Citation Provenance, live **`Zotero Desktop (http://localhost:23119)`** ping status, and extensible **`window.__researcherSuiteRegistry`** plugin registration.
+  - **Study Profile Switcher & Launchers:** Added Ribbon icon, Command Palette shortcut (`🎛️ Open Researcher Suite Command Center`), Settings header CTA, `TriagePreviewModal` launcher (`enabledInPreview`), and a live **`📦 Study Pack…`** dropdown + `🎛️ Command Center` button in `BatchTriageModal` (`enabledInBatch` + real-time sync).
+
 ## 1.12.0 · 2026-12-16
 
 - **🔬 Bidirectional REFI-QDA 1.0 (`.qdpx` / `.qdc`) Archive Engine (`triage-core.js`, `isDesktopOnly: false`, zero external dependencies):**
