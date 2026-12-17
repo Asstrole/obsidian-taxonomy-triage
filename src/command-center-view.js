@@ -1,5 +1,5 @@
 /* Researcher Suite Command Center — Obsidian ItemView (MIT).
- * Safe Obsidian DOM helpers only; modern workspace leaf API; zero Node fs/fetch/zlib; custom dark tooltips.
+ * Safe Obsidian DOM helpers only; modern workspace leaf API; pure Web & Obsidian runtime; custom dark tooltips.
  */
 "use strict";
 
@@ -162,6 +162,23 @@ function createCommandCenterViewClass(deps) {
         typeof document !== "undefined" && document.body?.classList?.contains("theme-light")
           ? "light"
           : "dark";
+      this.activeAnalyticsChartId = CommandCenterCore.normalizeAnalyticsChartId(
+        plugin?.settings?.activeAnalyticsChartId || "coding_balance"
+      );
+      this.analyticsVelocityBucket = String(plugin?.settings?.analyticsVelocityBucket || "auto");
+      this.nlmScopeKey = "all";
+      this.nlmScopeCache = null;
+      this.nlmPacketMode = "delta"; // "delta" | "full"
+      this.nlmShowNewLedgerBar = false;
+      this.nlmCompiledPreview = "";
+      this.nlmActiveTemplateId = "audio_debate";
+      this.nlmSynthesisTitle = "";
+      this.nlmSynthesisRaw = "";
+      this.nlmLastSavedSynthesis = null; // { file, resolved }
+      this.handymanOpen = true;
+      this.handymanBusy = false;
+      this.handymanAudit = null;
+      this.handymanShowInspector = false;
       this.researchAssets = [];
       this.triageAnalytics = null;
       this.editingObjectiveId = null;
@@ -233,7 +250,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     selectTab(tabId) {
-      if (["objectives", "packs", "palettes", "share", "cockpit", "assets"].includes(tabId)) {
+      if (["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"].includes(tabId)) {
         this.activeTab = tabId;
         this._pendingScrollReset = true;
         this.render();
@@ -260,6 +277,7 @@ function createCommandCenterViewClass(deps) {
           const scan = await this.plugin.scanVaultCorpusForSaturation();
           this.corpusSaturation = scan.saturation || [];
           this.corpusStats = scan.corpusStats || { paperCount: 0, passageCount: 0, tier1Count: 0 };
+          this.nlmScopeCache = null;
         } catch (_) {
           this.corpusSaturation = [];
         }
@@ -447,6 +465,7 @@ function createCommandCenterViewClass(deps) {
         { id: "share", label: "📤 Share & Diff" },
         { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
         { id: "assets", label: `🗂️ Assets & Stats (${allAssets.length})` },
+        { id: "notebooklm", label: "📓 NotebookLM Studio" },
       ];
       for (const tab of tabs) {
         const btn = nav.createEl("button", {
@@ -476,6 +495,8 @@ function createCommandCenterViewClass(deps) {
         this.renderShareDiffMethodsTab(body, profiles, packs);
       } else if (this.activeTab === "assets") {
         this.renderAssetsTab(body, allAssets);
+      } else if (this.activeTab === "notebooklm") {
+        this.renderNotebookLMTab(body, profiles, allAssets);
       } else {
         this.renderCockpitTab(body, driftInfo);
       }
@@ -2863,6 +2884,274 @@ function createCommandCenterViewClass(deps) {
         text: "⚙️ Plugin Settings",
       });
       setBtn.addEventListener("click", () => this.plugin.openOwnSettingsTab());
+
+      // Collapsible Handyman's Workbench Pegboard (Pillar 7)
+      this.renderHandymanWorkbench(container, driftInfo);
+    }
+
+    renderHandymanWorkbench(container, driftInfo) {
+      const peg = container.createEl("details", { cls: "tpt-cc-handyman-pegboard tpt-cc-mt-12" });
+      peg.open = this.handymanOpen;
+      peg.addEventListener("toggle", () => {
+        this.handymanOpen = peg.open;
+      });
+
+      const sum = peg.createEl("summary", { cls: "tpt-cc-handyman-summary" });
+      const left = sum.createDiv({ cls: "tpt-cc-title-line" });
+      left.createSpan({ cls: "tpt-cc-item-name", text: "🔧 Handyman's Workbench · Suite Diagnostics & Safe Repairs" });
+
+      const audit = this.handymanAudit;
+      if (audit) {
+        left.createSpan({
+          cls: audit.healthy ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge tpt-cc-badge-warn",
+          text: audit.healthy ? "✓ 0 issues" : `${audit.totalIssues} actionable`,
+        });
+      } else if (driftInfo && driftInfo.driftedCount > 0) {
+        left.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-warn",
+          text: `${driftInfo.driftedCount} palette drift`,
+        });
+      }
+
+      const showMottos = this.plugin.settings.showHandymanMottos !== false;
+      if (showMottos) {
+        const mottoIdx = Number(this.plugin.settings.handymanMottoIndex || 0);
+        const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
+        const mottoRight = sum.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
+        mottoRight.createSpan({ cls: "tpt-cc-handyman-motto", text: `“${mottoText}”` });
+
+        const nextMottoBtn = mottoRight.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "↻",
+        });
+        setObsTip(nextMottoBtn, "Rotate workshop motto");
+        nextMottoBtn.addEventListener("click", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.plugin.settings.handymanMottoIndex = (mottoIdx + 1) % CommandCenterCore.HANDYMAN_MOTTOS.length;
+          await this.plugin.saveSettings();
+          this.render();
+        });
+
+        const hideMottoBtn = mottoRight.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "×",
+        });
+        setObsTip(hideMottoBtn, "Hide workshop mottos (can be re-enabled anytime in Settings)");
+        hideMottoBtn.addEventListener("click", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.plugin.settings.showHandymanMottos = false;
+          await this.plugin.saveSettings();
+          this.render();
+        });
+      }
+
+      const body = peg.createDiv({ cls: "tpt-cc-handyman-body" });
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Utilitarian diagnostic sweep and non-destructive 1-click repairs across triaged notes, YAML frontmatter, Visual Book hashes, zotero:// links, and cross-plugin 9-color palettes.",
+      });
+
+      const toolBelt = body.createDiv({ cls: "tpt-cc-btn-row tpt-cc-handyman-belt" });
+      const sweepBtn = toolBelt.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: this.handymanBusy ? "Sweeping Workspace…" : "🩺 Run Suite Diagnostic Sweep",
+      });
+      sweepBtn.disabled = this.handymanBusy;
+      sweepBtn.addEventListener("click", async () => {
+        this.handymanBusy = true;
+        this.render();
+        try {
+          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
+          new Notice(`🩺 Handyman Sweep: ${this.handymanAudit.summaryLabel}`);
+        } catch (e) {
+          new Notice(`Diagnostic sweep failed: ${e.message}`);
+        } finally {
+          this.handymanBusy = false;
+          this.render();
+        }
+      });
+
+      const fmIssues = audit?.byCategory?.missing_triage_frontmatter || [];
+      const backfillBtn = toolBelt.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: `🔧 Backfill Legacy YAML Frontmatter${audit ? ` (${fmIssues.length})` : ""}`,
+      });
+      setObsTip(
+        backfillBtn,
+        "Safely populates missing tpt_reading_tier and tpt_verified_count via Obsidian fileManager.processFrontMatter without touching prose"
+      );
+      backfillBtn.disabled = this.handymanBusy || Boolean(audit && fmIssues.length === 0);
+      backfillBtn.addEventListener("click", async () => {
+        this.handymanBusy = true;
+        this.render();
+        try {
+          const res = await this.plugin.backfillLegacyTriageFrontmatter(audit ? fmIssues : null);
+          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
+          new Notice(`🔧 Backfilled YAML frontmatter on ${res.updatedCount} legacy triaged note(s).`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`YAML backfill failed: ${e.message}`);
+        } finally {
+          this.handymanBusy = false;
+          this.render();
+        }
+      });
+
+      const palBtn = toolBelt.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: `🔧 Broadcast Canonical Palette${driftInfo?.driftedCount ? ` (${driftInfo.driftedCount} drifted)` : ""}`,
+      });
+      setObsTip(palBtn, "Push active 9-slot taxonomy palette across all installed Researcher Suite layers");
+      palBtn.disabled = this.handymanBusy;
+      palBtn.addEventListener("click", async () => {
+        const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
+        if (this.handymanAudit) {
+          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
+        }
+        new Notice(`🔧 Broadcast canonical 9-color palette to ${n} suite plugin(s).`);
+        this.render();
+      });
+
+      const uriIssues = audit?.byCategory?.broken_zotero_uri || [];
+      if (!audit || uriIssues.length > 0) {
+        const uriBtn = toolBelt.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: `🔧 Repair Broken zotero:// URIs${audit ? ` (${uriIssues.length})` : ""}`,
+        });
+        setObsTip(uriBtn, "Fixes raw IPv4 loopback (:23119) links and malformed zotero:// deep-links");
+        uriBtn.disabled = this.handymanBusy;
+        uriBtn.addEventListener("click", async () => {
+          this.handymanBusy = true;
+          this.render();
+          try {
+            const res = await this.plugin.repairBrokenZoteroUrisInVault(audit ? uriIssues : null);
+            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
+            new Notice(`🔧 Repaired ${res.fixedLinks} URI(s) across ${res.fixedFiles} note(s).`);
+          } catch (e) {
+            new Notice(`URI repair failed: ${e.message}`);
+          } finally {
+            this.handymanBusy = false;
+            this.render();
+          }
+        });
+      }
+
+      const inspectBtn = toolBelt.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-mini-btn${this.handymanShowInspector ? " tpt-cc-btn-accent" : ""}`,
+        text: "🔧 Inspect Registry & Stale Hashes",
+      });
+      inspectBtn.addEventListener("click", async () => {
+        if (!this.handymanAudit && !this.handymanBusy) {
+          this.handymanBusy = true;
+          this.render();
+          try {
+            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
+          } finally {
+            this.handymanBusy = false;
+          }
+        }
+        this.handymanShowInspector = !this.handymanShowInspector;
+        this.render();
+      });
+
+      if (!showMottos) {
+        const restoreMottoBtn = toolBelt.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "Show Mottos",
+        });
+        restoreMottoBtn.addEventListener("click", async () => {
+          this.plugin.settings.showHandymanMottos = true;
+          await this.plugin.saveSettings();
+          this.render();
+        });
+      }
+
+      if (audit) {
+        const statusBox = body.createDiv({
+          cls: audit.healthy ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout",
+        });
+        statusBox.createEl("strong", { text: audit.healthy ? "✓ Plumb & Square: " : "🩺 Sweep Summary: " });
+        statusBox.createSpan({
+          text: `${audit.summaryLabel} (${audit.registrySummary.installedCount}/${audit.registrySummary.totalPlugins} suite layers active).`,
+        });
+
+        const catDefs = [
+          ["missing_triage_frontmatter", "📋 Missing Legacy YAML Frontmatter"],
+          ["palette_drift", "🎨 Cross-Suite Palette Drift"],
+          ["broken_zotero_uri", "🔗 Malformed zotero:// / Loopback URIs"],
+          ["stale_visual_book_hash", "🖼️ Stale / Edited Visual Book Hashes"],
+          ["orphan_summary_callout", "⚠️ Unbalanced / Orphan Summary Callouts"],
+          ["superseded_clutter", "🧹 Superseded Duplicate Assets"],
+        ];
+
+        if (this.handymanShowInspector || !audit.healthy) {
+          const grid = body.createDiv({ cls: "tpt-cc-handyman-grid" });
+          for (const [catKey, catTitle] of catDefs) {
+            const list = audit.byCategory?.[catKey] || [];
+            if (!list.length && !this.handymanShowInspector) continue;
+            const box = grid.createDiv({ cls: "tpt-cc-handyman-card" });
+            const head = box.createDiv({ cls: "tpt-cc-title-line" });
+            head.createSpan({ cls: "tpt-cc-item-name", text: catTitle });
+            head.createSpan({
+              cls: list.length ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+              text: String(list.length),
+            });
+            if (catKey === "superseded_clutter" && list.length > 0) {
+              const jumpBtn = head.createEl("button", {
+                type: "button",
+                cls: "tpt-cc-mini-btn",
+                text: "Clean in Tab 6 →",
+              });
+              jumpBtn.addEventListener("click", () => {
+                this.assetOnlySuperseded = true;
+                this.selectTab("assets");
+              });
+            }
+            if (!list.length) {
+              box.createDiv({ cls: "tpt-cc-muted", text: "Clean — 0 items flagged." });
+            } else {
+              const ul = box.createDiv({ cls: "tpt-cc-handyman-list" });
+              for (const item of list.slice(0, 12)) {
+                const row = ul.createDiv({ cls: "tpt-cc-handyman-item" });
+                if (item.path) {
+                  const openLink = row.createEl("button", {
+                    type: "button",
+                    cls: "tpt-cc-link-btn",
+                    text: item.targetLabel || item.path,
+                  });
+                  setObsTip(openLink, `Open ${item.path}`);
+                  openLink.addEventListener("click", () =>
+                    this.plugin.openResearchAssetFile({
+                      path: item.path,
+                      ext: item.path.endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${item.path.split(".").pop()}`,
+                      fileName: item.targetLabel,
+                    })
+                  );
+                  row.createSpan({
+                    cls: "tpt-cc-muted",
+                    text: ` — ${item.message.replace(`${item.targetLabel}: `, "")}`,
+                  });
+                } else {
+                  row.createSpan({ cls: "tpt-cc-muted", text: item.message });
+                }
+              }
+              if (list.length > 12) {
+                ul.createDiv({ cls: "tpt-cc-muted", text: `…and ${list.length - 12} more.` });
+              }
+            }
+          }
+        }
+      }
     }
 
     // ── TAB 6: RESEARCH ASSETS & TRIAGE ANALYTICS ────────────────────────────
@@ -2878,8 +3167,16 @@ function createCommandCenterViewClass(deps) {
           taxonomy: this.plugin.resolveActiveTaxonomy(),
         });
       const supersededList = allAssets.filter((a) => a.isSuperseded);
+      const activeChartId = CommandCenterCore.normalizeAnalyticsChartId(this.activeAnalyticsChartId);
+      const activeChartMeta =
+        CommandCenterCore.ANALYTICS_CHARTS.find((c) => c.id === activeChartId) ||
+        CommandCenterCore.ANALYTICS_CHARTS[0];
+      const liveConstellation = this.plugin.getLiveConstellationContext();
+      const liveIrr = this.team && this.team.irr ? this.team.irr : null;
+      const scopeLabel = this.app?.vault?.getName?.() || "Workspace Corpus";
+      const ac = stats.authorConcentration || { totalAttributed: 0, nEff: 0, echoChamberRisk: false, uniqueAuthors: 0 };
 
-      // ── 1. Collapsible Corpus Triage Statistics & Visuals Dashboard ────────
+      // ── 1. Collapsible 8-Chart Pure-Vector SVG Analytics Gallery (Pillar 4) ─
       const deck = container.createEl("details", { cls: "tpt-cc-analytics-deck" });
       deck.open = this.analyticsOpen;
       deck.addEventListener("toggle", () => {
@@ -2888,11 +3185,18 @@ function createCommandCenterViewClass(deps) {
 
       const sum = deck.createEl("summary", { cls: "tpt-cc-analytics-summary" });
       const sumLeft = sum.createDiv({ cls: "tpt-cc-title-line" });
-      sumLeft.createSpan({ cls: "tpt-cc-item-name", text: "📊 Corpus Triage Statistics & Visuals" });
+      sumLeft.createSpan({ cls: "tpt-cc-item-name", text: "📊 8-Chart Pure-Vector Analytics Gallery & Executive Poster" });
       sumLeft.createSpan({
         cls: "tpt-cc-badge",
-        text: `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} verified passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`,
+        text: `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`,
       });
+      if (ac.totalAttributed > 0 && ac.echoChamberRisk) {
+        const ec = sumLeft.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-warn",
+          text: `N_eff ${ac.nEff.toFixed(1)} (<5)`,
+        });
+        setObsTip(ec, "Author Concentration N_eff < 5.0 — inspect Chart 6 for single-lab echo-chamber check");
+      }
       if (stats.blindSpots && stats.blindSpots.length > 0 && stats.totalSlotCoded > 0) {
         const bs = sumLeft.createSpan({
           cls: "tpt-cc-badge tpt-cc-badge-warn",
@@ -2906,7 +3210,7 @@ function createCommandCenterViewClass(deps) {
         cls: "tpt-cc-mini-btn",
         text: this.analyticsTheme === "dark" ? "🌙 Dark OLED" : "☀️ Light",
       });
-      setObsTip(themeBtn, "Toggle Dark OLED (#05070a) or Light chart styling");
+      setObsTip(themeBtn, "Toggle Dark OLED (#05070a) or crisp Light/Print vector theme");
       themeBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2916,9 +3220,9 @@ function createCommandCenterViewClass(deps) {
 
       const expSvgBtn = sumBtns.createEl("button", {
         cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
-        text: "📈 Export Analytics (.svg)",
+        text: "⬇️ Export Chart (.svg)",
       });
-      setObsTip(expSvgBtn, "Save a crisp standalone pure-vector SVG dashboard card into your Triage Reports folder");
+      setObsTip(expSvgBtn, `Save "${activeChartMeta.title}" as a pure-vector .svg into Triage Reports (auto-indexed in Tab 6)`);
       expSvgBtn.addEventListener("click", async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2926,20 +3230,49 @@ function createCommandCenterViewClass(deps) {
           const f = await this.plugin.exportTriageAnalyticsAsset(stats, {
             format: "svg",
             theme: this.analyticsTheme,
-            scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+            scopeName: scopeLabel,
+            chartId: activeChartId,
+            bucket: this.analyticsVelocityBucket,
+            irrResult: liveIrr,
+            constellation: liveConstellation,
           });
-          new Notice(`📈 Saved Corpus Triage Analytics SVG: ${f.path}`);
+          new Notice(`⬇️ Saved vector chart SVG: ${f.path}`);
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (err) {
           new Notice(`Export SVG failed: ${err.message}`);
         }
       });
 
+      const expPdfBtn = sumBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: "📄 Export Poster (.pdf)",
+      });
+      setObsTip(expPdfBtn, `Export "${activeChartMeta.title}" as a pure-JS native vector PDF 1.4 poster (Desktop & Mobile)`);
+      expPdfBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const f = await this.plugin.exportTriageAnalyticsAsset(stats, {
+            format: "pdf",
+            theme: this.analyticsTheme,
+            scopeName: scopeLabel,
+            chartId: activeChartId,
+            bucket: this.analyticsVelocityBucket,
+            irrResult: liveIrr,
+            constellation: liveConstellation,
+          });
+          new Notice(`📄 Saved vector PDF poster: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (err) {
+          new Notice(`Export PDF failed: ${err.message}`);
+        }
+      });
+
       const expHtmlBtn = sumBtns.createEl("button", {
         cls: "tpt-cc-mini-btn",
-        text: "🌐 Progress Report (.html)",
+        text: "🌐 Export OLED Progress Brief (.html)",
       });
-      setObsTip(expHtmlBtn, "Save a 100% offline OLED #05070a standalone HTML progress report for advisor check-ins");
+      setObsTip(expHtmlBtn, "Save a self-contained #05070a dark-first HTML progress brief embedding active charts & KPIs");
       expHtmlBtn.addEventListener("click", async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2947,9 +3280,13 @@ function createCommandCenterViewClass(deps) {
           const f = await this.plugin.exportTriageAnalyticsAsset(stats, {
             format: "html",
             theme: "dark",
-            scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+            scopeName: scopeLabel,
+            chartId: activeChartId,
+            bucket: this.analyticsVelocityBucket,
+            irrResult: liveIrr,
+            constellation: liveConstellation,
           });
-          new Notice(`🌐 Saved Advisor Progress Report HTML: ${f.path}`);
+          new Notice(`🌐 Saved OLED Progress Brief HTML: ${f.path}`);
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (err) {
           new Notice(`Export HTML failed: ${err.message}`);
@@ -2982,9 +3319,14 @@ function createCommandCenterViewClass(deps) {
           sub: `${stats.saturationPortfolio?.saturatedCount || 0} sat · ${stats.saturationPortfolio?.growingCount || 0} growing · ${stats.saturationPortfolio?.gapCount || 0} gap`,
         },
         {
-          label: "Research Assets",
-          value: `${stats.totalAssets} (${stats.totalAssetSizeLabel})`,
-          sub: supersededList.length > 0 ? `${supersededList.length} older duplicate run(s)` : "All outputs current",
+          label: "Author Diversity (N_eff)",
+          value: ac.totalAttributed > 0 ? ac.nEff.toFixed(1) : "n/a",
+          sub:
+            ac.totalAttributed > 0
+              ? ac.echoChamberRisk
+                ? `Echo risk (<5.0 · ${ac.uniqueAuthors} voices)`
+                : `Healthy (${ac.uniqueAuthors} distinct voices)`
+              : "Add @citekey / author metadata",
         },
       ];
       for (const kc of kpiCards) {
@@ -2994,14 +3336,59 @@ function createCommandCenterViewClass(deps) {
         c.createDiv({ cls: "tpt-cc-kpi-sub", text: kc.sub });
       }
 
-      // 4 Pure-Vector SVG Visuals rendered cleanly via DOMParser (zero unsafe HTML injection)
-      const svgRes = CommandCenterCore.renderTriageAnalyticsSVG(stats, {
+      // 8-Chart Pill Selector Bar
+      const galleryNav = deckBody.createDiv({ cls: "tpt-cc-chart-gallery-bar" });
+      const chartPills = galleryNav.createDiv({ cls: "tpt-cc-pill-group tpt-cc-chart-pills" });
+      for (const ch of CommandCenterCore.ANALYTICS_CHARTS) {
+        const cBtn = chartPills.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-pill${activeChartId === ch.id ? " is-active" : ""}`,
+          text: ch.shortLabel,
+        });
+        setObsTip(cBtn, `${ch.title} — ${ch.caption}`);
+        cBtn.addEventListener("click", () => {
+          this.activeAnalyticsChartId = ch.id;
+          this.plugin.settings.activeAnalyticsChartId = ch.id;
+          Promise.resolve(this.plugin.saveSettings()).catch(() => {});
+          this.render();
+        });
+      }
+
+      const captionBar = deckBody.createDiv({ cls: "tpt-cc-chart-caption-row" });
+      captionBar.createSpan({ cls: "tpt-cc-muted", text: `${activeChartMeta.title} — ${activeChartMeta.caption}` });
+      if (activeChartId === "velocity_sparkline") {
+        const bktGrp = captionBar.createDiv({ cls: "tpt-cc-pill-group" });
+        for (const [bId, bLbl] of [
+          ["auto", "Auto"],
+          ["daily", "Daily"],
+          ["weekly", "Weekly"],
+        ]) {
+          const bBtn = bktGrp.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-pill${this.analyticsVelocityBucket === bId ? " is-active" : ""}`,
+            text: bLbl,
+          });
+          bBtn.addEventListener("click", () => {
+            this.analyticsVelocityBucket = bId;
+            this.plugin.settings.analyticsVelocityBucket = bId;
+            Promise.resolve(this.plugin.saveSettings()).catch(() => {});
+            this.render();
+          });
+        }
+      }
+
+      // Active Pure-Vector SVG Chart Stage rendered cleanly via DOMParser (zero unsafe HTML injection)
+      const svgRes = CommandCenterCore.renderAnalyticsChartSVG(activeChartId, stats, {
         taxonomy: this.plugin.resolveActiveTaxonomy(),
         theme: this.analyticsTheme,
-        title: "Corpus Triage Analytics",
-        scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+        scopeName: scopeLabel,
+        bucket: this.analyticsVelocityBucket,
+        irrResult: liveIrr,
+        constellation: liveConstellation,
       });
-      const svgStage = deckBody.createDiv({ cls: "tpt-cc-svg-stage" });
+      const svgStage = deckBody.createDiv({
+        cls: `tpt-cc-svg-stage${activeChartId === "executive_one_pager" ? " is-wide-poster" : ""}`,
+      });
       appendSvgNodeSafely(svgStage, svgRes.svg);
 
       // ── 2. Asset Filter, View Mode & Cleanup Toolbar ───────────────────────
@@ -3413,6 +3800,12 @@ function createCommandCenterViewClass(deps) {
         rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(asset));
       }
 
+      if (asset.category === "notebooklm" && asset.ext === ".md") {
+        const verBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🛡️" });
+        setObsTip(verBtn, "Verify quotes & citations in Citation Provenance Auditor");
+        verBtn.addEventListener("click", () => this.plugin.verifyNoteInCitationProvenanceAuditor(asset.path));
+      }
+
       if (asset.ext === ".md") {
         const histBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🕰️" });
         setObsTip(histBtn, "Run History, Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesize");
@@ -3421,6 +3814,479 @@ function createCommandCenterViewClass(deps) {
             onUpdated: () => this.refreshDataAndRender({ rescanVault: true }),
           })
         );
+      }
+    }
+
+    // ── TAB 7: NOTEBOOKLM STUDIO & GROUNDED PROMPT WORKBENCH (Pillar 6) ──────
+
+    resolveSyncNotebookLMScope(allAssets, constellation) {
+      const allItems = Array.isArray(this.plugin._lastCorpusSaturationItems) ? this.plugin._lastCorpusSaturationItems : [];
+      const key = String(this.nlmScopeKey || "all");
+      let filtered = allItems;
+      let scopeName = this.app?.vault?.getName?.() ? `${this.app.vault.getName()} Corpus` : "All Triaged Notes";
+
+      if (key.startsWith("folder:")) {
+        const fp = key.slice(7);
+        scopeName = fp || "Vault Folder";
+        filtered = allItems.filter((it) => it.path === fp || String(it.path || "").startsWith(`${fp}/`));
+      } else if (key.startsWith("run:")) {
+        const runName = key.slice(4);
+        scopeName = runName;
+        const low = runName.toLowerCase();
+        const hits = allItems.filter(
+          (it) =>
+            String(it.path || "").toLowerCase().includes(low) ||
+            String(it.title || "").toLowerCase().includes(low) ||
+            (it.tags || []).some((t) => String(t).toLowerCase().includes(low))
+        );
+        filtered = hits.length ? hits : allItems;
+      } else if (key.startsWith("cluster:")) {
+        const cid = key.slice(8);
+        const cl = (constellation.clusters || []).find((c) => String(c.id) === cid);
+        if (cl) {
+          scopeName = cl.label;
+          const ckSet = new Set((cl.citekeys || []).map((c) => c.toLowerCase()));
+          const pathSet = new Set(cl.paths || []);
+          filtered = allItems.filter(
+            (it) => pathSet.has(it.path) || (it.citekey && ckSet.has(String(it.citekey).toLowerCase()))
+          );
+        }
+      }
+
+      const slot2Limitations = [];
+      const slot7Gaps = [];
+      for (const it of filtered) {
+        const ck = String(it.citekey || it.title || "source").replace(/^@+/, "");
+        for (const q of it.slot2Quotes || []) {
+          if (slot2Limitations.length < 12) slot2Limitations.push({ citekey: ck, page: q.page, quote: q.quote });
+        }
+        for (const q of it.slot7Quotes || []) {
+          if (slot7Gaps.length < 12) slot7Gaps.push({ citekey: ck, page: q.page, quote: q.quote });
+        }
+      }
+      return { scopeName, items: filtered, slot2Limitations, slot7Gaps };
+    }
+
+    renderNotebookLMTab(container, profiles, allAssets) {
+      const constellation = this.plugin.getLiveConstellationContext();
+      const scopes = this.plugin.listNotebookLMScopes(allAssets, constellation);
+      if (!scopes.some((s) => s.key === this.nlmScopeKey)) {
+        this.nlmScopeKey = "all";
+      }
+      const scopeCtx = this.resolveSyncNotebookLMScope(allAssets, constellation);
+      const ledgers = this.plugin.getNotebookLMLedgers();
+      const activeLedger = this.plugin.getActiveNotebookLMLedger();
+      const delta = CommandCenterCore.computeNotebookLMDelta(scopeCtx.items, activeLedger);
+      const stats = this.triageAnalytics || {};
+      const activeObjectives = profiles.filter((p) => !p.archived && p.enabledInBatch !== false);
+
+      // ── Card 1: Source Scope & Delta Sync Ledger Bar ─────────────────────
+      const pktCard = container.createDiv({ cls: "tpt-cc-card" });
+      const pktHead = pktCard.createDiv({ cls: "tpt-cc-field-head" });
+      pktHead.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: "1. Citation-Anchored [p. X | @citekey] Packet Compiler & Delta Sync Ledger",
+      });
+      pktHead.createSpan({
+        cls: delta.hasDelta ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+        text: delta.hasDelta
+          ? `⚡ ${delta.newCount} new · ${delta.updatedCount} updated · ${delta.unchangedCount} synced`
+          : `✓ All ${delta.totalCount} in sync`,
+      });
+
+      const ctlRow = pktCard.createDiv({ cls: "tpt-cc-form-row" });
+      ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Scope:" });
+      const scopeSel = ctlRow.createEl("select", { cls: "dropdown" });
+      for (const sc of scopes) {
+        const opt = scopeSel.createEl("option", { value: sc.key, text: sc.label });
+        if (sc.key === this.nlmScopeKey) opt.selected = true;
+      }
+      scopeSel.addEventListener("change", () => {
+        this.nlmScopeKey = scopeSel.value;
+        this.nlmCompiledPreview = "";
+        this.render();
+      });
+
+      ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Notebook Ledger:" });
+      const ledSel = ctlRow.createEl("select", { cls: "dropdown" });
+      for (const l of ledgers) {
+        const syncedCount = Object.keys(l.syncedHashes || {}).length;
+        const opt = ledSel.createEl("option", {
+          value: l.notebookId,
+          text: `${l.label} (${syncedCount} synced${l.lastSyncedISO ? ` · ${l.lastSyncedISO.slice(0, 10)}` : ""})`,
+        });
+        if (l.notebookId === activeLedger.notebookId) opt.selected = true;
+      }
+      ledSel.addEventListener("change", async () => {
+        this.plugin.settings.activeNotebooklmLedgerId = ledSel.value;
+        await this.plugin.saveSettings();
+        this.render();
+      });
+
+      const newLedBtn = ctlRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: this.nlmShowNewLedgerBar ? "Cancel" : "+ New Notebook",
+      });
+      newLedBtn.addEventListener("click", () => {
+        this.nlmShowNewLedgerBar = !this.nlmShowNewLedgerBar;
+        this.render();
+      });
+
+      if (activeLedger.url) {
+        const openNlmBtn = ctlRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "↗ Open NotebookLM",
+        });
+        setObsTip(openNlmBtn, activeLedger.url);
+        openNlmBtn.addEventListener("click", () => {
+          if (typeof window !== "undefined" && typeof window.open === "function") {
+            window.open(activeLedger.url);
+          }
+        });
+      }
+
+      if (this.nlmShowNewLedgerBar) {
+        const newBar = pktCard.createDiv({ cls: "tpt-cc-callout tpt-cc-mb-8" });
+        const row = newBar.createDiv({ cls: "tpt-cc-save-bar" });
+        const lblIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input",
+          placeholder: "Notebook label (e.g., Ch. 2 Literature Review Notebook)",
+        });
+        const urlIn = row.createEl("input", {
+          type: "url",
+          cls: "tpt-cc-input tpt-cc-flex-grow",
+          placeholder: "Optional https://notebooklm.google.com/notebook/... URL",
+        });
+        const createBtn = row.createEl("button", {
+          type: "button",
+          cls: "mod-cta tpt-cc-mini-btn",
+          text: "Save Notebook Ledger",
+        });
+        createBtn.addEventListener("click", async () => {
+          const label = String(lblIn.value || "").trim();
+          if (!label) {
+            new Notice("Enter a Notebook label first.");
+            return;
+          }
+          await this.plugin.upsertNotebookLMLedger({
+            notebookId: `nlm_${Date.now().toString(36)}`,
+            label,
+            url: String(urlIn.value || "").trim(),
+          });
+          this.nlmShowNewLedgerBar = false;
+          new Notice(`📓 Created NotebookLM Sync Ledger "${label}".`);
+          this.render();
+        });
+      }
+
+      const actionRow = pktCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-nlm-action-bar" });
+      const modePills = actionRow.createDiv({ cls: "tpt-cc-pill-group" });
+      const deltaPill = modePills.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-pill${this.nlmPacketMode === "delta" ? " is-active" : ""}`,
+        text: `⚡ Delta Packet (${delta.deltaCount} new)`,
+      });
+      setObsTip(deltaPill, "Emits ONLY newly triaged or re-synthesized sources since your last confirmed NotebookLM upload");
+      deltaPill.addEventListener("click", () => {
+        this.nlmPacketMode = "delta";
+        this.render();
+      });
+
+      const fullPill = modePills.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-pill${this.nlmPacketMode === "full" ? " is-active" : ""}`,
+        text: `📚 Full Packet (${delta.totalCount})`,
+      });
+      setObsTip(fullPill, "Emits every triaged source in the active scope");
+      fullPill.addEventListener("click", () => {
+        this.nlmPacketMode = "full";
+        this.render();
+      });
+
+      const compileBtn = actionRow.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: "📦 Compile & Save Packet (.md)",
+      });
+      setObsTip(
+        compileBtn,
+        "Compiles [p. X | @citekey] packet to Triage Reports (does NOT mark ledger synced until you confirm upload)"
+      );
+      compileBtn.addEventListener("click", async () => {
+        try {
+          const compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
+            taxonomy: this.plugin.resolveActiveTaxonomy(),
+            triageCore: TriageCore,
+            scopeName: scopeCtx.scopeName,
+            notebookLabel: activeLedger.label,
+            mode: this.nlmPacketMode,
+            ledger: activeLedger,
+          });
+          this.nlmCompiledPreview = compiled.markdown;
+          const file = await this.plugin.saveNotebookLMPacketToVault(compiled);
+          new Notice(
+            `📦 Saved ${compiled.isDelta ? "Delta" : "Full"} Packet (${compiled.itemCount} source${compiled.itemCount === 1 ? "" : "s"}): ${file.path}. Click "✓ Mark Synced After Upload" once uploaded to NotebookLM.`
+          );
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`Compile packet failed: ${e.message}`);
+        }
+      });
+
+      const copyPktBtn = actionRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "📋 Copy Packet",
+      });
+      copyPktBtn.addEventListener("click", async () => {
+        const compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
+          taxonomy: this.plugin.resolveActiveTaxonomy(),
+          triageCore: TriageCore,
+          scopeName: scopeCtx.scopeName,
+          notebookLabel: activeLedger.label,
+          mode: this.nlmPacketMode,
+          ledger: activeLedger,
+        });
+        this.nlmCompiledPreview = compiled.markdown;
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(compiled.markdown);
+          new Notice(`📋 Copied ${compiled.itemCount}-source NotebookLM packet to clipboard.`);
+        }
+        this.render();
+      });
+
+      const markTargetItems = this.nlmPacketMode === "delta" ? delta.deltaItems : scopeCtx.items;
+      const markBtn = actionRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-ok",
+        text: "✓ Mark Synced After Upload",
+      });
+      setObsTip(
+        markBtn,
+        `Explicitly confirm you uploaded these ${markTargetItems.length} source(s) into "${activeLedger.label}"`
+      );
+      markBtn.disabled = markTargetItems.length === 0;
+      markBtn.addEventListener("click", async () => {
+        const stamped = await this.plugin.markActiveNotebookLMLedgerSynced(markTargetItems);
+        new Notice(
+          `✓ Marked ${markTargetItems.length} source(s) synced in "${stamped.label}" (${Object.keys(stamped.syncedHashes).length} total tracked).`
+        );
+        this.render();
+      });
+
+      if (this.nlmCompiledPreview) {
+        const prevDet = pktCard.createEl("details", { cls: "tpt-cc-snapshots-tray tpt-cc-mt-8" });
+        prevDet.createEl("summary", { text: "Preview Compiled [p. X | @citekey] Packet Markdown" });
+        prevDet.createEl("pre", {
+          cls: "tpt-cc-rubric-pre tpt-cc-nlm-pre",
+          text: this.nlmCompiledPreview.slice(0, 6000) + (this.nlmCompiledPreview.length > 6000 ? "\n…(truncated in preview)" : ""),
+        });
+      }
+
+      // ── Card 2: 8-Template Context-Aware Grounded Prompt Workbench ───────
+      const prmCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-mt-12" });
+      prmCard.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: "2. Grounded Prompt Workbench (8 Live Context-Aware Templates)",
+      });
+
+      const activeTplId = CommandCenterCore.normalizeNotebookLMTemplateId(this.nlmActiveTemplateId);
+      const activeTplMeta =
+        CommandCenterCore.NOTEBOOKLM_TEMPLATES.find((t) => t.id === activeTplId) ||
+        CommandCenterCore.NOTEBOOKLM_TEMPLATES[0];
+
+      const tplPills = prmCard.createDiv({ cls: "tpt-cc-pill-group tpt-cc-nlm-tpl-pills tpt-cc-mb-8" });
+      for (const tpl of CommandCenterCore.NOTEBOOKLM_TEMPLATES) {
+        const pBtn = tplPills.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-pill${activeTplId === tpl.id ? " is-active" : ""}`,
+          text: tpl.shortLabel,
+        });
+        setObsTip(pBtn, tpl.description);
+        pBtn.addEventListener("click", () => {
+          this.nlmActiveTemplateId = tpl.id;
+          this.render();
+        });
+      }
+
+      const ctxTelemetry = prmCard.createDiv({ cls: "tpt-cc-callout tpt-cc-mb-8" });
+      if (activeTplId === "track_b_epoche") {
+        ctxTelemetry.createEl("strong", { text: "🔭 Epoché Bracketing Active: " });
+        ctxTelemetry.createSpan({
+          text: "Your Research Objectives and lenses are deliberately withheld from this prompt to surface unframed themes and rival hypotheses without confirmation bias.",
+        });
+      } else {
+        ctxTelemetry.createEl("strong", { text: "Live Grounding Telemetry: " });
+        const conMsg = constellation.available
+          ? `${constellation.clashes.length} Constellation clash(es) & ${constellation.bridges.length} Swanson bridge(s) live`
+          : constellation.installed
+          ? "Constellation not run on a vault scope yet (using verified Triage passages; open Constellation to inject live graph edges)"
+          : "Constellation optional (using verified Triage passages)";
+        ctxTelemetry.createSpan({
+          text: `${activeObjectives.length} active Objective(s) · ${scopeCtx.slot2Limitations.length} Slot-2 limitation(s) · ${scopeCtx.slot7Gaps.length} Slot-7 gap(s) · ${conMsg}.`,
+        });
+      }
+
+      const livePromptText = CommandCenterCore.generateNotebookLMPrompt(activeTplId, {
+        scopeName: scopeCtx.scopeName,
+        isDelta: this.nlmPacketMode === "delta",
+        deltaCount: delta.deltaCount,
+        totalSources: scopeCtx.items.length,
+        items: scopeCtx.items,
+        objectives: activeObjectives,
+        slot2Limitations: scopeCtx.slot2Limitations,
+        slot7Gaps: scopeCtx.slot7Gaps,
+        blindSpots: stats.blindSpots || [],
+        authorConcentration: stats.authorConcentration || null,
+        constellation,
+      });
+
+      const prmActs = prmCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+      const copyPrmBtn = prmActs.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: "📋 Copy Prompt",
+      });
+      copyPrmBtn.addEventListener("click", async () => {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(livePromptText);
+          new Notice(`📋 Copied "${activeTplMeta.label}" prompt to clipboard.`);
+        }
+      });
+
+      const savePrmBtn = prmActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "💾 Save Prompt (.md)",
+      });
+      savePrmBtn.addEventListener("click", async () => {
+        try {
+          const f = await this.plugin.saveNotebookLMPromptToVault(livePromptText, {
+            templateId: activeTplId,
+            templateLabel: activeTplMeta.label,
+            scopeName: scopeCtx.scopeName,
+          });
+          new Notice(`💾 Saved NotebookLM Prompt to Tab 6 Assets: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`Save prompt failed: ${e.message}`);
+        }
+      });
+
+      prmActs.createSpan({ cls: "tpt-cc-muted", text: activeTplMeta.description });
+      prmCard.createEl("pre", { cls: "tpt-cc-rubric-pre tpt-cc-nlm-pre", text: livePromptText });
+
+      // ── Card 3: Verified Return Loop -> Citation Provenance Auditor ──────
+      const retCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-mt-12" });
+      retCard.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: "3. 📥 Capture & Verify NotebookLM Synthesis (Return Loop → Citation Provenance Auditor)",
+      });
+      retCard.createDiv({
+        cls: "tpt-cc-muted tpt-cc-mb-8",
+        text: "Paste NotebookLM's synthesis below. Every @citekey and [p. X | @citekey] token resolves automatically into clickable [[@citekey]] (p. X) Obsidian links, stamps source_tool: notebooklm YAML metadata, flags unanchored direct quotes, and indexes directly in Tab 6 Assets.",
+      });
+
+      const titleRow = retCard.createDiv({ cls: "tpt-cc-form-row" });
+      titleRow.createSpan({ cls: "tpt-cc-muted", text: "Synthesis Title:" });
+      const titleIn = titleRow.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input tpt-cc-flex-grow",
+        placeholder: `NotebookLM Synthesis — ${scopeCtx.scopeName}`,
+      });
+      titleIn.value = this.nlmSynthesisTitle;
+      titleIn.addEventListener("input", () => {
+        this.nlmSynthesisTitle = titleIn.value;
+      });
+
+      const synthArea = retCard.createEl("textarea", {
+        cls: "tpt-cc-textarea tpt-cc-nlm-textarea",
+        placeholder: 'Paste NotebookLM response containing [p. 14 | @author2024] anchors and verbatim "..." quotes…',
+      });
+      synthArea.rows = 7;
+      synthArea.value = this.nlmSynthesisRaw;
+      synthArea.addEventListener("input", () => {
+        this.nlmSynthesisRaw = synthArea.value;
+      });
+
+      const retActs = retCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-8" });
+      const saveSynthBtn = retActs.createEl("button", {
+        type: "button",
+        cls: "mod-cta",
+        text: "💾 Save to Assets & Link Citations",
+      });
+      saveSynthBtn.addEventListener("click", async () => {
+        const raw = String(this.nlmSynthesisRaw || "").trim();
+        if (!raw) {
+          new Notice("Paste a NotebookLM synthesis response first.");
+          return;
+        }
+        try {
+          const effTitle = String(this.nlmSynthesisTitle || "").trim() || `${scopeCtx.scopeName} Synthesis`;
+          const saved = await this.plugin.saveNotebookLMSynthesisToVault(raw, {
+            title: effTitle,
+            notebookLabel: activeLedger.label,
+            templateId: activeTplId,
+            scopeName: scopeCtx.scopeName,
+          });
+          this.nlmLastSavedSynthesis = saved;
+          const qWarn = saved.resolved.unverifiedBareQuotes.length;
+          new Notice(
+            `📥 Saved NotebookLM synthesis (${saved.resolved.citedKeys.length} cited source(s)${qWarn ? ` · ${qWarn} bare quote(s) flagged` : ""}): ${saved.file.path}`
+          );
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`Save synthesis failed: ${e.message}`);
+        }
+      });
+
+      const lastSaved = this.nlmLastSavedSynthesis;
+      if (lastSaved && lastSaved.file) {
+        const hasProv = Boolean(this.plugin.getCitationProvenancePlugin());
+        const verBtn = retActs.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-btn tpt-cc-btn-accent",
+          text: "🛡️ Verify in Citation Provenance Auditor",
+        });
+        setObsTip(
+          verBtn,
+          hasProv
+            ? `Open ${lastSaved.file.path} and audit every quote & page locator in Citation Provenance Auditor`
+            : `Open ${lastSaved.file.path} (enable Citation Provenance Auditor plugin for automated claim-to-quote verification)`
+        );
+        verBtn.addEventListener("click", () => {
+          this.plugin.verifyNoteInCitationProvenanceAuditor(lastSaved.file);
+        });
+
+        const openSavedBtn = retActs.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-btn",
+          text: "📄 Open Synthesis Note",
+        });
+        openSavedBtn.addEventListener("click", () => {
+          this.plugin.openResearchAssetFile({
+            path: lastSaved.file.path,
+            ext: ".md",
+            fileName: lastSaved.file.name,
+          });
+        });
+
+        const resBanner = retCard.createDiv({
+          cls: lastSaved.resolved.hasUnverifiedQuotes
+            ? "tpt-cc-callout tpt-cc-mt-8"
+            : "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mt-8",
+        });
+        resBanner.createEl("strong", {
+          text: lastSaved.resolved.hasUnverifiedQuotes
+            ? `⚠️ Provenance Pre-Flight (${lastSaved.resolved.unverifiedBareQuotes.length} unanchored bare quote${lastSaved.resolved.unverifiedBareQuotes.length === 1 ? "" : "s"}): `
+            : "✓ Citation Links Resolved: ",
+        });
+        resBanner.createSpan({
+          text: `Saved to ${lastSaved.file.path} (indexed in Tab 6 under 📚 NotebookLM) · ${lastSaved.resolved.resolvedLinkCount} citation link(s) across ${lastSaved.resolved.citedKeys.length} unique @citekey(s).`,
+        });
       }
     }
   }

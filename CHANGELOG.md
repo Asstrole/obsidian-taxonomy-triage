@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.17.0 · 2026-12-17
+
+- **📊 Pillar 4 — Modular 8-Chart Pure-Vector SVG Analytics Gallery, Vector PDF 1.4 Poster & OLED Progress Brief (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**
+  - **8 Pure-Vector SVG Renderers (`ANALYTICS_CHARTS`, `renderAnalyticsChartSVG`):** Every chart renders cleanly in OLED Dark (`#05070A`) and Light/Print (`#F8FAFC`) themes with generous inner margins, XML-escaped labels, and universal true-color circular dots (`●` + `#FFFFFF` ring, zero `🌸`):
+    1. `coding_balance` — **9-Color Taxonomy Coding Balance** (horizontal bars, `%` share, target balance guide line).
+    2. `prisma_funnel` — **PRISMA Screening & Reading-Tier Funnel** (`Identified → Triaged → Tier 1 / Tier 2 / Tier 3`).
+    3. `objective_heatmap` — **Objective × Lens Saturation Heatmap** (`saturated` / `growing` / `blind spot` cells).
+    4. `velocity_sparkline` — **Triage Velocity & Momentum Sparkline** (`auto`, `daily`, or `weekly` buckets).
+    5. `year_taxonomy_drift` — **Publication Year × Taxonomy Drift Stacked Ribbon** (`stats.byYearSlot` / `yearDriftSeries` chronological shift ribbons with sparse-data fallback).
+    6. `author_concentration` — **Author / Research Group Concentration Donut (`N_eff`)** (`computeAuthorConcentration`, Herfindahl effective voice diversity `N_eff = 1 / sum(p_i^2)` flagging single-lab echo-chamber risk when `N_eff < 5.0`).
+    7. `irr_confusion` — **Inter-Rater Reliability (`κ`) Confusion Matrix SVG** (delegating to `renderIrrConfusionMatrixSVG` with helpful `<2` coders empty-state guidance).
+    8. `executive_one_pager` — **Executive Research One-Pager Poster (`16:9` vector `1280×720`)** combining 4 KPI tiles, 9-color Taxonomy Balance, PRISMA Reading-Tier split, Active Research Objectives, and top Constellation Clash/Bridge/Blind-Spot discoveries.
+  - **3 Native Export Formats Indexed in Tab 6 Assets:** **`⬇️ Export Chart (.svg)`**, **`📄 Export Poster (.pdf)`** (`renderAnalyticsChartPDF` pure-JS PDF 1.4 vector exporter, works on Desktop & Mobile), and **`🌐 Export OLED Progress Brief (.html)`** (`renderAnalyticsBriefHTML`, `#05070a` dark-first, zero external CDNs), while keeping `renderTriageAnalyticsSVG` 100% backward-compatible.
+- **📓 Pillar 6 — Tab 7: `NotebookLM Studio & Grounded Prompt Workbench` (`command-center-core.js`, `command-center-view.js`, `src/main.js`):**
+  - **Source Scope & Delta Sync Ledger (`computeNotebookLMDelta`, `recordNotebookLMSync`, `compileNotebookLMStudioPacket`):** Compile citation-anchored `[p. X | @citekey]` packets across *All Triaged Notes*, *Folder*, *Study Run*, or *Constellation Cluster*; track `{ notebookId, label, url, lastSyncedISO, syncedHashes }` per notebook profile; toggle **`⚡ Delta Packet (N new)`** vs. **`📚 Full Packet`**; never auto-marks synced on compile (strictly requires explicit **`✓ Mark Synced After Upload`** confirmation).
+  - **8 Context-Aware Grounded Prompt Templates (`NOTEBOOKLM_TEMPLATES`, `generateNotebookLMPrompt`):** `audio_debate`, `viva_examiner`, `synthesis_matrix`, `contradiction_audit`, `gap_to_contribution`, `mindmap_seed`, `track_b_epoche` (strictly withholds all user Research Objectives and lenses to prevent confirmation bias), and `provenance_contract`, auto-populated from active Objectives, Slot 2 Limitations, Slot 7 Gaps, Author `N_eff`, and live Constellation registry Clashes/Bridges (gracefully noting when Constellation has not run yet).
+  - **Verified Return Loop (`resolveNotebookLMSynthesisMarkdown`):** Converts pasted NotebookLM prose into clickable `[[@citekey]] (p. X)` wiki-links with `source_tool: "notebooklm"` YAML, flags unanchored bare quotes, saves directly into Tab 6 Assets (`📚 NotebookLM`), and surfaces a 1-click **`🛡️ Verify in Citation Provenance Auditor`** action invoking `obsidian-citation-provenance` when installed.
+- **🔧 Pillar 7 — `Handyman's Workbench` inside Tab 5 (`🛰️ Cockpit · 👥 Team & IRR`):**
+  - Added collapsible pegboard with 8 rotating/dismissible workshop mottos (`HANDYMAN_MOTTOS`, starting with *"Measure twice, cite once."*, toggleable in Settings), **`🩺 Run Suite Diagnostic Sweep`** (`runSuiteDiagnosticAudit` across `broken_zotero_uri`, `stale_visual_book_hash`, `missing_triage_frontmatter`, `palette_drift`, `superseded_clutter`, `orphan_summary_callout`), and 1-click safe repairs (**`🔧 Backfill Legacy YAML Frontmatter`** via `app.fileManager.processFrontMatter`, **`🔧 Repair Zotero URIs`**, **`🔧 Broadcast Canonical Palette`**, and click-to-open stale hash inspection).
+
 ## 1.16.0 · 2026-12-17
 
 - **👥 Shared Group Library Engine & Pure-JS Inter-Rater Reliability (`κ`) Workbench (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**

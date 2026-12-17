@@ -1,11 +1,11 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.15.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.17.0</code>)</h1>
 
-Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
+Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
-> - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (Run History, Authoring Studio 2.0, Dual-Tier Escalation) & Research Assets Analytics Hub (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.15.0`).
+> - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.11.0`).
+> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio, Group Libraries & IRR `κ`, Handyman's Workbench) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.17.0`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), honoring Command Center Track A arming and `window.__researcherSuiteRegistry`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
@@ -20,6 +20,26 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
 ![Unlockable Atelier Collector Visual Book Themes](docs/atelier-themes-gallery.svg)
+
+---
+
+## What's New in `v1.17.0` (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench)
+
+- **📊 Tab 6 (`🗂️ Assets & Stats`) — Modular 8-Chart Pure-Vector SVG Analytics Gallery + 1-Click Executive One-Pager:**
+  - Interactive pill selector across 8 zero-CDN pure-vector charts in OLED Dark (`#05070a`) and Light/Print mode: **1. 9-Color Coding Balance**, **2. PRISMA Screening Funnel**, **3. Objective × Lens Heatmap**, **4. Velocity Sparkline (`daily`/`weekly`)**, **5. Publication Year × Taxonomy Drift Stacked Ribbon**, **6. Author / Research Group Concentration Donut (`N_eff` echo-chamber detector)**, **7. Inter-Rater Reliability (`κ`) Confusion Matrix**, and **8. `16:9` Executive Research One-Pager Poster**.
+  - Export any chart in 1 click as **`.svg`**, pure-JS vector **`.pdf`** (PDF 1.4, works on Desktop & Mobile), or offline **`#05070a` OLED Progress Brief (`.html`)**, automatically indexed in Tab 6 Assets.
+- **📓 Tab 7 (`📓 NotebookLM Studio & Grounded Prompt Workbench`):**
+  - Compile `[p. X | @citekey]` page-anchored Markdown packets across Vault Notes, Folders, Study Runs, or Constellation Clusters, backed by a **Delta Sync Ledger** (`⚡ Delta Packet (N new)` vs. `📚 Full Packet`) requiring explicit **`✓ Mark Synced After Upload`** confirmation.
+  - **8 Context-Aware Grounded Prompt Templates** (*Audio Debate Steering*, *Qualifying Exam / Viva Examiner*, *Lens-Aligned Synthesis Matrix*, *Contradiction Audit*, *Gap-to-Contribution*, *Mind-Map Seed*, *Track B Epoché* [deliberately withholding user Objectives], and *Provenance-Ready Synthesis Contract*) populated from live Objectives, Slot 2/7 quotes, Author `N_eff`, and Constellation Clashes/Bridges.
+  - **Verified Return Loop:** Paste NotebookLM responses to resolve `@citekey` tokens into clickable `[[@citekey]] (p. X)` wiki-links (`source_tool: "notebooklm"`), flag unanchored direct quotes, save to Tab 6 Assets (`📚 NotebookLM`), and launch **`🛡️ Verify in Citation Provenance Auditor`** in 1 click.
+- **🔧 Tab 5 (`🛰️ Cockpit · 👥 Team & IRR`) — `Handyman's Workbench`:**
+  - Collapsible diagnostic pegboard with toggleable workshop mottos (*"Measure twice, cite once."*), **`🩺 Run Suite Diagnostic Sweep`**, and 1-click safe repairs (**`🔧 Backfill Legacy YAML Frontmatter`**, **`🔧 Repair Zotero URIs`**, **`🔧 Broadcast Canonical Palette`**, and click-to-open stale hash inspection).
+
+---
+
+## What's New in `v1.16.0` (Team Coding & Pure-JS Inter-Rater Reliability `κ` Workbench)
+
+- **👥 Multi-Coder Identity (`coderId`) & Exact Cohen's / Fleiss' `κ` IRR Engine:** Stamp REFI-QDA exports and coding bundles with `#coder-<id>`, scan Vault `#coder-*` notes or import teammate `.json`/`.qdpx`/`.qde` bundles, inspect overall and per-slot `κ` + Dark/Light Confusion Matrix SVG, resolve conflicts in the **Disagreement Adjudication Queue (`✅ Lock Consensus`)**, and copy publication-ready **APA 7 IRR paragraphs**.
 
 ---
 

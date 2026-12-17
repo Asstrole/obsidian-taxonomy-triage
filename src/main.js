@@ -79,6 +79,13 @@ const DEFAULT_SETTINGS = {
   // v1.16.0 Team & IRR: coder identity for multi-coder bundles & #coder-<id> notes
   coderId: "",
   irrAdjudications: {},
+  // v1.17.0 8-Chart Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench
+  activeAnalyticsChartId: "coding_balance",
+  analyticsVelocityBucket: "auto",
+  notebooklmLedgers: [],
+  activeNotebooklmLedgerId: "",
+  showHandymanMottos: true,
+  handymanMottoIndex: 0,
   saveBatchReportMd: true,
   exportLiteratureMatrix: true,
   hydrateFrontmatter: true,
@@ -5554,6 +5561,17 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Show Handyman's Workbench workshop mottos")
+      .setDesc('Displays subtle rotating workshop mottos (such as "Measure twice, cite once.") inside Command Center Tab 5 (Handyman\'s Workbench).')
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showHandymanMottos !== false).onChange(async (v) => {
+          this.plugin.settings.showHandymanMottos = v;
+          await this.plugin.saveSettings();
+          this.plugin.notifyCommandCenterChanged("handyman-mottos-toggle");
+        })
+      );
+
+    new Setting(containerEl)
       .setName("Generate AI Conceptual Synthesis mini-diagram")
       .setDesc("Runs one compact synthesis pass over verified highlights to produce a Core Thesis and 3–5 concept pill diagram.")
       .addToggle((tg) =>
@@ -5866,6 +5884,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           return;
         }
         this.openRunHistoryDiffModal(md);
+      },
+    });
+
+    this.addCommand({
+      id: "open-command-center-notebooklm",
+      name: "📓 Open NotebookLM Studio & Grounded Prompt Workbench",
+      callback: () => {
+        this.activateCommandCenterView("notebooklm");
       },
     });
 
@@ -7687,6 +7713,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!(file instanceof TFile) || String(file.extension || "").toLowerCase() !== "pdf") return false;
     const vbFolder = normalizePath(String(this.settings.visualBookFolder || "Visual Summaries").trim() || "");
     if (vbFolder && (file.path === vbFolder || file.path.startsWith(`${vbFolder}/`))) return true;
+    const rptFolder = normalizePath(String(this.settings.triageReportsFolder || "_Triage_Reports").trim() || "");
+    if (rptFolder && (file.path === rptFolder || file.path.startsWith(`${rptFolder}/`))) return true;
     return false;
   }
 
@@ -10723,7 +10751,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.14.0",
+        version: this.manifest?.version || "1.17.0",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -10990,13 +11018,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
         // Count per-slot coding passages from [!tnt-1..9] callout quote lines & inline data-tnt-slot spans
         const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+        const highlights = [];
+        const slot2Quotes = [];
+        const slot7Quotes = [];
         const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
         let cm;
         while ((cm = calloutRe.exec(txt)) !== null) {
           const sn = cm[1];
           const block = cm[2] || "";
-          const blockQuotes = block.match(/^>\s*-\s*[“"]/gm);
-          slotCounts[sn] += blockQuotes && blockQuotes.length ? blockQuotes.length : 1;
+          const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
+          if (lineMatches.length) {
+            slotCounts[sn] += lineMatches.length;
+            for (const lm of lineMatches) {
+              const qTxt = lm[1].trim();
+              const tail = lm[2] || "";
+              const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
+              const pageLabel = pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "";
+              highlights.push({ slot: sn, pageLabel, text: qTxt });
+              if (sn === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: pageLabel, quote: qTxt });
+              if (sn === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: pageLabel, quote: qTxt });
+            }
+          } else {
+            slotCounts[sn] += 1;
+          }
         }
         const inlineRe = /data-tnt-slot=["']([1-9])["']/g;
         let im;
@@ -11006,8 +11050,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
         const readingTier = String((fm && fm.tpt_reading_tier) || "");
         if (/tier\s*1|full\s*read/i.test(readingTier)) tier1Count++;
-        else if (/tier\s*2|selective/i.test(readingTier)) tier2Count++;
-        else if (/tier\s*3|reference|skim/i.test(readingTier)) tier3Count++;
+        else if (/tier\s*2|selective|targeted/i.test(readingTier)) tier2Count++;
+        else if (/tier\s*3|reference|skim|parked/i.test(readingTier)) tier3Count++;
 
         const fileTags = [];
         if (Array.isArray(cache?.tags)) {
@@ -11035,12 +11079,36 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           if (auditM) auditHealth = auditM[1];
         }
 
+        const rawCitekey = String(
+          (fm && (fm.citekey || fm.citationKey || fm["citation-key"])) ||
+            (/^@[A-Za-z0-9_:-]+$/.test(f.basename || "") ? f.basename.slice(1) : "")
+        )
+          .replace(/^@+/, "")
+          .trim();
+        const rawYear = String((fm && (fm.year || fm.publication_year || fm.published || fm.date)) || "");
+        const yrM = /\b(1[89]\d{2}|20\d{2})\b/.exec(rawYear) || /\b(1[89]\d{2}|20\d{2})\b/.exec(rawCitekey);
+        const pubYear = yrM ? yrM[1] : "";
+        const rawAuthors = fm && (fm.authors || fm.author || fm.creator || fm.creators);
+        const authorsList = Array.isArray(rawAuthors)
+          ? rawAuthors.map((a) => String(a || "").trim()).filter(Boolean)
+          : typeof rawAuthors === "string" && rawAuthors.trim()
+          ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
+          : [];
+        const thesis = String((fm && fm.tpt_thesis) || "").trim();
+        const folderPath = f.parent && f.parent.path && f.parent.path !== "/" ? f.parent.path : "";
+
         items.push({
           id: f.path,
+          itemKey: rawCitekey ? `@${rawCitekey}` : f.path,
           path: f.path,
+          folderPath,
           fileName: f.name,
           title: String((fm && fm.title) || f.basename || f.path),
-          citekey: String((fm && fm.citekey) || ""),
+          citekey: rawCitekey,
+          year: pubYear,
+          authors: authorsList,
+          thesis,
+          frontmatter: fm,
           readingTier,
           tags: fileTags,
           dateISO,
@@ -11050,6 +11118,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           passageCount: effPassages,
           text: txt.slice(0, 6000),
           passages: quotes,
+          highlights,
+          slot2Quotes,
+          slot7Quotes,
         });
       } catch (_) {}
     }
@@ -11349,11 +11420,74 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return { trashedCount };
   }
 
-  async exportTriageAnalyticsAsset(stats, { format = "svg", theme = "dark", scopeName = "Workspace Corpus" } = {}) {
+  async exportTriageAnalyticsAsset(
+    stats,
+    {
+      format = "svg",
+      theme = "dark",
+      scopeName = "Workspace Corpus",
+      chartId = "",
+      bucket = "auto",
+      irrResult = null,
+      constellation = null,
+    } = {}
+  ) {
     const dateISO = new Date().toISOString().slice(0, 10);
     const tax = this.resolveActiveTaxonomy();
-    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const rptFolder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const vbFolder = this.settings.visualBookFolder || rptFolder;
     const safeScope = String(scopeName || "Workspace Corpus").trim() || "Workspace Corpus";
+
+    if (chartId) {
+      const cid = CommandCenterCore.normalizeAnalyticsChartId(chartId);
+      if (format === "pdf") {
+        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, stats, {
+          taxonomy: tax,
+          theme,
+          scopeName: safeScope,
+          dateISO,
+          bucket,
+          irrResult,
+          constellation,
+        });
+        return this.writeVaultBinaryFileWithExt(vbFolder, pdfRes.fileName.replace(/\.pdf$/i, ""), ".pdf", pdfRes.bytes);
+      }
+      if (format === "html") {
+        const html = CommandCenterCore.renderAnalyticsBriefHTML(stats, {
+          activeChartId: cid,
+          taxonomy: tax,
+          title: "OLED Research Progress Brief",
+          scopeName: safeScope,
+          dateISO,
+          irrResult,
+          constellation,
+        });
+        return this.writeVaultTextFileWithExt(
+          rptFolder,
+          `OLED Progress Brief — ${safeScope} (${dateISO})`,
+          ".html",
+          html,
+          { openAfter: false }
+        );
+      }
+      const svgRes = CommandCenterCore.renderAnalyticsChartSVG(cid, stats, {
+        taxonomy: tax,
+        theme,
+        scopeName: safeScope,
+        dateISO,
+        bucket,
+        irrResult,
+        constellation,
+      });
+      return this.writeVaultTextFileWithExt(
+        rptFolder,
+        svgRes.fileName.replace(/\.svg$/i, ""),
+        ".svg",
+        svgRes.svg,
+        { openAfter: true }
+      );
+    }
+
     if (format === "html") {
       const html = CommandCenterCore.renderTriageAnalyticsHTML(stats, {
         taxonomy: tax,
@@ -11361,7 +11495,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         scopeName: safeScope,
         dateISO,
       });
-      return this.writeVaultTextFileWithExt(folder, `Triage Analytics — ${safeScope} (${dateISO})`, ".html", html, {
+      return this.writeVaultTextFileWithExt(rptFolder, `Triage Analytics — ${safeScope} (${dateISO})`, ".html", html, {
         openAfter: false,
       });
     }
@@ -11372,9 +11506,493 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       scopeName: safeScope,
       dateISO,
     });
-    return this.writeVaultTextFileWithExt(folder, `Triage Analytics — ${safeScope} (${dateISO})`, ".svg", svgRes.svg, {
+    return this.writeVaultTextFileWithExt(rptFolder, `Triage Analytics — ${safeScope} (${dateISO})`, ".svg", svgRes.svg, {
       openAfter: true,
     });
+  }
+
+  // ── v1.17.0 Live Constellation Context, NotebookLM Studio & Handyman's Workbench ──
+
+  getLiveConstellationContext() {
+    const empty = {
+      installed: Boolean(this.app?.plugins?.plugins?.["taxonomy-constellation"]),
+      available: false,
+      isDemo: false,
+      clashes: [],
+      bridges: [],
+      gaps: [],
+      clusters: [],
+    };
+    try {
+      const ws = this.app?.workspace;
+      const leaves = ws && typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType("taxonomy-constellation-view") : [];
+      for (const leaf of leaves) {
+        const st = leaf?.view?.state;
+        if (!st || !st.offlineGraph || !st.corpus) continue;
+        if (st.corpus.isDemo) {
+          empty.isDemo = true;
+          continue;
+        }
+        const srcById = new Map((st.corpus.sources || []).map((s) => [s.sourceId, s]));
+        const atomById = new Map((st.corpus.atoms || []).map((a) => [a.atomId, a]));
+        const labelFor = (sid) => {
+          const s = srcById.get(sid);
+          return s ? String(s.citekey || s.displayAuthorYear || s.title || sid).replace(/^@+/, "") : String(sid || "");
+        };
+        const pageFor = (aid) => {
+          const a = aid ? atomById.get(aid) : null;
+          return a && a.pageLabel ? String(a.pageLabel) : "";
+        };
+
+        const clashes = [];
+        const bridges = [];
+        const gaps = [];
+        for (const e of st.offlineGraph.discoveryEdges || []) {
+          const entry = {
+            citekeyA: labelFor(e.sourceA),
+            citekeyB: labelFor(e.sourceB),
+            pageA: pageFor(e.atomA),
+            pageB: pageFor(e.atomB),
+            sharedConcept: String(e.pivotB || ""),
+            summary: String(e.summary || e.rationale || e.pivotB || ""),
+          };
+          if (e.kind === "contradicts" || e.kind === "friction") {
+            clashes.push(entry);
+          } else if (e.kind === "swanson-abc") {
+            bridges.push(entry);
+          } else if (e.kind === "gap-resolved" || e.kind === "gap-partial") {
+            gaps.push({
+              citekey: entry.citekeyA,
+              page: entry.pageA,
+              summary: entry.summary || `Linked with @${entry.citekeyB}`,
+            });
+          }
+        }
+        const clusters = (st.offlineGraph.communities || []).map((c, idx) => {
+          const memberIds = Array.isArray(c.memberIds) ? c.memberIds : Array.isArray(c.sourceIds) ? c.sourceIds : [];
+          const citekeys = memberIds.map(labelFor).filter(Boolean);
+          return {
+            id: String(c.communityId !== undefined ? c.communityId : idx + 1),
+            label: String(c.label || `Cluster ${idx + 1}`),
+            citekeys,
+            paths: memberIds
+              .map((sid) => {
+                const s = srcById.get(sid);
+                return s && s.notePath ? String(s.notePath) : "";
+              })
+              .filter(Boolean),
+          };
+        });
+        return {
+          installed: true,
+          available: true,
+          isDemo: false,
+          clashes,
+          bridges,
+          gaps,
+          clusters,
+        };
+      }
+    } catch (_) {}
+    return empty;
+  }
+
+  getNotebookLMLedgers() {
+    const raw = Array.isArray(this.settings.notebooklmLedgers) ? this.settings.notebooklmLedgers : [];
+    const list = raw.map((l, idx) => CommandCenterCore.normalizeNotebookLMLedger(l, idx));
+    if (!list.length) {
+      return [
+        CommandCenterCore.normalizeNotebookLMLedger({
+          notebookId: "primary-study-notebook",
+          label: "Primary Study Notebook",
+          url: "",
+        }),
+      ];
+    }
+    return list;
+  }
+
+  getActiveNotebookLMLedger() {
+    const list = this.getNotebookLMLedgers();
+    const wanted = String(this.settings.activeNotebooklmLedgerId || "").trim();
+    return list.find((l) => l.notebookId === wanted) || list[0];
+  }
+
+  async upsertNotebookLMLedger(partial) {
+    const list = this.getNotebookLMLedgers();
+    const norm = CommandCenterCore.normalizeNotebookLMLedger(partial, list.length);
+    const idx = list.findIndex((l) => l.notebookId === norm.notebookId);
+    if (idx >= 0) list[idx] = norm;
+    else list.push(norm);
+    this.settings.notebooklmLedgers = list;
+    this.settings.activeNotebooklmLedgerId = norm.notebookId;
+    await this.saveSettings();
+    return norm;
+  }
+
+  async markActiveNotebookLMLedgerSynced(items) {
+    const active = this.getActiveNotebookLMLedger();
+    const stamped = CommandCenterCore.recordNotebookLMSync(active, items);
+    await this.upsertNotebookLMLedger(stamped);
+    return stamped;
+  }
+
+  listNotebookLMScopes(assets = [], constellation = null) {
+    const items = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+    const scopes = [{ key: "all", label: `All Triaged Notes (${items.length})` }];
+
+    const folderCounts = new Map();
+    for (const it of items) {
+      const fp = String(it.folderPath || (it.path && it.path.includes("/") ? it.path.slice(0, it.path.lastIndexOf("/")) : "")).trim();
+      if (fp) folderCounts.set(fp, (folderCounts.get(fp) || 0) + 1);
+    }
+    for (const [fp, cnt] of [...folderCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      scopes.push({ key: `folder:${fp}`, label: `Folder: ${fp} (${cnt})` });
+    }
+
+    const runs = CommandCenterCore.groupAssetsByStudyRun(Array.isArray(assets) ? assets : []).filter((r) => r.scopeName);
+    const seenRuns = new Set();
+    for (const r of runs.slice(0, 20)) {
+      const sk = r.scopeName.trim();
+      if (!sk || seenRuns.has(sk.toLowerCase())) continue;
+      seenRuns.add(sk.toLowerCase());
+      scopes.push({ key: `run:${sk}`, label: `Study Run: ${sk}` });
+    }
+
+    const con = constellation || this.getLiveConstellationContext();
+    for (const cl of con.clusters || []) {
+      scopes.push({
+        key: `cluster:${cl.id}`,
+        label: `Constellation: ${cl.label} (${(cl.citekeys || []).length})`,
+      });
+    }
+    return scopes;
+  }
+
+  buildVaultCitekeyMap() {
+    const map = {};
+    const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    for (const f of mdFiles) {
+      if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
+      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter;
+      const ck = String((fm && (fm.citekey || fm.citationKey || fm["citation-key"])) || "")
+        .replace(/^@+/, "")
+        .trim();
+      if (ck && !map[ck]) map[ck] = f.path;
+      if (/^@[A-Za-z0-9_:-]+$/.test(f.basename || "")) {
+        const baseCk = f.basename.slice(1);
+        if (!map[baseCk]) map[baseCk] = f.path;
+      }
+    }
+    return map;
+  }
+
+  async collectNotebookLMScopeItems(scopeKey = "all", { constellation = null } = {}) {
+    if (!Array.isArray(this._lastCorpusSaturationItems) || !this._lastCorpusSaturationItems.length) {
+      await this.scanVaultCorpusForSaturation();
+    }
+    const allItems = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+    const key = String(scopeKey || "all");
+    let filtered = allItems;
+    let scopeName = this.app?.vault?.getName?.() ? `${this.app.vault.getName()} Corpus` : "All Triaged Notes";
+
+    if (key.startsWith("folder:")) {
+      const fp = key.slice(7);
+      scopeName = fp || "Vault Folder";
+      filtered = allItems.filter((it) => it.path === fp || String(it.path || "").startsWith(`${fp}/`));
+    } else if (key.startsWith("run:")) {
+      const runName = key.slice(4);
+      scopeName = runName;
+      const low = runName.toLowerCase();
+      const hits = allItems.filter(
+        (it) =>
+          String(it.path || "").toLowerCase().includes(low) ||
+          String(it.title || "").toLowerCase().includes(low) ||
+          (it.tags || []).some((t) => String(t).toLowerCase().includes(low))
+      );
+      filtered = hits.length ? hits : allItems;
+    } else if (key.startsWith("cluster:")) {
+      const cid = key.slice(8);
+      const con = constellation || this.getLiveConstellationContext();
+      const cl = (con.clusters || []).find((c) => String(c.id) === cid);
+      if (cl) {
+        scopeName = cl.label;
+        const ckSet = new Set((cl.citekeys || []).map((c) => c.toLowerCase()));
+        const pathSet = new Set(cl.paths || []);
+        filtered = allItems.filter(
+          (it) => pathSet.has(it.path) || (it.citekey && ckSet.has(String(it.citekey).toLowerCase()))
+        );
+      }
+    }
+
+    const slot2Limitations = [];
+    const slot7Gaps = [];
+    for (const it of filtered) {
+      const ck = String(it.citekey || it.title || "source").replace(/^@+/, "");
+      for (const q of it.slot2Quotes || []) {
+        if (slot2Limitations.length < 12) slot2Limitations.push({ citekey: ck, page: q.page, quote: q.quote });
+      }
+      for (const q of it.slot7Quotes || []) {
+        if (slot7Gaps.length < 12) slot7Gaps.push({ citekey: ck, page: q.page, quote: q.quote });
+      }
+    }
+
+    return {
+      scopeName,
+      items: filtered,
+      citekeyMap: this.buildVaultCitekeyMap(),
+      slot2Limitations,
+      slot7Gaps,
+    };
+  }
+
+  async saveNotebookLMPacketToVault(compiled) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const stem = String(compiled.fileName || "NotebookLM_Packet").replace(/\.md$/i, "");
+    return this.writeVaultMarkdownFile(folder, stem, compiled.markdown, { openAfter: false });
+  }
+
+  async saveNotebookLMPromptToVault(promptText, { templateId = "audio_debate", templateLabel = "Prompt", scopeName = "Study Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const md = [
+      "---",
+      'source_tool: "notebooklm"',
+      `template_id: "${String(templateId).replace(/"/g, '\\"')}"`,
+      `scope: "${String(scopeName).replace(/"/g, '\\"')}"`,
+      `created: "${dateISO}"`,
+      "tags:",
+      "  - notebooklm-prompt",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📓 ${templateLabel} — ${scopeName}`,
+      "",
+      "```text",
+      String(promptText || "").trim(),
+      "```",
+      "",
+    ].join("\n");
+    return this.writeVaultMarkdownFile(folder, `NotebookLM Prompt ${templateId} — ${scopeName} (${dateISO})`, md, {
+      openAfter: false,
+    });
+  }
+
+  async saveNotebookLMSynthesisToVault(
+    rawText,
+    { title = "NotebookLM Grounded Synthesis", notebookLabel = "", templateId = "", scopeName = "", citekeyMap = null } = {}
+  ) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const resolved = CommandCenterCore.resolveNotebookLMSynthesisMarkdown(rawText, {
+      platform: "obsidian",
+      citekeyMap: citekeyMap || this.buildVaultCitekeyMap(),
+      title,
+      notebookLabel,
+      templateId,
+      scopeName,
+      dateISO,
+    });
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const file = await this.writeVaultMarkdownFile(
+      folder,
+      `NotebookLM Synthesis — ${title} (${dateISO})`,
+      resolved.markdown,
+      { openAfter: false }
+    );
+    return { file, resolved };
+  }
+
+  getCitationProvenancePlugin() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return (
+      plugins["citation-provenance"] ||
+      plugins["obsidian-citation-provenance"] ||
+      plugins["citation-provenance-auditor"] ||
+      null
+    );
+  }
+
+  async verifyNoteInCitationProvenanceAuditor(fileOrPath) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app?.vault?.getAbstractFileByPath?.(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      new Notice("Saved synthesis note not found in vault.");
+      return false;
+    }
+    // Open the synthesis note so the user sees the linked [[@citekey]] document alongside the auditor
+    const ws = this.app?.workspace;
+    if (ws && typeof ws.getLeaf === "function") {
+      const leaf = ws.getLeaf("tab");
+      if (leaf && typeof leaf.openFile === "function") {
+        await leaf.openFile(file);
+      }
+    }
+    const citPlugin = this.getCitationProvenancePlugin();
+    if (citPlugin && typeof citPlugin.runAudit === "function") {
+      await citPlugin.runAudit(file);
+      return true;
+    }
+    const cmds = this.app?.commands?.commands || {};
+    const cmdId = cmds["citation-provenance:audit-current-note"]
+      ? "citation-provenance:audit-current-note"
+      : cmds["citation-provenance:audit-active-draft"]
+      ? "citation-provenance:audit-active-draft"
+      : Object.keys(cmds).find((k) => /citation-provenance.*audit/i.test(k));
+    if (cmdId && typeof this.app.commands.executeCommandById === "function") {
+      this.app.commands.executeCommandById(cmdId);
+      return true;
+    }
+    new Notice("Opened synthesis note. Enable Citation Provenance Auditor in Community Plugins for 1-click automated quote auditing.");
+    return false;
+  }
+
+  async runObsidianHandymanSweep(cachedAssets = null) {
+    const assets = Array.isArray(cachedAssets) ? cachedAssets : await this.scanVaultResearchAssets();
+    const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+    const scannedNotes = [];
+
+    for (const f of mdFiles) {
+      if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
+      if (/(?:^|\/)_archive\//i.test(f.path)) continue;
+      const cache = this.app.metadataCache?.getFileCache?.(f) || null;
+      const fm = cache?.frontmatter || {};
+      const looksRelevant =
+        Boolean(fm.tpt_reading_tier || fm.tpt_verified_count !== undefined || fm["source-pdf"] || fm.citekey) ||
+        /AI Taxonomy Summary$/i.test(f.basename || "");
+      let content = "";
+      if (looksRelevant || scannedNotes.length < 180) {
+        try {
+          content = await this.app.vault.cachedRead(f);
+        } catch (_) {}
+      }
+      if (
+        !looksRelevant &&
+        !content.includes("TAXONOMY_TRIAGE_SUMMARY") &&
+        !content.includes("[!tnt-") &&
+        !content.includes("zotero://") &&
+        !/127\.0\.0\.1[:]23119/.test(content)
+      ) {
+        continue;
+      }
+
+      let missingSourcePdf = false;
+      const srcPdfRaw = String(fm["source-pdf"] || "").trim();
+      const wikiM = /\[\[([^\]|#]+)/.exec(srcPdfRaw);
+      if (wikiM) {
+        const targetStr = wikiM[1].trim();
+        const resolved = this.app.metadataCache?.getFirstLinkpathDest?.(targetStr, f.path) ||
+          this.app.vault.getAbstractFileByPath?.(targetStr);
+        if (!resolved) missingSourcePdf = true;
+      }
+
+      const libIdRaw = String(fm["library-id"] || fm.libraryID || "").trim();
+      const isGroup = Boolean(libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && /groups\//i.test(content));
+      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
+
+      scannedNotes.push({
+        id: f.path,
+        path: f.path,
+        title: f.basename,
+        content,
+        frontmatter: fm,
+        missingSourcePdf,
+        isGroup: Boolean(grpM) || isGroup,
+        groupId: grpM ? grpM[1] : "",
+      });
+    }
+
+    // Inspect Visual Books for stale hashes / untouched status
+    const enrichedAssets = [];
+    for (const a of assets) {
+      const copy = Object.assign({}, a);
+      if (a.path && a.path.endsWith(".excalidraw.md")) {
+        const vf = this.app?.vault?.getAbstractFileByPath?.(a.path);
+        if (vf instanceof TFile) {
+          const fm = this.app.metadataCache?.getFileCache?.(vf)?.frontmatter || {};
+          copy.frontmatter = fm;
+          copy.objectiveId = fm.tpt_objective_id || "";
+          copy.objectiveVersion = fm.tpt_objective_version || "";
+          try {
+            const rawVb = await this.app.vault.cachedRead(vf);
+            const guard = VisualBookCore.isUntouchedAutoGenerated(rawVb);
+            if (!guard.untouched && guard.reason === "hash-mismatch") {
+              copy.isStaleHash = true;
+              copy.staleReason = "Visual Book manually edited or diverged from tpt_generated_hash";
+            }
+          } catch (_) {}
+        }
+      }
+      enrichedAssets.push(copy);
+    }
+
+    return CommandCenterCore.runSuiteDiagnosticAudit({
+      notes: scannedNotes,
+      assets: enrichedAssets,
+      canonicalSlots: this.resolveActiveTaxonomy().slots,
+      peerPalettes: this.getSuitePalettePeers(),
+      currentObjectives: this.settings.researchProfiles || [],
+      registryPlugins: this.getDetectedSuitePlugins(),
+    });
+  }
+
+  async backfillLegacyTriageFrontmatter(issueList = null) {
+    const audit = Array.isArray(issueList)
+      ? { byCategory: { missing_triage_frontmatter: issueList } }
+      : await this.runObsidianHandymanSweep();
+    const targets = audit.byCategory?.missing_triage_frontmatter || [];
+    const tax = this.resolveActiveTaxonomy();
+    let updatedCount = 0;
+
+    for (const issue of targets) {
+      const file = issue.path ? this.app?.vault?.getAbstractFileByPath?.(issue.path) : null;
+      if (!(file instanceof TFile)) continue;
+      const content = await this.app.vault.read(file);
+      const fmCache = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
+      const derived = CommandCenterCore.deriveBackfillTriageFrontmatter(content, fmCache, { taxonomy: tax });
+      if (!derived.needsBackfill) continue;
+
+      if (this.app?.fileManager && typeof this.app.fileManager.processFrontMatter === "function") {
+        await this.app.fileManager.processFrontMatter(file, (fm) => {
+          for (const [k, v] of Object.entries(derived.patch)) {
+            if (fm[k] === undefined || fm[k] === null || fm[k] === "") {
+              fm[k] = v;
+            }
+          }
+        });
+      } else {
+        await this.app.vault.process(file, (cur) => TriageCore.upsertFrontmatterProperties(cur, derived.patch));
+      }
+      updatedCount++;
+    }
+    return { updatedCount };
+  }
+
+  async repairBrokenZoteroUrisInVault(issueList = null) {
+    const audit = Array.isArray(issueList)
+      ? { byCategory: { broken_zotero_uri: issueList } }
+      : await this.runObsidianHandymanSweep();
+    const targets = audit.byCategory?.broken_zotero_uri || [];
+    let fixedFiles = 0;
+    let fixedLinks = 0;
+
+    for (const issue of targets) {
+      const file = issue.path ? this.app?.vault?.getAbstractFileByPath?.(issue.path) : null;
+      if (!(file instanceof TFile)) continue;
+      const content = await this.app.vault.read(file);
+      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
+      const repaired = CommandCenterCore.repairBrokenZoteroUrisInText(content, {
+        isGroup: Boolean(grpM),
+        groupId: grpM ? grpM[1] : "",
+      });
+      if (repaired.changed) {
+        await this.app.vault.process(file, () => repaired.text);
+        fixedFiles++;
+        fixedLinks += repaired.fixedCount;
+      }
+    }
+    return { fixedFiles, fixedLinks };
   }
 
   async pingZoteroLocalApi() {
@@ -11423,7 +12041,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     peers.push({
       id: "taxonomy-pdf-triage",
       name: "PDF Triage",
-      version: this.manifest?.version || "1.14.0",
+      version: this.manifest?.version || "1.17.0",
       installed: true,
       slots: activeTax.slots,
     });
@@ -11570,7 +12188,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         name: "Taxonomy PDF Triage",
         layer: 2,
         installed: true,
-        version: this.manifest?.version || "1.14.0",
+        version: this.manifest?.version || "1.17.0",
         registered: regMap.has("taxonomy-pdf-triage"),
         description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
         actions: [
@@ -12441,7 +13059,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     try {
       const assets = Array.isArray(this._lastVaultResearchAssets) ? this._lastVaultResearchAssets : [];
       const scanned = await this.scanVaultCorpusForSaturation();
-      const papers = Array.isArray(scanned) ? scanned : [];
+      const papers = Array.isArray(scanned) ? scanned : Array.isArray(scanned?.items) ? scanned.items : [];
       corpusStats.totalPapers = papers.length;
       corpusStats.totalPassages = papers.reduce((a, p) => a + Number(p.verified || p.totalHighlights || 0), 0);
       if (draft) {
