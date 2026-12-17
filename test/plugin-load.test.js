@@ -451,6 +451,60 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(shareZipFile._bytes[0], 0x50);
       assert.equal(shareZipFile._bytes[1], 0x4b);
 
+      // v1.14.0 Research Assets Hub & Triage Analytics (vault scan, registry folders, archive renameFile, trash, delivery zip, SVG export)
+      assert.ok(ids.includes("open-research-assets-hub"), "open-research-assets-hub command registered");
+      reg.registerAssetFolder("_Custom_Provenance_Exports", { pluginId: "citation-provenance" });
+      assert.ok(plugin.getConfiguredAssetFolders().includes("_Custom_Provenance_Exports"));
+      const rpt1 = Object.assign(new stubObsidian.TFile(), {
+        path: "_Triage_Reports/Triage Report — Pilot (2026-12-10 0900).md",
+        name: "Triage Report — Pilot (2026-12-10 0900).md",
+        basename: "Triage Report — Pilot (2026-12-10 0900)",
+        extension: "md",
+        parent: { path: "_Triage_Reports" },
+        stat: { size: 4200, mtime: Date.parse("2026-12-10T09:00:00Z") },
+      });
+      const rpt2 = Object.assign(new stubObsidian.TFile(), {
+        path: "_Triage_Reports/Triage Report — Pilot (2026-12-17 1000).md",
+        name: "Triage Report — Pilot (2026-12-17 1000).md",
+        basename: "Triage Report — Pilot (2026-12-17 1000)",
+        extension: "md",
+        parent: { path: "_Triage_Reports" },
+        stat: { size: 6800, mtime: Date.parse("2026-12-17T10:00:00Z") },
+      });
+      const htmlBrief = Object.assign(new stubObsidian.TFile(), {
+        path: "_Triage_Reports/Advisor Brief — Pilot (2026-12-17).html",
+        name: "Advisor Brief — Pilot (2026-12-17).html",
+        basename: "Advisor Brief — Pilot (2026-12-17)",
+        extension: "html",
+        parent: { path: "_Triage_Reports" },
+        stat: { size: 24000, mtime: Date.parse("2026-12-17T10:05:00Z") },
+      });
+      createdTexts.set(rpt1.path, rpt1);
+      createdTexts.set(rpt2.path, rpt2);
+      createdTexts.set(htmlBrief.path, htmlBrief);
+      mockApp.vault.getFiles = () => [rpt1, rpt2, htmlBrief];
+      mockApp.vault.readBinary = async (f) => new TextEncoder().encode(`content:${f.name}`).buffer;
+      const renamedMoves = [];
+      mockApp.fileManager = {
+        renameFile: async (f, dst) => {
+          renamedMoves.push([f.path, dst]);
+          f.path = dst;
+        },
+      };
+      const scannedAssets = await plugin.scanVaultResearchAssets();
+      assert.equal(scannedAssets.length, 3);
+      assert.equal(scannedAssets.filter((a) => a.isSuperseded).length, 1);
+      const deliv = await plugin.bundleAndShareResearchAssets([scannedAssets[1], scannedAssets[2]], { scopeName: "Pilot" });
+      assert.ok(deliv.file && deliv.file.path.endsWith(".zip") && deliv.bundle.files[0] === "00_DELIVERY_MANIFEST.md");
+      const archRes = await plugin.archiveResearchAssets([scannedAssets.find((a) => a.isSuperseded)]);
+      assert.equal(archRes.archivedCount, 1);
+      assert.ok(renamedMoves[0][1].startsWith("_Triage_Reports/_Archive/"));
+      const analyticsSvgFile = await plugin.exportTriageAnalyticsAsset(
+        require("../src/core/command-center-core.js").computeCorpusTriageStats({ assets: scannedAssets }),
+        { format: "svg", theme: "dark", scopeName: "Pilot" }
+      );
+      assert.ok(analyticsSvgFile && analyticsSvgFile.path.endsWith(".svg") && analyticsSvgFile._content.includes("<svg "));
+
       removedProps.length = 0;
       plugin.onunload();
       assert.equal(reg.getPlugin("taxonomy-pdf-triage"), null, "unregistered cleanly from __researcherSuiteRegistry on onunload");

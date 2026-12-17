@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.14.0 · 2026-12-17
+
+- **🗂️ Researcher Suite Command Center — Tab 6: `Assets & Stats` (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
+  - **Canonical Pure-JS Asset Engine (`command-center-core.js`, `cmp -s` byte-identical with Zotero Triage `v1.14.0`):**
+    - Added `ASSET_CATEGORIES` & `classifyResearchAsset(meta)` deterministically classifying all 9 suite output types (`triage_report`, `visual_book`, `advisor_brief`, `matrix_prisma`, `notebooklm`, `defense_qa`, `refi_qda`, `constellation`, `provenance`) with icons, badge colors, inferred `scopeName`, and `dateISO`.
+    - Added `groupAssetsByStudyRun(assets)` grouping sibling outputs sharing the same normalized study scope into newest-first collapsible **Study Run Bundles** with clickable category pill chips while preserving standalone outputs.
+    - Added subtype-aware `detectSupersededAssets(assets)` flagging older duplicate runs of the same `(category, scope, subtype)` as `isSuperseded: true` without falsely superseding complementary sibling formats (e.g., `.md` + `.tsv`, `.qdpx` + `.csv`, Matrix + PRISMA SVG).
+    - Added `filterAndSortResearchAssets(assets, { query, category, onlySuperseded, sortBy })` and `buildAssetDeliveryBundle(selectedFiles, { scopeName, dateISO, triageCore, vaultName })` packaging mixed binary + text assets (`.pdf`, `.qdpx`, `.html`, `.svg`, `.csv`, `.md`) via pure-JS CRC-32 ZIP with a privacy-scrubbed `00_DELIVERY_MANIFEST.md`.
+    - Added zero-LLM, zero-CDN `computeCorpusTriageStats`, `renderTriageAnalyticsSVG` (4 pure-vector charts: 9-Color Taxonomy Coding Balance, PRISMA Reading-Tier Distribution, Objective × Lens Saturation Heatmap, Triage Velocity Sparkline; OLED `#05070a` Dark & Light themes; true-color circular dots; zero `🌸`), and standalone OLED `renderTriageAnalyticsHTML`.
+    - Extended `createSuiteRegistryAdapter` with `registerAssetFolder` / `listAssetFolders` so companion plugins (`obsidian-taxonomy-constellation`, `obsidian-citation-provenance`) can advertise custom output folders automatically.
+  - **Obsidian Tab 6 UI & Vault Integration:**
+    - Added Tab 6 (`🗂️ Assets & Stats (N)`), live header KPI asset/superseded counts, Command Palette shortcut (`🗂️ Open Research Assets & Triage Analytics`), and crisp single-row 6-tab navigation.
+    - Added collapsible **`📊 Corpus Triage Statistics & Visuals`** panel (safe `DOMParser` SVG DOM insertion, zero unsafe HTML injection) with 1-click **`📈 Export Analytics (.svg)`** and **`🌐 Progress Report (.html)`**.
+    - Added fast MetadataCache-backed vault scanner, Study Run / Flat List toggle, 9 category filter pills, **`🧹 Select Older Duplicates`**, direct engagement (`Open` in Obsidian tab / Desktop default app / Mobile path-copy + blob download, **`🌌 Constellation`**, **`🔄 Re-Run`**), **`📦 Bundle & Share (.zip)`** with Privacy Pre-Flight confirmation modal, wiki-link-safe **`🗄️ Archive Selected`** (`fileManager.renameFile`), and confirmed **`🗑️ Move to Trash`** (`vault.trash`).
+    - Fixed standalone `format === "qdc"` argument forwarding in `saveColleagueShareKitToVault` to match `TriageCore.buildRefiQdaCodebookXML`.
+
 ## 1.13.1 · 2026-12-17
 
 - **Post-Audit Hardening (`command-center-core.js` & Store Hygiene):**

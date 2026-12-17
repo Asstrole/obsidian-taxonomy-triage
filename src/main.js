@@ -5444,14 +5444,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   async onload() {
     this._ccListeners = new Set();
     this._lastCorpusSaturationItems = [];
+    this._lastVaultResearchAssets = [];
     await this.loadSettings();
 
     this.addSettingTab(new TaxonomyTriageSettingTab(this.app, this));
 
-    // v1.13.0 Researcher Suite Command Center ItemView + Ribbon + Command + Registry
+    // v1.13.0–v1.14.0 Researcher Suite Command Center ItemView + Ribbon + Command + Registry
     if (typeof this.registerView === "function" && typeof createCommandCenterViewClass === "function") {
       const CommandCenterView = createCommandCenterViewClass({
         ItemView,
+        Modal,
         Notice,
         TFile,
         TriageCore,
@@ -5473,6 +5475,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "open-command-center",
       name: "🎛️ Open Researcher Suite Command Center",
       callback: () => this.activateCommandCenterView(),
+    });
+
+    this.addCommand({
+      id: "open-research-assets-hub",
+      name: "🗂️ Open Research Assets & Triage Analytics",
+      callback: () => this.activateCommandCenterView("assets"),
     });
 
     this.registerWithSuiteRegistry();
@@ -10419,12 +10427,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.13.0",
+        version: this.manifest?.version || "1.14.0",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
           await this.applyPaletteLocally(slots);
         },
+        getAssetFolders: () => [
+          this.settings.triageReportsFolder || "_Triage_Reports",
+          this.settings.visualBookFolder || "Visual Summaries",
+          this.settings.objectivesFolder || "_Research_Objectives",
+        ],
         getActions: () => [
           {
             label: "▶ Open Batch Queue",
@@ -10655,13 +10668,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const items = [];
     let totalPassages = 0;
     let tier1Count = 0;
+    let tier2Count = 0;
+    let tier3Count = 0;
 
     for (const f of files) {
       if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
-      const fm = this.app.metadataCache?.getFileCache?.(f)?.frontmatter || null;
+      if (/(?:^|\/)_archive\//i.test(f.path)) continue;
+      const cache = this.app.metadataCache?.getFileCache?.(f) || null;
+      const fm = cache?.frontmatter || null;
       const isTriagedNote = Boolean(
         (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
-          (rptFolder && f.path.startsWith(`${rptFolder}/`)) ||
+          (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
           /AI Taxonomy Summary$/i.test(f.basename || "")
       );
       if (!isTriagedNote) continue;
@@ -10674,14 +10691,67 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         while ((m = qRe.exec(txt)) !== null && quotes.length < 40) {
           quotes.push(m[1]);
         }
+
+        // Count per-slot coding passages from [!tnt-1..9] callout quote lines & inline data-tnt-slot spans
+        const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+        const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
+        let cm;
+        while ((cm = calloutRe.exec(txt)) !== null) {
+          const sn = cm[1];
+          const block = cm[2] || "";
+          const blockQuotes = block.match(/^>\s*-\s*[“"]/gm);
+          slotCounts[sn] += blockQuotes && blockQuotes.length ? blockQuotes.length : 1;
+        }
+        const inlineRe = /data-tnt-slot=["']([1-9])["']/g;
+        let im;
+        while ((im = inlineRe.exec(txt)) !== null) {
+          slotCounts[im[1]] += 1;
+        }
+
         const readingTier = String((fm && fm.tpt_reading_tier) || "");
         if (/tier\s*1|full\s*read/i.test(readingTier)) tier1Count++;
-        totalPassages += quotes.length;
+        else if (/tier\s*2|selective/i.test(readingTier)) tier2Count++;
+        else if (/tier\s*3|reference|skim/i.test(readingTier)) tier3Count++;
+
+        const fileTags = [];
+        if (Array.isArray(cache?.tags)) {
+          for (const t of cache.tags) {
+            if (t && t.tag) fileTags.push(String(t.tag));
+          }
+        }
+        if (fm && fm.tags) {
+          if (Array.isArray(fm.tags)) fileTags.push(...fm.tags.map(String));
+          else if (typeof fm.tags === "string") fileTags.push(...fm.tags.split(/[\s,]+/));
+        }
+
+        const slotTotal = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+        const effPassages = Math.max(quotes.length, slotTotal);
+        totalPassages += effPassages;
+
+        const mtime = Number(f.stat?.mtime || 0);
+        const fmDate = String((fm && (fm.date || fm.updated || fm.created)) || "");
+        const dateMatch = /(20\d{2}-\d{2}-\d{2})/.exec(fmDate) || /(20\d{2}-\d{2}-\d{2})/.exec(f.basename || "");
+        const dateISO = dateMatch ? dateMatch[1] : mtime > 0 ? new Date(mtime).toISOString().slice(0, 10) : "";
+
+        let auditHealth = String((fm && fm.tpt_audit_health) || "").trim();
+        if (!auditHealth) {
+          const auditM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(txt);
+          if (auditM) auditHealth = auditM[1];
+        }
+
         items.push({
           id: f.path,
+          path: f.path,
+          fileName: f.name,
           title: String((fm && fm.title) || f.basename || f.path),
           citekey: String((fm && fm.citekey) || ""),
           readingTier,
+          tags: fileTags,
+          dateISO,
+          mtime,
+          slotCounts,
+          auditHealth,
+          passageCount: effPassages,
           text: txt.slice(0, 6000),
           passages: quotes,
         });
@@ -10700,8 +10770,303 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         paperCount: items.length,
         passageCount: totalPassages,
         tier1Count,
+        tier2Count,
+        tier3Count,
       },
     };
+  }
+
+  getConfiguredAssetFolders() {
+    const rawFolders = [
+      this.settings.triageReportsFolder || "_Triage_Reports",
+      this.settings.visualBookFolder || this.settings.visualBooksFolder || "Visual Summaries",
+      this.settings.objectivesFolder || "_Research_Objectives",
+      "_Constellation_Exports",
+      "_Provenance_Reports",
+    ];
+    const reg = this.getSuiteRegistry();
+    if (reg && typeof reg.listAssetFolders === "function") {
+      try {
+        for (const entry of reg.listAssetFolders()) {
+          if (entry && entry.path) rawFolders.push(entry.path);
+        }
+      } catch (_) {}
+    }
+    const seen = new Set();
+    const out = [];
+    for (const f of rawFolders) {
+      const clean = normalizePath(String(f || "").trim());
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  }
+
+  async scanVaultResearchAssets({ includeArchived = false } = {}) {
+    const files = this.app?.vault?.getFiles ? this.app.vault.getFiles() : [];
+    const folders = this.getConfiguredAssetFolders();
+    const folderPrefixes = folders.map((f) => `${f.toLowerCase()}/`);
+    const rawAssets = [];
+    let archivedCount = 0;
+
+    for (const f of files) {
+      if (!f || !f.path) continue;
+      const pathNorm = String(f.path).replace(/\\/g, "/");
+      const pathLower = pathNorm.toLowerCase();
+      const isArch = /(?:^|\/)_archive\//i.test(pathNorm);
+      const inSuiteFolder = folderPrefixes.some((pref) => pathLower.startsWith(pref));
+      const cache = this.app.metadataCache?.getFileCache?.(f) || null;
+      const fm = cache?.frontmatter || null;
+
+      // Skip objective definitions & raw methodology packs so Tab 6 focuses on generated outputs
+      const fmTags = fm && fm.tags ? (Array.isArray(fm.tags) ? fm.tags : String(fm.tags).split(/[\s,]+/)) : [];
+      const cacheTags = Array.isArray(cache?.tags) ? cache.tags.map((t) => String(t.tag || "")) : [];
+      const allTags = [...cacheTags, ...fmTags.map(String)].map((t) => t.toLowerCase());
+      const isObjectiveOrPackNote =
+        fm?.tpt_schema === "tpt-methodology-pack-v1" ||
+        fm?.tpt_schema === "tpt-study-pack-v1" ||
+        allTags.some((t) => t === "#research-objective" || t === "research-objective" || t === "#methodology-pack" || t === "methodology-pack");
+      if (isObjectiveOrPackNote) continue;
+
+      const looksLikeSummaryOrVisual =
+        /AI Taxonomy Summary\.md$/i.test(pathNorm) ||
+        pathLower.endsWith(".excalidraw.md") ||
+        Boolean(fm && (fm.tpt_reading_tier || fm.tpt_schema === "tpt-batch-report-v1" || fm.qa_mode || fm.cards_count !== undefined));
+
+      if (!inSuiteFolder && !looksLikeSummaryOrVisual) continue;
+
+      const ext = pathLower.endsWith(".excalidraw.md")
+        ? ".excalidraw.md"
+        : f.extension
+        ? `.${String(f.extension).toLowerCase()}`
+        : "";
+      const classified = CommandCenterCore.classifyResearchAsset({
+        id: pathNorm,
+        path: pathNorm,
+        fileName: f.name || pathNorm.split("/").pop(),
+        title: f.basename || f.name,
+        ext,
+        sizeBytes: Number(f.stat?.size || 0),
+        mtime: Number(f.stat?.mtime || 0),
+        tags: allTags,
+        frontmatter: fm,
+        isArchived: isArch,
+      });
+
+      if (!classified.isSuiteAsset) continue;
+      if (isArch) {
+        archivedCount++;
+        if (!includeArchived) continue;
+      }
+      rawAssets.push(classified);
+    }
+
+    const enriched = CommandCenterCore.detectSupersededAssets(rawAssets);
+    this._lastVaultResearchAssets = enriched;
+    this._lastVaultArchivedAssetCount = archivedCount;
+    return enriched;
+  }
+
+  async openResearchAssetFile(asset) {
+    if (!asset || !asset.path) return false;
+    const file = this.app?.vault?.getAbstractFileByPath?.(asset.path);
+    if (!(file instanceof TFile)) {
+      new Notice(`File not found in vault: ${asset.path}`);
+      return false;
+    }
+    const ext = String(asset.ext || "").toLowerCase();
+    const openInObsidian = [".md", ".excalidraw.md", ".base", ".pdf", ".svg", ".csv"].includes(ext);
+    if (openInObsidian) {
+      const ws = this.app?.workspace;
+      if (ws && typeof ws.getLeaf === "function") {
+        const leaf = ws.getLeaf("tab");
+        if (leaf && typeof leaf.openFile === "function") {
+          await leaf.openFile(file);
+          return true;
+        }
+      }
+      if (ws && typeof ws.openLinkText === "function") {
+        await ws.openLinkText(file.path, "", true);
+        return true;
+      }
+    }
+    // External formats (.html, .qdpx, .qdc, .tsv, .zip): Desktop default app, or Mobile path copy / blob download
+    if (typeof this.app?.openWithDefaultApp === "function") {
+      try {
+        this.app.openWithDefaultApp(file.path);
+        return true;
+      } catch (_) {}
+    }
+    return this.downloadOrCopyResearchAsset(asset);
+  }
+
+  async downloadOrCopyResearchAsset(asset) {
+    if (!asset || !asset.path) return false;
+    const file = this.app?.vault?.getAbstractFileByPath?.(asset.path);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(asset.path);
+      } catch (_) {}
+    }
+    if (
+      file instanceof TFile &&
+      typeof Blob === "function" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function" &&
+      typeof document !== "undefined"
+    ) {
+      try {
+        const ab = await this.app.vault.readBinary(file);
+        const blob = new Blob([ab], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = asset.fileName || file.name || "asset";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        new Notice(`Downloaded ${asset.fileName} (vault path also copied).`);
+        return true;
+      } catch (_) {}
+    }
+    new Notice(`Copied vault path: ${asset.path}`);
+    return true;
+  }
+
+  async openAssetInConstellation(asset) {
+    const con = this.app?.plugins?.plugins?.["taxonomy-constellation"];
+    if (!con || typeof con.activateView !== "function") {
+      new Notice("Install Taxonomy Constellation to explore corpus clusters and murals.");
+      return false;
+    }
+    const view = await con.activateView();
+    const folderPath = asset && asset.path && asset.path.includes("/")
+      ? asset.path.slice(0, asset.path.lastIndexOf("/"))
+      : "";
+    if (view && folderPath && typeof con.harvestFolderIntoView === "function") {
+      await con.harvestFolderIntoView(folderPath, view);
+    } else if (view && typeof con.loadScopeIntoView === "function") {
+      await con.loadScopeIntoView({ kind: "whole-vault" }, view);
+    }
+    return true;
+  }
+
+  async rerunBatchForAsset(asset) {
+    const allPdfs = this.collectAllVaultPdfs();
+    const scope = String((asset && asset.scopeName) || "").trim();
+    const scopeLow = scope.toLowerCase();
+    let targeted = allPdfs;
+    if (scopeLow) {
+      const matched = allPdfs.filter(
+        (f) => f && (f.path.toLowerCase().includes(scopeLow) || (f.basename || "").toLowerCase().includes(scopeLow))
+      );
+      if (matched.length > 0) targeted = matched;
+    }
+    const title = scope
+      ? `🔄 Re-Run Triage: ${scope} (${targeted.length} PDF${targeted.length === 1 ? "" : "s"})`
+      : `🧠 Batch Analyze Vault PDFs (${targeted.length} PDF${targeted.length === 1 ? "" : "s"})`;
+    return this.openBatchTriageModal(targeted, title);
+  }
+
+  async bundleAndShareResearchAssets(assets, { scopeName = "Research Delivery" } = {}) {
+    const list = Array.isArray(assets) ? assets : [];
+    const prepared = [];
+    for (const a of list) {
+      if (!a || !a.path) continue;
+      const file = this.app?.vault?.getAbstractFileByPath?.(a.path);
+      if (!(file instanceof TFile)) continue;
+      const ab = await this.app.vault.readBinary(file);
+      prepared.push(Object.assign({}, a, { name: file.name || a.fileName, data: new Uint8Array(ab) }));
+    }
+    if (!prepared.length) throw new Error("No readable vault files found in selection.");
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const vaultName = this.app?.vault?.getName?.() || "";
+    const bundle = CommandCenterCore.buildAssetDeliveryBundle(prepared, {
+      scopeName,
+      dateISO,
+      triageCore: TriageCore,
+      vaultName,
+    });
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const file = await this.writeVaultBinaryFileWithExt(folder, bundle.fileName, ".zip", bundle.zipBytes);
+    return { file, bundle };
+  }
+
+  async archiveResearchAssets(assets) {
+    const list = Array.isArray(assets) ? assets : [];
+    const paths = [];
+    for (const a of list) {
+      if (!a || !a.path) continue;
+      const file = this.app?.vault?.getAbstractFileByPath?.(a.path);
+      if (!(file instanceof TFile)) continue;
+      const parentDir = file.parent?.path && file.parent.path !== "/" ? file.parent.path : "";
+      const archiveDir = normalizePath(parentDir ? `${parentDir}/_Archive` : "_Archive");
+      await this.ensureFolder(archiveDir);
+      let destPath = normalizePath(`${archiveDir}/${file.name}`);
+      if (this.app.vault.getAbstractFileByPath(destPath)) {
+        const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+        const dotIdx = file.name.endsWith(".excalidraw.md")
+          ? file.name.length - ".excalidraw.md".length
+          : file.name.lastIndexOf(".");
+        const uniqueName =
+          dotIdx > 0
+            ? `${file.name.slice(0, dotIdx)}_${stamp}${file.name.slice(dotIdx)}`
+            : `${file.name}_${stamp}`;
+        destPath = normalizePath(`${archiveDir}/${uniqueName}`);
+      }
+      if (this.app?.fileManager && typeof this.app.fileManager.renameFile === "function") {
+        await this.app.fileManager.renameFile(file, destPath);
+      } else {
+        await this.app.vault.rename(file, destPath);
+      }
+      paths.push(destPath);
+    }
+    return { archivedCount: paths.length, paths };
+  }
+
+  async trashResearchAssets(assets) {
+    const list = Array.isArray(assets) ? assets : [];
+    let trashedCount = 0;
+    for (const a of list) {
+      if (!a || !a.path) continue;
+      const file = this.app?.vault?.getAbstractFileByPath?.(a.path);
+      if (!(file instanceof TFile)) continue;
+      await this.app.vault.trash(file, true);
+      trashedCount++;
+    }
+    return { trashedCount };
+  }
+
+  async exportTriageAnalyticsAsset(stats, { format = "svg", theme = "dark", scopeName = "Workspace Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const tax = this.resolveActiveTaxonomy();
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const safeScope = String(scopeName || "Workspace Corpus").trim() || "Workspace Corpus";
+    if (format === "html") {
+      const html = CommandCenterCore.renderTriageAnalyticsHTML(stats, {
+        taxonomy: tax,
+        title: "Corpus Triage Progress Report",
+        scopeName: safeScope,
+        dateISO,
+      });
+      return this.writeVaultTextFileWithExt(folder, `Triage Analytics — ${safeScope} (${dateISO})`, ".html", html, {
+        openAfter: false,
+      });
+    }
+    const svgRes = CommandCenterCore.renderTriageAnalyticsSVG(stats, {
+      taxonomy: tax,
+      theme,
+      title: "Corpus Triage Analytics",
+      scopeName: safeScope,
+      dateISO,
+    });
+    return this.writeVaultTextFileWithExt(folder, `Triage Analytics — ${safeScope} (${dateISO})`, ".svg", svgRes.svg, {
+      openAfter: true,
+    });
   }
 
   async pingZoteroLocalApi() {
@@ -10750,7 +11115,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     peers.push({
       id: "taxonomy-pdf-triage",
       name: "PDF Triage",
-      version: this.manifest?.version || "1.13.0",
+      version: this.manifest?.version || "1.14.0",
       installed: true,
       slots: activeTax.slots,
     });
@@ -10897,7 +11262,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         name: "Taxonomy PDF Triage",
         layer: 2,
         installed: true,
-        version: this.manifest?.version || "1.13.0",
+        version: this.manifest?.version || "1.14.0",
         registered: regMap.has("taxonomy-pdf-triage"),
         description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
         actions: [
@@ -11044,11 +11409,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const { scrubbed } = CommandCenterCore.scrubForColleagueShare(pack, { vaultName });
     const stem = TriageCore.sanitizeFileName(scrubbed.name || "Methodology_Pack");
     if (format === "qdc") {
-      const qdc = TriageCore.buildRefiQdaCodebookXML({
-        taxonomy: { slots: scrubbed.palette },
-        objectives: scrubbed.objectives,
-        title: scrubbed.name,
-      });
+      const qdc = TriageCore.buildRefiQdaCodebookXML(
+        { slots: scrubbed.palette },
+        {
+          activeProfiles: scrubbed.objectives,
+          origin: scrubbed.name || "Researcher Suite Command Center",
+          dateISO,
+        }
+      );
       return await this.writeVaultTextFileWithExt(shareFolder, `${stem}_${dateISO}`, ".qdc", qdc);
     }
     if (format === "html") {

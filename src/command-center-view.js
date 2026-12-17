@@ -6,6 +6,7 @@
 function createCommandCenterViewClass(deps) {
   const {
     ItemView,
+    Modal,
     Notice,
     TFile,
     TriageCore,
@@ -15,14 +16,154 @@ function createCommandCenterViewClass(deps) {
     VIEW_TYPE_COMMAND_CENTER,
   } = deps;
 
+  function appendSvgNodeSafely(host, svgString) {
+    if (!host || !svgString || typeof DOMParser !== "function") return;
+    try {
+      const doc = new DOMParser().parseFromString(String(svgString), "image/svg+xml");
+      const root = doc && doc.documentElement;
+      if (root && root.nodeName && root.nodeName.toLowerCase() === "svg") {
+        host.appendChild(document.importNode(root, true));
+      }
+    } catch (_) {}
+  }
+
+  class AssetBundleConfirmModal extends Modal {
+    constructor(app, { assets, defaultScope, vaultName, onConfirm }) {
+      super(app);
+      this.assets = assets || [];
+      this.defaultScope = defaultScope || "Research Delivery";
+      this.vaultName = vaultName || "";
+      this.onConfirm = onConfirm;
+    }
+
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.createEl("h3", { text: `📦 Bundle & Share (${this.assets.length} asset${this.assets.length === 1 ? "" : "s"})` });
+      const totalBytes = this.assets.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
+      contentEl.createDiv({
+        cls: "tpt-cc-muted tpt-cc-mb-8",
+        text: `Packages your checked outputs into a single pure-JS CRC-32 .zip archive with an auto-generated 00_DELIVERY_MANIFEST.md (${CommandCenterCore.formatBytesHuman(totalBytes)} payload).`,
+      });
+
+      const privBox = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-8" });
+      privBox.createEl("strong", { text: "🛡️ Privacy Pre-Flight: " });
+      privBox.createSpan({
+        text: "All local filesystem paths, vault names, and API credentials are automatically scrubbed from 00_DELIVERY_MANIFEST.md before packaging.",
+      });
+
+      const fg = contentEl.createDiv({ cls: "tpt-cc-field-group tpt-cc-mb-8" });
+      fg.createDiv({ cls: "tpt-cc-field-label", text: "Delivery Bundle Scope / Title" });
+      const scopeIn = fg.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input",
+        placeholder: "e.g., Urban Climate Governance — Advisor Packet",
+      });
+      scopeIn.value = this.defaultScope;
+
+      const listBox = contentEl.createDiv({ cls: "tpt-cc-confirm-list tpt-cc-mb-8" });
+      for (const a of this.assets.slice(0, 40)) {
+        const row = listBox.createDiv({ cls: "tpt-cc-confirm-row" });
+        row.createSpan({ text: `${a.icon} ${a.fileName || a.title}` });
+        row.createSpan({ cls: "tpt-cc-muted", text: a.sizeLabel || CommandCenterCore.formatBytesHuman(a.sizeBytes || 0) });
+      }
+      if (this.assets.length > 40) {
+        listBox.createDiv({ cls: "tpt-cc-muted", text: `…and ${this.assets.length - 40} more file(s).` });
+      }
+
+      const acts = contentEl.createDiv({ cls: "tpt-cc-btn-row tpt-cc-modal-end" });
+      const cancelBtn = acts.createEl("button", { text: "Cancel" });
+      cancelBtn.addEventListener("click", () => this.close());
+      const goBtn = acts.createEl("button", { cls: "mod-cta", text: "📦 Build Delivery .zip" });
+      goBtn.addEventListener("click", async () => {
+        goBtn.disabled = true;
+        goBtn.setText("Packaging…");
+        try {
+          if (typeof this.onConfirm === "function") {
+            await this.onConfirm(String(scopeIn.value || "").trim() || this.defaultScope);
+          }
+          this.close();
+        } catch (e) {
+          new Notice(`Delivery bundle failed: ${e.message}`);
+          goBtn.disabled = false;
+          goBtn.setText("📦 Build Delivery .zip");
+        }
+      });
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
+  class AssetTrashConfirmModal extends Modal {
+    constructor(app, { assets, onConfirm }) {
+      super(app);
+      this.assets = assets || [];
+      this.onConfirm = onConfirm;
+    }
+
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.createEl("h3", { text: `🗑️ Move ${this.assets.length} Research Asset${this.assets.length === 1 ? "" : "s"} to Trash?` });
+      contentEl.createDiv({
+        cls: "tpt-cc-muted tpt-cc-mb-8",
+        text: "Files will be moved safely to system / Obsidian Trash (recoverable — never permanently erased). Source PDFs and manual annotations are untouched.",
+      });
+
+      const listBox = contentEl.createDiv({ cls: "tpt-cc-confirm-list tpt-cc-mb-8" });
+      for (const a of this.assets) {
+        const row = listBox.createDiv({ cls: "tpt-cc-confirm-row" });
+        row.createSpan({ text: `${a.icon} ${a.path || a.fileName || a.title}` });
+        row.createSpan({ cls: "tpt-cc-muted", text: a.isSuperseded ? "Superseded" : a.sizeLabel || "" });
+      }
+
+      const acts = contentEl.createDiv({ cls: "tpt-cc-btn-row tpt-cc-modal-end" });
+      const cancelBtn = acts.createEl("button", { text: "Cancel" });
+      cancelBtn.addEventListener("click", () => this.close());
+      const trashBtn = acts.createEl("button", { cls: "mod-warning", text: `🗑️ Move ${this.assets.length} to Trash` });
+      trashBtn.addEventListener("click", async () => {
+        trashBtn.disabled = true;
+        try {
+          if (typeof this.onConfirm === "function") await this.onConfirm();
+          this.close();
+        } catch (e) {
+          new Notice(`Trash failed: ${e.message}`);
+          trashBtn.disabled = false;
+        }
+      });
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
       this.plugin = plugin;
-      this.activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit"
+      this.activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit" | "assets"
       this.searchQuery = "";
       this.objFilter = "all"; // "all" | "batch" | "constellation" | "archived" | "drifted"
       this.packFilter = "all"; // "all" | "saved" | "builtin" | "vault"
+      this.assetSearchQuery = "";
+      this.assetCategoryFilter = "all";
+      this.assetViewMode = "grouped"; // "grouped" | "flat"
+      this.assetOnlySuperseded = false;
+      this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope"
+      this.selectedAssetIds = new Set();
+      this.expandedStudyRuns = new Set();
+      this.analyticsOpen = true;
+      this.analyticsTheme =
+        typeof document !== "undefined" && document.body?.classList?.contains("theme-light")
+          ? "light"
+          : "dark";
+      this.researchAssets = [];
+      this.triageAnalytics = null;
       this.editingObjectiveId = null;
       this.editingDraft = null;
       this.editingIsNew = false;
@@ -82,10 +223,24 @@ function createCommandCenterViewClass(deps) {
     }
 
     selectTab(tabId) {
-      if (["objectives", "packs", "palettes", "share", "cockpit"].includes(tabId)) {
+      if (["objectives", "packs", "palettes", "share", "cockpit", "assets"].includes(tabId)) {
         this.activeTab = tabId;
         this._pendingScrollReset = true;
         this.render();
+      }
+    }
+
+    recomputeTriageAnalytics() {
+      try {
+        this.triageAnalytics = CommandCenterCore.computeCorpusTriageStats({
+          corpusItems: this.plugin._lastCorpusSaturationItems || [],
+          assets: this.researchAssets || [],
+          objectives: this.plugin.settings.researchProfiles || [],
+          saturation: this.corpusSaturation || [],
+          taxonomy: this.plugin.resolveActiveTaxonomy(),
+        });
+      } catch (_) {
+        this.triageAnalytics = null;
       }
     }
 
@@ -103,6 +258,15 @@ function createCommandCenterViewClass(deps) {
         } catch (_) {
           this.vaultPacks = [];
         }
+        try {
+          this.researchAssets = await this.plugin.scanVaultResearchAssets();
+          const validIds = new Set(this.researchAssets.map((a) => a.id));
+          for (const id of [...this.selectedAssetIds]) {
+            if (!validIds.has(id)) this.selectedAssetIds.delete(id);
+          }
+        } catch (_) {
+          this.researchAssets = [];
+        }
       } else {
         // Recompute saturation instantaneously against cached corpus items if objectives changed
         try {
@@ -113,6 +277,7 @@ function createCommandCenterViewClass(deps) {
           );
         } catch (_) {}
       }
+      this.recomputeTriageAnalytics();
       this.render();
       if (pingZotero) {
         this.runZoteroPing();
@@ -197,19 +362,21 @@ function createCommandCenterViewClass(deps) {
       const driftInfo = this.getPeerPaletteDrift();
       const driftedObjCount = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
       const totalDrift = driftInfo.driftedCount + driftedObjCount;
+      const allAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
+      const supersededAssetsCount = allAssets.filter((a) => a.isSuperseded).length;
 
       // ── 1. Top Cockpit Header (Vault-Fleet-Sync grammar) ──────────────────
       const header = contentEl.createDiv({ cls: "tpt-cc-header" });
       const titleBlock = header.createDiv({ cls: "tpt-cc-title-block" });
       titleBlock.createEl("h2", { text: "Researcher Suite Command Center" });
-      const kpiText = `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${totalDrift} drift`;
+      const kpiText = `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${allAssets.length} asset${allAssets.length === 1 ? "" : "s"}${supersededAssetsCount > 0 ? ` (${supersededAssetsCount} older)` : ""} · ${totalDrift} drift`;
       const kpiBadge = titleBlock.createSpan({
         cls: totalDrift > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
         text: kpiText,
       });
       setObsTip(
         kpiBadge,
-        `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
+        `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${allAssets.length} indexed Research Assets (${supersededAssetsCount} superseded duplicate(s)), ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
       );
 
       const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
@@ -264,11 +431,12 @@ function createCommandCenterViewClass(deps) {
       // ── 2. Segmented Horizontal Tab Bar ───────────────────────────────────
       const nav = contentEl.createDiv({ cls: "tpt-cc-tabs" });
       const tabs = [
-        { id: "objectives", label: `🎯 Research Objectives (${activeProfiles.length})` },
-        { id: "packs", label: `📦 Methodology Packs (${packs.length})` },
-        { id: "palettes", label: `🎨 Taxonomy Palettes (${savedPalettes.length + 1})` },
-        { id: "share", label: "📤 Colleague Share, Diff & Methods" },
-        { id: "cockpit", label: "🛰️ Suite Cockpit & Launchpad" },
+        { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
+        { id: "packs", label: `📦 Study Packs (${packs.length})` },
+        { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
+        { id: "share", label: "📤 Share & Diff" },
+        { id: "cockpit", label: "🛰️ Suite Cockpit" },
+        { id: "assets", label: `🗂️ Assets & Stats (${allAssets.length})` },
       ];
       for (const tab of tabs) {
         const btn = nav.createEl("button", {
@@ -296,6 +464,8 @@ function createCommandCenterViewClass(deps) {
         this.renderPalettesTab(body, savedPalettes, driftInfo);
       } else if (this.activeTab === "share") {
         this.renderShareDiffMethodsTab(body, profiles, packs);
+      } else if (this.activeTab === "assets") {
+        this.renderAssetsTab(body, allAssets);
       } else {
         this.renderCockpitTab(body, driftInfo);
       }
@@ -1881,6 +2051,534 @@ function createCommandCenterViewClass(deps) {
         text: "⚙️ Plugin Settings",
       });
       setBtn.addEventListener("click", () => this.plugin.openOwnSettingsTab());
+    }
+
+    // ── TAB 6: RESEARCH ASSETS & TRIAGE ANALYTICS ────────────────────────────
+
+    renderAssetsTab(container, allAssets) {
+      const stats =
+        this.triageAnalytics ||
+        CommandCenterCore.computeCorpusTriageStats({
+          corpusItems: this.plugin._lastCorpusSaturationItems || [],
+          assets: allAssets,
+          objectives: this.plugin.settings.researchProfiles || [],
+          saturation: this.corpusSaturation || [],
+          taxonomy: this.plugin.resolveActiveTaxonomy(),
+        });
+      const supersededList = allAssets.filter((a) => a.isSuperseded);
+
+      // ── 1. Collapsible Corpus Triage Statistics & Visuals Dashboard ────────
+      const deck = container.createEl("details", { cls: "tpt-cc-analytics-deck" });
+      deck.open = this.analyticsOpen;
+      deck.addEventListener("toggle", () => {
+        this.analyticsOpen = deck.open;
+      });
+
+      const sum = deck.createEl("summary", { cls: "tpt-cc-analytics-summary" });
+      const sumLeft = sum.createDiv({ cls: "tpt-cc-title-line" });
+      sumLeft.createSpan({ cls: "tpt-cc-item-name", text: "📊 Corpus Triage Statistics & Visuals" });
+      sumLeft.createSpan({
+        cls: "tpt-cc-badge",
+        text: `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} verified passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`,
+      });
+      if (stats.blindSpots && stats.blindSpots.length > 0 && stats.totalSlotCoded > 0) {
+        const bs = sumLeft.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-warn",
+          text: `${stats.blindSpots.length} thin slot${stats.blindSpots.length === 1 ? "" : "s"}`,
+        });
+        setObsTip(bs, `Low-coverage coding slots: ${stats.blindSpots.join(", ")}`);
+      }
+
+      const sumBtns = sum.createDiv({ cls: "tpt-cc-btn-row" });
+      const themeBtn = sumBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: this.analyticsTheme === "dark" ? "🌙 Dark OLED" : "☀️ Light",
+      });
+      setObsTip(themeBtn, "Toggle Dark OLED (#05070a) or Light chart styling");
+      themeBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.analyticsTheme = this.analyticsTheme === "dark" ? "light" : "dark";
+        this.render();
+      });
+
+      const expSvgBtn = sumBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: "📈 Export Analytics (.svg)",
+      });
+      setObsTip(expSvgBtn, "Save a crisp standalone pure-vector SVG dashboard card into your Triage Reports folder");
+      expSvgBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const f = await this.plugin.exportTriageAnalyticsAsset(stats, {
+            format: "svg",
+            theme: this.analyticsTheme,
+            scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+          });
+          new Notice(`📈 Saved Corpus Triage Analytics SVG: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (err) {
+          new Notice(`Export SVG failed: ${err.message}`);
+        }
+      });
+
+      const expHtmlBtn = sumBtns.createEl("button", {
+        cls: "tpt-cc-mini-btn",
+        text: "🌐 Progress Report (.html)",
+      });
+      setObsTip(expHtmlBtn, "Save a 100% offline OLED #05070a standalone HTML progress report for advisor check-ins");
+      expHtmlBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const f = await this.plugin.exportTriageAnalyticsAsset(stats, {
+            format: "html",
+            theme: "dark",
+            scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+          });
+          new Notice(`🌐 Saved Advisor Progress Report HTML: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (err) {
+          new Notice(`Export HTML failed: ${err.message}`);
+        }
+      });
+
+      const deckBody = deck.createDiv({ cls: "tpt-cc-analytics-body" });
+
+      // Live KPI Strip
+      const kpiGrid = deckBody.createDiv({ cls: "tpt-cc-kpi-grid" });
+      const kpiCards = [
+        {
+          label: "Papers Triaged",
+          value: String(stats.totalPapers),
+          sub: `🔥 T1: ${stats.tier1Count} · ⚡ T2: ${stats.tier2Count} · 💤 T3: ${stats.tier3Count}`,
+        },
+        {
+          label: "Verified Passages",
+          value: String(stats.totalPassages),
+          sub: `Avg ${stats.avgPassagesPerPaper} passages / paper`,
+        },
+        {
+          label: "Self-Audit Health",
+          value: `${stats.auditHealthyPct}%`,
+          sub: stats.auditCheckedCount > 0 ? `${stats.auditHealthyCount}/${stats.auditCheckedCount} audited clean` : "Verbatim text-layer anchored",
+        },
+        {
+          label: "Objective Saturation",
+          value: `${stats.saturationPortfolio?.avgSaturationPct || 0}%`,
+          sub: `${stats.saturationPortfolio?.saturatedCount || 0} sat · ${stats.saturationPortfolio?.growingCount || 0} growing · ${stats.saturationPortfolio?.gapCount || 0} gap`,
+        },
+        {
+          label: "Research Assets",
+          value: `${stats.totalAssets} (${stats.totalAssetSizeLabel})`,
+          sub: supersededList.length > 0 ? `${supersededList.length} older duplicate run(s)` : "All outputs current",
+        },
+      ];
+      for (const kc of kpiCards) {
+        const c = kpiGrid.createDiv({ cls: "tpt-cc-kpi-card" });
+        c.createDiv({ cls: "tpt-cc-kpi-label", text: kc.label });
+        c.createDiv({ cls: "tpt-cc-kpi-val", text: kc.value });
+        c.createDiv({ cls: "tpt-cc-kpi-sub", text: kc.sub });
+      }
+
+      // 4 Pure-Vector SVG Visuals rendered cleanly via DOMParser (zero unsafe HTML injection)
+      const svgRes = CommandCenterCore.renderTriageAnalyticsSVG(stats, {
+        taxonomy: this.plugin.resolveActiveTaxonomy(),
+        theme: this.analyticsTheme,
+        title: "Corpus Triage Analytics",
+        scopeName: this.app?.vault?.getName?.() || "Workspace Corpus",
+      });
+      const svgStage = deckBody.createDiv({ cls: "tpt-cc-svg-stage" });
+      appendSvgNodeSafely(svgStage, svgRes.svg);
+
+      // ── 2. Asset Filter, View Mode & Cleanup Toolbar ───────────────────────
+      const bar = container.createDiv({ cls: "tpt-cc-filter-bar" });
+      const searchIn = bar.createEl("input", {
+        type: "search",
+        cls: "tpt-cc-search-input",
+        placeholder: "Search assets, study scope, citekey, path, or tags…",
+      });
+      searchIn.value = this.assetSearchQuery;
+      searchIn.addEventListener("input", () => {
+        this.assetSearchQuery = searchIn.value;
+        this.renderAssetsMatrixBody(matrixHost, allAssets);
+      });
+
+      const viewToggle = bar.createDiv({ cls: "tpt-cc-pill-group" });
+      for (const [mode, lbl] of [
+        ["grouped", "📁 Group by Study Run"],
+        ["flat", "📄 Flat List"],
+      ]) {
+        const b = viewToggle.createEl("button", {
+          cls: `tpt-cc-pill${this.assetViewMode === mode ? " is-active" : ""}`,
+          text: lbl,
+        });
+        b.addEventListener("click", () => {
+          this.assetViewMode = mode;
+          this.render();
+        });
+      }
+
+      const supBtn = bar.createEl("button", {
+        cls: `tpt-cc-pill${this.assetOnlySuperseded ? " is-active" : ""}`,
+        text: `🧹 Superseded Only (${supersededList.length})`,
+      });
+      supBtn.addEventListener("click", () => {
+        this.assetOnlySuperseded = !this.assetOnlySuperseded;
+        this.render();
+      });
+
+      if (supersededList.length > 0) {
+        const selOldBtn = bar.createEl("button", {
+          cls: "tpt-cc-mini-btn",
+          text: `🧹 Select Older Duplicates (${supersededList.length})`,
+        });
+        setObsTip(selOldBtn, "Select all superseded older duplicate outputs for 1-click Archive or Trash cleanup");
+        selOldBtn.addEventListener("click", () => {
+          this.selectedAssetIds.clear();
+          for (const a of supersededList) this.selectedAssetIds.add(a.id);
+          this.render();
+        });
+      }
+
+      const sortSel = bar.createEl("select", { cls: "dropdown tpt-cc-sort-select" });
+      for (const [val, lbl] of [
+        ["newest", "Sort: Newest"],
+        ["oldest", "Sort: Oldest"],
+        ["largest", "Sort: Largest"],
+        ["name", "Sort: Name (A–Z)"],
+        ["scope", "Sort: Study Scope"],
+      ]) {
+        const opt = sortSel.createEl("option", { value: val, text: lbl });
+        if (this.assetSortBy === val) opt.selected = true;
+      }
+      sortSel.addEventListener("change", () => {
+        this.assetSortBy = sortSel.value;
+        this.renderAssetsMatrixBody(matrixHost, allAssets);
+      });
+
+      const rescanBtn = bar.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄 Rescan" });
+      setObsTip(rescanBtn, "Rescan all Researcher Suite folders & Corpus Triage statistics");
+      rescanBtn.addEventListener("click", () => this.refreshDataAndRender({ rescanVault: true }));
+
+      // Category Filter Pills Row
+      const catRow = container.createDiv({ cls: "tpt-cc-pill-group tpt-cc-cat-pills" });
+      const allPill = catRow.createEl("button", {
+        cls: `tpt-cc-pill${this.assetCategoryFilter === "all" ? " is-active" : ""}`,
+        text: `All (${allAssets.length})`,
+      });
+      allPill.addEventListener("click", () => {
+        this.assetCategoryFilter = "all";
+        this.render();
+      });
+
+      for (const catId of CommandCenterCore.ASSET_CATEGORY_ORDER) {
+        const cat = CommandCenterCore.ASSET_CATEGORIES[catId];
+        const count = stats.categoryCounts?.[catId] || 0;
+        const cp = catRow.createEl("button", {
+          cls: `tpt-cc-pill${this.assetCategoryFilter === catId ? " is-active" : ""}${count === 0 ? " is-zero" : ""}`,
+          text: `${cat.icon} ${cat.shortLabel} (${count})`,
+        });
+        setObsTip(cp, `Filter by ${cat.label} (${count} asset${count === 1 ? "" : "s"})`);
+        cp.addEventListener("click", () => {
+          this.assetCategoryFilter = this.assetCategoryFilter === catId ? "all" : catId;
+          this.render();
+        });
+      }
+
+      // ── 3. Multi-Select Bulk Action Bar ────────────────────────────────────
+      const selectedAssets = allAssets.filter((a) => this.selectedAssetIds.has(a.id));
+      if (selectedAssets.length > 0) {
+        const bulkBar = container.createDiv({ cls: "tpt-cc-bulk-bar" });
+        const selBytes = selectedAssets.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
+        const left = bulkBar.createDiv({ cls: "tpt-cc-title-line" });
+        left.createEl("strong", {
+          text: `${selectedAssets.length} selected (${CommandCenterCore.formatBytesHuman(selBytes)})`,
+        });
+        const clrBtn = left.createEl("button", { cls: "tpt-cc-mini-btn", text: "Clear" });
+        clrBtn.addEventListener("click", () => {
+          this.selectedAssetIds.clear();
+          this.render();
+        });
+
+        const right = bulkBar.createDiv({ cls: "tpt-cc-btn-row" });
+
+        const bundleBtn = right.createEl("button", {
+          cls: "mod-cta tpt-cc-mini-btn",
+          text: "📦 Bundle & Share (.zip)",
+        });
+        setObsTip(bundleBtn, "Package checked assets + privacy-scrubbed 00_DELIVERY_MANIFEST.md into a Delivery .zip");
+        bundleBtn.addEventListener("click", () => this.openDeliveryBundleModal(selectedAssets));
+
+        const archBtn = right.createEl("button", {
+          cls: "tpt-cc-mini-btn",
+          text: "🗄️ Archive Selected",
+        });
+        setObsTip(archBtn, "Move checked files into <folder>/_Archive/ via Obsidian renameFile (preserves wiki-links)");
+        archBtn.addEventListener("click", async () => {
+          const res = await this.plugin.archiveResearchAssets(selectedAssets);
+          this.selectedAssetIds.clear();
+          new Notice(`🗄️ Archived ${res.archivedCount} asset(s) to _Archive/ (wiki-links preserved).`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        });
+
+        const trashBtn = right.createEl("button", {
+          cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+          text: "🗑️ Move to Trash",
+        });
+        setObsTip(trashBtn, "Review exact files and move safely to system / Obsidian Trash");
+        trashBtn.addEventListener("click", () => this.openTrashConfirmModal(selectedAssets));
+      }
+
+      // ── 4. Asset Matrix Host ───────────────────────────────────────────────
+      const matrixHost = container.createDiv({ cls: "tpt-cc-assets-matrix" });
+      this.renderAssetsMatrixBody(matrixHost, allAssets);
+    }
+
+    openDeliveryBundleModal(assets, defaultScopeOverride = "") {
+      if (!assets || !assets.length) return;
+      const scopes = [...new Set(assets.map((a) => a.scopeName).filter(Boolean))];
+      const defaultScope = defaultScopeOverride || (scopes.length === 1 ? scopes[0] : "Research Delivery");
+      if (typeof Modal === "function") {
+        new AssetBundleConfirmModal(this.app, {
+          assets,
+          defaultScope,
+          vaultName: this.app?.vault?.getName?.() || "",
+          onConfirm: async (chosenScope) => {
+            const res = await this.plugin.bundleAndShareResearchAssets(assets, { scopeName: chosenScope });
+            new Notice(`📦 Saved Delivery .zip (${res.bundle.fileCount} assets): ${res.file.path}`);
+            await this.refreshDataAndRender({ rescanVault: true });
+          },
+        }).open();
+      } else {
+        this.plugin.bundleAndShareResearchAssets(assets, { scopeName: defaultScope }).then((res) => {
+          new Notice(`📦 Saved Delivery .zip (${res.bundle.fileCount} assets): ${res.file.path}`);
+          this.refreshDataAndRender({ rescanVault: true });
+        });
+      }
+    }
+
+    openTrashConfirmModal(assets) {
+      if (!assets || !assets.length) return;
+      if (typeof Modal === "function") {
+        new AssetTrashConfirmModal(this.app, {
+          assets,
+          onConfirm: async () => {
+            const res = await this.plugin.trashResearchAssets(assets);
+            this.selectedAssetIds.clear();
+            new Notice(`🗑️ Moved ${res.trashedCount} asset(s) safely to Trash.`);
+            await this.refreshDataAndRender({ rescanVault: true });
+          },
+        }).open();
+      }
+    }
+
+    renderAssetsMatrixBody(host, allAssets) {
+      host.empty();
+      const filtered = CommandCenterCore.filterAndSortResearchAssets(allAssets, {
+        query: this.assetSearchQuery,
+        category: this.assetCategoryFilter,
+        onlySuperseded: this.assetOnlySuperseded,
+        sortBy: this.assetSortBy,
+      });
+
+      if (!filtered.length) {
+        const empty = host.createDiv({ cls: "tpt-cc-empty" });
+        empty.createDiv({
+          text:
+            allAssets.length === 0
+              ? "No Researcher Suite outputs discovered yet. Run Batch Triage, export a Visual Book, Advisor Brief, or REFI-QDA archive to populate your Asset Hub."
+              : "No research assets match the active search or category filter.",
+        });
+        return;
+      }
+
+      const wrap = host.createDiv({ cls: "tpt-cc-table-wrap" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const thead = table.createEl("thead");
+      const hr = thead.createEl("tr");
+
+      const allChecked = filtered.every((a) => this.selectedAssetIds.has(a.id));
+      const chkTh = hr.createEl("th", { cls: "tpt-cc-chk-col" });
+      const masterCb = chkTh.createEl("input", { type: "checkbox" });
+      masterCb.checked = allChecked;
+      masterCb.addEventListener("change", () => {
+        if (masterCb.checked) filtered.forEach((a) => this.selectedAssetIds.add(a.id));
+        else filtered.forEach((a) => this.selectedAssetIds.delete(a.id));
+        this.render();
+      });
+
+      if (this.assetViewMode === "grouped") {
+        hr.createEl("th", { text: "Study Run / Asset" });
+        hr.createEl("th", { text: "Linked Outputs (Click to Open)" });
+        hr.createEl("th", { text: "Latest Date" });
+        hr.createEl("th", { text: "Size" });
+        hr.createEl("th", { text: "Actions" });
+
+        const tbody = table.createEl("tbody");
+        const runs = CommandCenterCore.groupAssetsByStudyRun(filtered);
+
+        for (const run of runs) {
+          if (!run.isBundle && run.assets.length === 1) {
+            this.renderFlatAssetRow(tbody, run.assets[0], { showLinkedCol: true });
+            continue;
+          }
+
+          const isExpanded = this.expandedStudyRuns.has(run.id);
+          const runAllChecked = run.assets.every((a) => this.selectedAssetIds.has(a.id));
+          const tr = tbody.createEl("tr", { cls: "tpt-cc-run-row" });
+
+          const cbTd = tr.createEl("td", { cls: "tpt-cc-chk-col" });
+          const cb = cbTd.createEl("input", { type: "checkbox" });
+          cb.checked = runAllChecked;
+          cb.addEventListener("change", () => {
+            if (cb.checked) run.assets.forEach((a) => this.selectedAssetIds.add(a.id));
+            else run.assets.forEach((a) => this.selectedAssetIds.delete(a.id));
+            this.render();
+          });
+
+          const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+          const tl = metaTd.createDiv({ cls: "tpt-cc-title-line" });
+          const expBtn = tl.createEl("button", {
+            cls: "tpt-cc-chevron-btn",
+            text: isExpanded ? "▾" : "▸",
+          });
+          setObsTip(expBtn, isExpanded ? "Collapse study run assets" : "Expand all individual files in this study run");
+          expBtn.addEventListener("click", () => {
+            if (this.expandedStudyRuns.has(run.id)) this.expandedStudyRuns.delete(run.id);
+            else this.expandedStudyRuns.add(run.id);
+            this.render();
+          });
+          tl.createSpan({ cls: "tpt-cc-item-name", text: run.scopeName });
+          tl.createSpan({ cls: "tpt-cc-badge", text: `${run.assetCount} linked` });
+          if (run.supersededCount > 0) {
+            tl.createSpan({
+              cls: "tpt-cc-badge tpt-cc-badge-warn",
+              text: `● ${run.supersededCount} older`,
+            });
+          }
+          metaTd.createDiv({ cls: "tpt-cc-item-desc", text: run.summaryLine });
+
+          // Clickable Category Pill Chips
+          const chipsTd = tr.createEl("td", { cls: "tpt-cc-chips-cell" });
+          const chipRow = chipsTd.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const chip of run.categoryChips) {
+            const cBtn = chipRow.createEl("button", {
+              cls: "tpt-cc-cat-chip",
+              text: `${chip.icon} ${chip.shortLabel}${chip.count > 1 ? ` (${chip.count})` : ""}`,
+            });
+            setCssVar(cBtn, "--tpt-cc-chip-accent", chip.badgeColor);
+            setObsTip(cBtn, `Open latest ${chip.label}: ${chip.primaryAsset.fileName}`);
+            cBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(chip.primaryAsset));
+          }
+
+          tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.latestDateISO || "—" });
+          tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.totalSizeLabel });
+
+          const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+          const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+          const primaryAsset = run.assets[0];
+
+          const bunBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "📦 Bundle" });
+          setObsTip(bunBtn, `Package all current assets in "${run.scopeName}" into a Delivery .zip`);
+          bunBtn.addEventListener("click", () => {
+            const current = run.assets.filter((a) => !a.isSuperseded);
+            this.openDeliveryBundleModal(current.length ? current : run.assets, run.scopeName);
+          });
+
+          const conBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🌌 Constellation" });
+          setObsTip(conBtn, "Open this study folder in Taxonomy Constellation");
+          conBtn.addEventListener("click", () => this.plugin.openAssetInConstellation(primaryAsset));
+
+          const rrBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄 Re-Run" });
+          setObsTip(rrBtn, "Open Batch Triage pre-targeted for regeneration / re-synthesis");
+          rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(primaryAsset));
+
+          if (isExpanded) {
+            for (const child of run.assets) {
+              this.renderFlatAssetRow(tbody, child, { isSubrow: true, showLinkedCol: true });
+            }
+          }
+        }
+      } else {
+        hr.createEl("th", { text: "Research Asset" });
+        hr.createEl("th", { text: "Category" });
+        hr.createEl("th", { text: "Date" });
+        hr.createEl("th", { text: "Size" });
+        hr.createEl("th", { text: "Actions" });
+
+        const tbody = table.createEl("tbody");
+        for (const asset of filtered) {
+          this.renderFlatAssetRow(tbody, asset, { showLinkedCol: false });
+        }
+      }
+    }
+
+    renderFlatAssetRow(tbody, asset, { isSubrow = false, showLinkedCol = false } = {}) {
+      const tr = tbody.createEl("tr", {
+        cls: `${isSubrow ? "tpt-cc-subrow" : ""}${asset.isSuperseded ? " is-superseded" : ""}`.trim(),
+      });
+
+      const cbTd = tr.createEl("td", { cls: "tpt-cc-chk-col" });
+      const cb = cbTd.createEl("input", { type: "checkbox" });
+      cb.checked = this.selectedAssetIds.has(asset.id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) this.selectedAssetIds.add(asset.id);
+        else this.selectedAssetIds.delete(asset.id);
+        this.render();
+      });
+
+      const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+      const tl = metaTd.createDiv({ cls: "tpt-cc-title-line" });
+      if (isSubrow) tl.createSpan({ cls: "tpt-cc-sub-indent", text: "↳" });
+      tl.createSpan({ cls: "tpt-cc-item-name", text: asset.fileName || asset.title });
+      if (asset.ext) tl.createSpan({ cls: "tpt-cc-item-id", text: asset.ext });
+      if (asset.isSuperseded) {
+        const sup = tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: "● Superseded" });
+        setObsTip(sup, "An updated run of this same output exists — safe candidate to Archive or Trash");
+      }
+      metaTd.createDiv({ cls: "tpt-cc-item-desc", text: asset.path || asset.scopeName });
+
+      const catTd = tr.createEl("td", { cls: showLinkedCol ? "tpt-cc-chips-cell" : "tpt-cc-status-cell" });
+      const catChip = catTd.createEl("button", {
+        cls: "tpt-cc-cat-chip",
+        text: `${asset.icon} ${asset.categoryLabel}`,
+      });
+      setCssVar(catChip, "--tpt-cc-chip-accent", asset.badgeColor);
+      setObsTip(catChip, `Open ${asset.fileName}`);
+      catChip.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
+
+      tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.dateISO || "—" });
+      tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.sizeLabel });
+
+      const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+      const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+
+      const isExternal = [".html", ".htm", ".qdpx", ".qdc", ".tsv", ".zip"].includes(String(asset.ext || "").toLowerCase());
+      const openBtn = actRow.createEl("button", {
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: isExternal && typeof this.app?.openWithDefaultApp === "function" ? "Open App" : "Open",
+      });
+      setObsTip(
+        openBtn,
+        isExternal
+          ? "Open in default desktop app (or copy vault path / download on mobile)"
+          : "Open in a new Obsidian workspace tab"
+      );
+      openBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
+
+      if (asset.category === "triage_report" || asset.category === "constellation") {
+        const conBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🌌" });
+        setObsTip(conBtn, "Open in Taxonomy Constellation");
+        conBtn.addEventListener("click", () => this.plugin.openAssetInConstellation(asset));
+      }
+
+      if (asset.category === "triage_report" || asset.category === "visual_book" || asset.category === "advisor_brief") {
+        const rrBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄" });
+        setObsTip(rrBtn, "Re-Run / Re-Synthesize in Batch Triage");
+        rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(asset));
+      }
     }
   }
 

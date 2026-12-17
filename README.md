@@ -5,7 +5,7 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 > - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx` & Researcher Suite Command Center engine (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.13.0`).
+> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center & Research Assets Analytics Hub (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.14.0`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), honoring Command Center Track A arming and `window.__researcherSuiteRegistry`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
@@ -20,6 +20,20 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
 ![Unlockable Atelier Collector Visual Book Themes](docs/atelier-themes-gallery.svg)
+
+---
+
+## What's New in `v1.14.0` (Command Center Tab 6: Research Assets Hub & Pure-Vector Triage Analytics)
+
+- **🗂️ Tab 6: `Assets & Stats` inside the Researcher Suite Command Center (`🗂️ Open Research Assets & Triage Analytics`):**
+  - **📊 Collapsible Corpus Triage Statistics & Pure-Vector Visuals Dashboard:** Zero-LLM, zero-CDN pure-JS telemetry displaying 5 live KPI cards (*Papers Triaged*, *Verified Passages*, *Self-Audit Health*, *Objective Saturation*, *Research Assets & Storage*) plus 4 crisp pure-vector SVG charts (OLED Dark `#05070a` & Light theme toggle):
+    1. **9-Color Taxonomy Coding Balance Chart** (surfaces coding blind spots across active slots)
+    2. **PRISMA Reading-Tier Distribution Bar** (`Tier 1 Full` · `Tier 2 Selective` · `Tier 3 Reference`)
+    3. **Objective × Lens Saturation Heatmap** (`Saturated` / `Growing` / `Gap`)
+    4. **Triage Velocity Sparkline** (daily / weekly coding momentum)
+    Export in 1 click as standalone **`.svg`** or offline OLED **`#05070a` Advisor Progress Report (`.html`)**.
+  - **📁 Unified Asset Management Matrix (9 Suite Categories & Study Run Bundles):** MetadataCache-backed vault scanner (zero slow disk reads, `isDesktopOnly: false`) indexing **Triage Reports, Visual Books, Advisor HTML Briefs, Literature Matrices/PRISMA SVGs, NotebookLM Packets, Defense Q&A Decks, REFI-QDA `.qdpx`/`.qdc`/Excerpts, Constellation Murals, and Citation Provenance Certificates**, plus custom folders advertised via `window.__researcherSuiteRegistry`.
+  - **Grouping, Duplicate Cleanup & Bulk Delivery:** Switch between **📁 Group by Study Run** (with clickable category pill chips to open sibling outputs immediately) and **📄 Flat List**; spot older iterations with subtype-aware **`● Superseded`** pills + 1-click **`🧹 Select Older Duplicates`**; package checked binary + text outputs into a privacy-scrubbed **Advisor / Colleague Delivery `.zip`** (pure-JS CRC-32 with `00_DELIVERY_MANIFEST.md`); safely **🗄️ Archive** to `<folder>/_Archive/` via `fileManager.renameFile` (preserving wiki-links); or safely **🗑️ Move to Trash** after reviewing the exact file confirmation list.
 
 ---
 
