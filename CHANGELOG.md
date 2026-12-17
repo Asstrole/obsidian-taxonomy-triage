@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.1 · 2026-12-17
+
+- **🐛 Post-Audit Remediation (`P15` Live Boundary & Theme Fixes):**
+  - **Triaged PDF Research Radar Detection (`src/main.js`):** Extended `detectPdfTriageState()` to expose resolved `summaryFile`, `visualBookFile`, and `pdfVisualFile` `TFile` handles (with corpus `sourcePdfPath` fallback in `computeRadarSnapshotForFile`), so opening any triaged PDF in Obsidian immediately displays its full 9-color ribbon, Run History badge, Objective alignments, and Visual Book link instead of "Untriaged".
+  - **Standalone Fallback `itemKey` Resolution (`src/core/command-center-core.js`, `cmp -s` synced with Zotero `v1.18.1`):** `computePaperRadarSnapshot()` now prefers `zoteroItemKey` / `parentKey` over `@citekey` display strings when hydrating fallback neighbors.
+  - **Parent-Folder NotebookLM Scope Preservation (`src/command-center-view.js`):** Right-clicking a parent folder whose triaged notes reside in nested subfolders now retains `folder:<path>` in NotebookLM Studio instead of resetting to `"all"`.
+  - **Live Dark/Light Theme Sync (`src/research-radar-view.js`):** Subscribed `ResearchRadarView` to `workspace.on("css-change")` so switching Obsidian themes re-renders the Mini Ego-Constellation SVG live.
+
 ## 1.18.0 · 2026-12-17
 
 - **📡 Pillar 5 — Live Right-Sidebar `Research Radar` (`ItemView`), Clickable Status Bar Study Switcher & Direct Context Instantiation (`command-center-core.js`, `src/research-radar-view.js`, `src/command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**

@@ -3939,6 +3939,16 @@ function createCommandCenterViewClass(deps) {
     renderNotebookLMTab(container, profiles, allAssets) {
       const constellation = this.plugin.getLiveConstellationContext();
       const scopes = this.plugin.listNotebookLMScopes(allAssets, constellation);
+      if (
+        this.nlmScopeKey &&
+        this.nlmScopeKey.startsWith("folder:") &&
+        !scopes.some((s) => s.key === this.nlmScopeKey)
+      ) {
+        scopes.push({
+          key: this.nlmScopeKey,
+          label: `Folder: ${this.nlmScopeKey.slice(7)}`,
+        });
+      }
       if (!scopes.some((s) => s.key === this.nlmScopeKey)) {
         this.nlmScopeKey = "all";
       }

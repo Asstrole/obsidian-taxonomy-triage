@@ -70,6 +70,11 @@ function createResearchRadarViewClass({
             this.scheduleRefresh(false);
           })
         );
+        this.registerEvent(
+          this.app.workspace.on("css-change", () => {
+            this.render();
+          })
+        );
       }
       if (this.app?.metadataCache?.on) {
         this.registerEvent(

@@ -26328,11 +26328,17 @@ const ResearcherCommandCenterCore = (() => {
           : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
 
         const ck = String(item.citekey || "").replace(/^@+/, "").trim();
+        const rawItemKey = String(item.itemKey || "").trim();
+        const resolvedZotKey = String(
+          item.zoteroItemKey ||
+            item.parentKey ||
+            (rawItemKey && !rawItemKey.startsWith("@") ? rawItemKey : "")
+        ).trim();
         const label = formatCompactRadarLabel(ck, item.title, item.path);
         fallbackCandidates.push({
-          id: String(item.id || item.itemKey || item.path || ck || label).trim(),
-          key: String(item.itemKey || item.key || ck || item.path || "").trim(),
-          itemKey: String(item.itemKey || item.zoteroItemKey || "").trim(),
+          id: String(item.id || resolvedZotKey || item.path || ck || label).trim(),
+          key: String(resolvedZotKey || item.key || ck || item.path || "").trim(),
+          itemKey: resolvedZotKey,
           path: String(item.path || "").trim(),
           citekey: ck,
           title: String(item.title || label).trim(),
@@ -30658,6 +30664,16 @@ function createCommandCenterViewClass(deps) {
     renderNotebookLMTab(container, profiles, allAssets) {
       const constellation = this.plugin.getLiveConstellationContext();
       const scopes = this.plugin.listNotebookLMScopes(allAssets, constellation);
+      if (
+        this.nlmScopeKey &&
+        this.nlmScopeKey.startsWith("folder:") &&
+        !scopes.some((s) => s.key === this.nlmScopeKey)
+      ) {
+        scopes.push({
+          key: this.nlmScopeKey,
+          label: `Folder: ${this.nlmScopeKey.slice(7)}`,
+        });
+      }
       if (!scopes.some((s) => s.key === this.nlmScopeKey)) {
         this.nlmScopeKey = "all";
       }
@@ -31161,6 +31177,11 @@ function createResearchRadarViewClass({
         this.registerEvent(
           this.app.workspace.on("active-leaf-change", () => {
             this.scheduleRefresh(false);
+          })
+        );
+        this.registerEvent(
+          this.app.workspace.on("css-change", () => {
+            this.render();
           })
         );
       }
@@ -39878,16 +39899,25 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   detectPdfTriageState(pdfFile) {
     const companionPath = this.resolveVaultCompanionPath(pdfFile);
-    const hasSummary = this.app.vault.getAbstractFileByPath(companionPath) instanceof TFile;
+    const compAbstract = this.app.vault.getAbstractFileByPath(companionPath);
+    const summaryFile = compAbstract instanceof TFile ? compAbstract : null;
+    const hasSummary = Boolean(summaryFile);
     const { fullPath } = this.resolveVisualBookPath({ title: pdfFile.basename });
-    const hasExcalidraw = this.app.vault.getAbstractFileByPath(fullPath) instanceof TFile;
+    const excAbstract = this.app.vault.getAbstractFileByPath(fullPath);
+    const excalidrawFile = excAbstract instanceof TFile ? excAbstract : null;
+    const hasExcalidraw = Boolean(excalidrawFile);
     const pdfVisualPath = fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
-    const hasPdfVisual = this.app.vault.getAbstractFileByPath(pdfVisualPath) instanceof TFile;
+    const pdfVisAbstract = this.app.vault.getAbstractFileByPath(pdfVisualPath);
+    const pdfVisualFile = pdfVisAbstract instanceof TFile ? pdfVisAbstract : null;
+    const hasPdfVisual = Boolean(pdfVisualFile);
     return {
       file: pdfFile,
       hasSummary,
       hasExcalidraw,
       hasPdfVisual,
+      summaryFile,
+      visualBookFile: excalidrawFile || pdfVisualFile || null,
+      pdfVisualFile,
       alreadyTriaged: hasSummary || hasExcalidraw || hasPdfVisual,
     };
   }
@@ -42424,7 +42454,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.18.0",
+        version: this.manifest?.version || "1.18.1",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -42662,6 +42692,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const pdfState = this.detectPdfTriageState(file);
         if (pdfState?.summaryFile instanceof TFile) targetMd = pdfState.summaryFile;
         if (pdfState?.visualBookFile instanceof TFile) visualBookPath = pdfState.visualBookFile.path;
+        if (!targetMd && Array.isArray(this._lastCorpusSaturationItems)) {
+          const hit = this._lastCorpusSaturationItems.find(
+            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === file.path || it.sourcePdfPath === file.name)
+          );
+          if (hit && hit.path) {
+            const f = this.app?.vault?.getAbstractFileByPath?.(hit.path);
+            if (f instanceof TFile) targetMd = f;
+          }
+        }
       } catch (_) {}
     }
 

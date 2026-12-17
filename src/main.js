@@ -8274,16 +8274,25 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
   detectPdfTriageState(pdfFile) {
     const companionPath = this.resolveVaultCompanionPath(pdfFile);
-    const hasSummary = this.app.vault.getAbstractFileByPath(companionPath) instanceof TFile;
+    const compAbstract = this.app.vault.getAbstractFileByPath(companionPath);
+    const summaryFile = compAbstract instanceof TFile ? compAbstract : null;
+    const hasSummary = Boolean(summaryFile);
     const { fullPath } = this.resolveVisualBookPath({ title: pdfFile.basename });
-    const hasExcalidraw = this.app.vault.getAbstractFileByPath(fullPath) instanceof TFile;
+    const excAbstract = this.app.vault.getAbstractFileByPath(fullPath);
+    const excalidrawFile = excAbstract instanceof TFile ? excAbstract : null;
+    const hasExcalidraw = Boolean(excalidrawFile);
     const pdfVisualPath = fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
-    const hasPdfVisual = this.app.vault.getAbstractFileByPath(pdfVisualPath) instanceof TFile;
+    const pdfVisAbstract = this.app.vault.getAbstractFileByPath(pdfVisualPath);
+    const pdfVisualFile = pdfVisAbstract instanceof TFile ? pdfVisAbstract : null;
+    const hasPdfVisual = Boolean(pdfVisualFile);
     return {
       file: pdfFile,
       hasSummary,
       hasExcalidraw,
       hasPdfVisual,
+      summaryFile,
+      visualBookFile: excalidrawFile || pdfVisualFile || null,
+      pdfVisualFile,
       alreadyTriaged: hasSummary || hasExcalidraw || hasPdfVisual,
     };
   }
@@ -10820,7 +10829,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.18.0",
+        version: this.manifest?.version || "1.18.1",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -11058,6 +11067,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const pdfState = this.detectPdfTriageState(file);
         if (pdfState?.summaryFile instanceof TFile) targetMd = pdfState.summaryFile;
         if (pdfState?.visualBookFile instanceof TFile) visualBookPath = pdfState.visualBookFile.path;
+        if (!targetMd && Array.isArray(this._lastCorpusSaturationItems)) {
+          const hit = this._lastCorpusSaturationItems.find(
+            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === file.path || it.sourcePdfPath === file.name)
+          );
+          if (hit && hit.path) {
+            const f = this.app?.vault?.getAbstractFileByPath?.(hit.path);
+            if (f instanceof TFile) targetMd = f;
+          }
+        }
       } catch (_) {}
     }
 

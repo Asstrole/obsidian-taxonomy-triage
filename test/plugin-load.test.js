@@ -607,6 +607,21 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(radarSnap.isTriaged, true, "Radar snapshot detects triaged ledger note");
       assert.equal(radarSnap.runCount, 3, "Radar snapshot reports 3 immutable runs");
 
+      // v1.18.1 regression: triaged PDF resolves its companion AI Taxonomy Summary TFile cleanly
+      const demoPdfFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Papers/Demo.pdf",
+        name: "Demo.pdf",
+        basename: "Demo",
+        extension: "pdf",
+        parent: { path: "Papers" },
+      });
+      const pdfState = plugin.detectPdfTriageState(demoPdfFile);
+      assert.equal(pdfState.hasSummary, true);
+      assert.equal(pdfState.summaryFile, ledgerFile, "detectPdfTriageState exposes companion summaryFile TFile");
+      const pdfRadarSnap = await plugin.computeRadarSnapshotForFile(demoPdfFile, { force: true });
+      assert.equal(pdfRadarSnap.isTriaged, true, "Research Radar detects triaged PDF via companion summary note");
+      assert.equal(pdfRadarSnap.runCount, 3, "PDF Research Radar reflects companion note immutable runs");
+
       removedProps.length = 0;
       plugin.onunload();
       assert.equal(reg.getPlugin("taxonomy-pdf-triage"), null, "unregistered cleanly from __researcherSuiteRegistry on onunload");
