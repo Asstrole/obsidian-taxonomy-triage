@@ -76,6 +76,9 @@ const DEFAULT_SETTINGS = {
   noteIncludeObjectiveBrief: "off",   // "off" | "top" | "bottom"
   objectivesFolder: "_Research_Objectives",
   triageReportsFolder: "_Triage_Reports",
+  // v1.16.0 Team & IRR: coder identity for multi-coder bundles & #coder-<id> notes
+  coderId: "",
+  irrAdjudications: {},
   saveBatchReportMd: true,
   exportLiteratureMatrix: true,
   hydrateFrontmatter: true,
@@ -5339,6 +5342,19 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         );
 
       new Setting(containerEl)
+        .setName("Coder ID (Team & IRR)")
+        .setDesc("2 to 12 letters or digits (for example, your initials). Stamps REFI-QDA exports and your IRR coding bundles so teammates' codings stay separate.")
+        .addText((t) =>
+          t
+            .setPlaceholder("e.g. initials")
+            .setValue(this.plugin.settings.coderId || "")
+            .onChange(async (v) => {
+              this.plugin.settings.coderId = CommandCenterCore.normalizeCoderId(v);
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
         .setName("Prefix annotation comments with [AI]")
         .addToggle((tg) =>
           tg.setValue(this.plugin.settings.commentPrefix).onChange(async (v) => {
@@ -6645,6 +6661,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       linkFor,
       dateISO: effDate,
       origin: `Taxonomy PDF Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
+      coderId: this.getCoderId(),
     });
     const rows = TriageCore.buildCodedExcerptsRows(data, {
       taxonomy: effTax,
@@ -11770,6 +11787,123 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (typeof onDone === "function") onDone();
       },
     }).open();
+  }
+
+
+  // ── v1.16.0 Team & IRR (Cohen's / Fleiss' κ) ──────────────────────────────
+
+  getCoderId() {
+    return CommandCenterCore.normalizeCoderId(this.settings.coderId || "");
+  }
+
+  /** Derives a shared source key so each coder's copy of the same paper lines up. */
+  deriveIrrSourceKey(file, fm) {
+    const f = fm || {};
+    const explicit = String(f.citekey || f.citationKey || f.zotero_key || f.zoteroKey || f.source || "").trim();
+    if (explicit) return explicit.replace(/^@/, "");
+    return String(file.basename || "")
+      .replace(/\s*[([]\s*(?:coder[-_ ]?)?[A-Za-z0-9]{2,12}\s*[)\]]\s*$/i, "")
+      .replace(/[-_ ]+coder[-_ ]?[A-Za-z0-9]{2,12}$/i, "")
+      .trim();
+  }
+
+  /** Harvests coded spans from Markdown notes tagged #coder-<id> (frontmatter or inline). */
+  async scanVaultNotesForCoderCodings() {
+    const out = [];
+    let notes = 0;
+    const tax = this.resolveActiveTaxonomy();
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const cache = this.app.metadataCache.getFileCache(file) || {};
+      const fm = cache.frontmatter || {};
+      const fmTags = [].concat(fm.tags || fm.tag || []).map((t) => String(t));
+      const inlineTags = (cache.tags || []).map((t) => String(t.tag || ""));
+      const hasCoder =
+        Boolean(fm.coder || fm.coder_id || fm.coderId) || fmTags.concat(inlineTags).some((t) => /^#?coder-[a-z0-9]{2,12}$/i.test(t.trim()));
+      if (!hasCoder) continue;
+      const content = await this.app.vault.cachedRead(file);
+      const codings = CommandCenterCore.extractCodingsFromMarkdownNote(content, {
+        sourceKey: this.deriveIrrSourceKey(file, fm),
+        taxonomy: { slots: tax.slots },
+      });
+      if (codings.length) notes++;
+      for (const c of codings) out.push(Object.assign({ notePath: file.path }, c));
+    }
+    return { codings: out, notes };
+  }
+
+  /** Picks a vault .json / .qdpx / .qde coding bundle and parses it (pure JS, no fs). */
+  pickIrrBundleFile(onParsed) {
+    const files = this.app.vault.getFiles().filter((f) => /\.(json|qdpx|qde)$/i.test(f.path));
+    const items = files.map((f) => ({ id: f.path, label: f.path, file: f }));
+    new SimpleItemPickerModal(this.app, items, "Pick a teammate coding bundle (.json / .qdpx / .qde)…", async (chosen) => {
+      if (!chosen || !chosen.file) return;
+      try {
+        const tax = this.resolveActiveTaxonomy();
+        const parsed = /\.qdpx$/i.test(chosen.file.path)
+          ? CommandCenterCore.parseIrrCodingInput(new Uint8Array(await this.app.vault.readBinary(chosen.file)), { taxonomy: { slots: tax.slots }, triageCore: TriageCore })
+          : CommandCenterCore.parseIrrCodingInput(await this.app.vault.read(chosen.file), { taxonomy: { slots: tax.slots }, triageCore: TriageCore });
+        if (typeof onParsed === "function") onParsed(Object.assign({ fileName: chosen.file.name }, parsed));
+      } catch (e) {
+        new Notice(`Could not parse ${chosen.file.name}: ${e.message || e}`);
+      }
+    }).open();
+  }
+
+  async exportMyIrrCodingBundle(codings, { studyName = "" } = {}) {
+    const coderId = this.getCoderId();
+    if (!coderId) {
+      new Notice("Set your Coder ID in Taxonomy Triage settings first.");
+      return null;
+    }
+    const mine = (codings || []).filter((c) => c.coderId === coderId);
+    const bundle = CommandCenterCore.buildIrrCodingBundle({ coderId, codings: mine, studyName });
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    return this.writeVaultTextFileWithExt(folder, `IRR Coding Bundle — ${coderId.toUpperCase()}`, ".json", JSON.stringify(bundle, null, 2), { openAfter: false });
+  }
+
+  async exportIrrConfusionMatrixSvg(svgRes) {
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    return this.writeVaultTextFileWithExt(folder, svgRes.fileName.replace(/\.svg$/i, ""), ".svg", svgRes.svg, { openAfter: true });
+  }
+
+  getIrrAdjudications(key = "vault") {
+    const map = this.settings.irrAdjudications && typeof this.settings.irrAdjudications === "object" ? this.settings.irrAdjudications : {};
+    return Array.isArray(map[key]) ? map[key] : [];
+  }
+
+  async saveIrrAdjudications(records, key = "vault") {
+    if (!this.settings.irrAdjudications || typeof this.settings.irrAdjudications !== "object") this.settings.irrAdjudications = {};
+    this.settings.irrAdjudications[key] = (Array.isArray(records) ? records : []).slice(-2000);
+    await this.saveSettings();
+  }
+
+  async saveIrrAdjudicationLogNote({ irr, records = [], apaParagraph = "", studyName = "" } = {}) {
+    const lines = [
+      "---",
+      "tags:",
+      "  - irr-adjudication",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 👥 IRR Adjudication Log${studyName ? `: ${studyName}` : ""}`,
+      "",
+      irr ? `> **${irr.methodLabel || "IRR"}** κ = ${irr.kappa == null ? "n/a" : irr.kappa.toFixed(3)} (${irr.label}) · ${irr.N_coders} coders · ${irr.N_units} units · agreement ${irr.percentAgreement == null ? "n/a" : irr.percentAgreement.toFixed(1)}%` : "",
+      "",
+      "## APA 7 Reliability Paragraph",
+      "",
+      apaParagraph,
+      "",
+      "## Consensus Decisions",
+      "",
+      "| Unit | Quote | Coder slots | Consensus | Rationale | By | Date |",
+      "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+      ...records.map((r) =>
+        `| ${r.unitId} | ${String(r.quote || "").replace(/\|/g, "/").replace(/\s+/g, " ").slice(0, 240)} | ${Object.entries(r.ratings || {}).map(([c, sl]) => `${c.toUpperCase()}: ${sl}`).join(", ")} | ${r.consensusSlot} | ${String(r.rationale || "").replace(/\|/g, "/")} | ${r.adjudicatedBy || ""} | ${String(r.dateISO || "").slice(0, 10)} |`
+      ),
+      "",
+    ];
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    return this.writeVaultMarkdownFile(folder, `IRR Adjudication Log — ${studyName || "Team"} (${new Date().toISOString().slice(0, 10)})`, lines.join("\n"), { openAfter: true });
   }
 
   openVaultFileForCommandCenterDiff(onChoose) {

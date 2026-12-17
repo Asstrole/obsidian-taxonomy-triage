@@ -445,7 +445,7 @@ function createCommandCenterViewClass(deps) {
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
         { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
         { id: "share", label: "📤 Share & Diff" },
-        { id: "cockpit", label: "🛰️ Suite Cockpit" },
+        { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
         { id: "assets", label: `🗂️ Assets & Stats (${allAssets.length})` },
       ];
       for (const tab of tabs) {
@@ -2515,7 +2515,231 @@ function createCommandCenterViewClass(deps) {
 
     // ── TAB 5: SUITE COCKPIT & LAUNCHPAD ─────────────────────────────────────
 
+    // ── 👥 TEAM & IRR (Cohen's / Fleiss' κ · Consensus Adjudication) ─────────
+
+    getTeamState() {
+      if (!this.team) {
+        this.team = { codings: [], units: [], irr: null, harvestNote: "", drafts: {}, theme: "dark", sources: [], adjudications: null };
+      }
+      if (!Array.isArray(this.team.adjudications)) this.team.adjudications = this.plugin.getIrrAdjudications("vault");
+      return this.team;
+    }
+
+    recomputeTeamIrr() {
+      const team = this.getTeamState();
+      const tax = this.plugin.resolveActiveTaxonomy();
+      const harvest = CommandCenterCore.buildCodedUnitsFromCodings(team.codings, { taxonomy: { slots: tax.slots } });
+      team.units = harvest.units;
+      team.irr = CommandCenterCore.computeInterRaterReliability(team.units);
+      team.harvestNote = `${team.codings.length} coding(s) from ${team.sources.length} source(s) · ${harvest.multiCoderUnits} shared unit(s) · ${harvest.singletonUnits} single-coder unit(s)${harvest.skipped ? ` · ${harvest.skipped} skipped` : ""}`;
+    }
+
+    renderTeamIrrPanel(container) {
+      const team = this.getTeamState();
+      const card = container.createDiv({ cls: "tpt-cc-card tpt-cc-team-card" });
+      card.createEl("h3", { cls: "tpt-cc-card-title", text: "👥 Team & IRR · Multi-Coder Reliability" });
+
+      const pills = card.createDiv({ cls: "tpt-cc-btn-row tpt-cc-team-pills" });
+      const coderId = this.plugin.getCoderId();
+      const coderPill = pills.createEl("button", {
+        cls: `tpt-cc-cell-pill ${coderId ? "is-ok" : "is-outdated"}`,
+        text: coderId ? `#coder-${coderId}` : "Set Coder ID…",
+      });
+      setObsTip(coderPill, "Your coder identity (Settings → Taxonomy Triage → Coder ID)");
+      coderPill.addEventListener("click", () => this.plugin.openOwnSettingsTab?.());
+      pills.createSpan({ cls: "tpt-cc-muted", text: team.sources.length ? `Sources: ${team.sources.slice(-4).join(", ")}` : "" });
+
+      const acts = card.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-8" });
+      const scanBtn = acts.createEl("button", { cls: "tpt-cc-btn tpt-cc-btn-cta", text: "🔍 Scan Vault Notes Tagged #coder-*" });
+      scanBtn.addEventListener("click", async () => {
+        const res = await this.plugin.scanVaultNotesForCoderCodings();
+        team.codings = team.codings.filter((c) => !c._vault).concat(res.codings.map((c) => Object.assign({ _vault: true }, c)));
+        if (!team.sources.includes("vault notes")) team.sources.push("vault notes");
+        this.recomputeTeamIrr();
+        new Notice(`🔍 ${res.notes} coder-tagged note(s): ${team.harvestNote}`);
+        this.render();
+      });
+      const impBtn = acts.createEl("button", { cls: "tpt-cc-btn", text: "📥 Import Coder Bundle (.json / .qdpx)" });
+      impBtn.addEventListener("click", () =>
+        this.plugin.pickIrrBundleFile((parsed) => {
+          for (const c of parsed.codings || []) team.codings.push(c);
+          for (const u of parsed.units || []) {
+            for (const [cid, slot] of Object.entries(u.ratings || {})) {
+              team.codings.push({ coderId: cid, slot, sourceKey: u.sourceKey || "", page: u.page || "", quote: u.quote || "" });
+            }
+          }
+          team.sources.push(parsed.fileName || "bundle");
+          this.recomputeTeamIrr();
+          new Notice(`📥 Imported ${parsed.fileName}: ${team.harvestNote}`);
+          this.render();
+        })
+      );
+      const expBtn = acts.createEl("button", { cls: "tpt-cc-btn", text: "⬆️ Export My Coding Bundle (.json)" });
+      expBtn.addEventListener("click", async () => {
+        const f = await this.plugin.exportMyIrrCodingBundle(team.codings, { studyName: "Vault" });
+        if (f) new Notice(`⬆️ Saved ${f.path}`);
+      });
+      const resetBtn = acts.createEl("button", { cls: "tpt-cc-mini-btn", text: "Reset" });
+      resetBtn.addEventListener("click", () => {
+        team.codings = [];
+        team.units = [];
+        team.irr = null;
+        team.sources = [];
+        this.render();
+      });
+
+      if (!team.irr) {
+        card.createDiv({
+          cls: "tpt-cc-muted tpt-cc-mt-8",
+          text: "Each teammate codes the same sources and shares a .json bundle or REFI-QDA .qdpx (or tags their notes #coder-<id>). Cohen's κ is used for 2 coders and Fleiss' κ for 3 or more.",
+        });
+        return;
+      }
+      this.renderTeamIrrResults(card);
+    }
+
+    renderTeamIrrResults(card) {
+      const team = this.getTeamState();
+      const irr = team.irr;
+      const tax = this.plugin.resolveActiveTaxonomy();
+      const slots = CommandCenterCore.normalizePaletteSlots(tax.slots);
+      const prog = CommandCenterCore.summarizeAdjudicationProgress(team.units, team.adjudications);
+      card.createDiv({ cls: "tpt-cc-item-desc tpt-cc-mt-8", text: team.harvestNote });
+
+      const kpis = card.createDiv({ cls: "tpt-cc-team-kpis" });
+      const kCls = irr.kappa == null ? "" : irr.kappa >= 0.61 ? " is-ok" : irr.kappa >= 0.41 ? " is-warn" : " is-outdated";
+      kpis.createSpan({ cls: `tpt-cc-team-kpi${kCls}`, text: irr.kappa == null ? "κ n/a" : `${irr.methodLabel} = ${irr.kappa.toFixed(3)}` });
+      kpis.createSpan({ cls: "tpt-cc-team-kpi", text: irr.label });
+      kpis.createSpan({ cls: "tpt-cc-team-kpi", text: `Agreement ${irr.percentAgreement == null ? "n/a" : irr.percentAgreement.toFixed(1) + "%"}` });
+      kpis.createSpan({ cls: "tpt-cc-team-kpi", text: `${irr.N_coders} coders · ${irr.N_units} units` });
+      if (irr.P_o != null) kpis.createSpan({ cls: "tpt-cc-team-kpi", text: `Pₒ ${irr.P_o.toFixed(3)} · Pₑ ${irr.P_e.toFixed(3)}` });
+      kpis.createSpan({ cls: "tpt-cc-team-kpi", text: `Adjudicated ${prog.resolvedCount}/${prog.totalDisagreements}` });
+      if (irr.method === "none") {
+        card.createDiv({ cls: "tpt-cc-muted", text: "At least two coders must code the same passages before κ can be computed." });
+        return;
+      }
+
+      const bars = card.createDiv({ cls: "tpt-cc-team-bars" });
+      for (const ps of irr.perSlot) {
+        const s = slots.find((x) => x.num === String(ps.slot)) || slots[0];
+        const row = bars.createDiv({ cls: "tpt-cc-team-bar-row" });
+        const lbl = row.createSpan({ cls: "tpt-cc-team-bar-label" });
+        this.makeDotEl(lbl, s.hex);
+        lbl.createSpan({ text: ` ${s.num} · ${s.name}` });
+        const track = row.createSpan({ cls: "tpt-cc-team-bar-track" });
+        const fillCls = ps.kappa == null ? "" : ps.kappa >= 0.61 ? " is-ok" : ps.kappa >= 0.41 ? " is-warn" : " is-low";
+        const fill = track.createSpan({ cls: `tpt-cc-team-bar-fill${fillCls}` });
+        const kv = ps.kappa == null ? 0 : Math.max(0, Math.min(1, ps.kappa));
+        setCssVar(fill, "--tpt-cc-bar-w", `${(kv * 100).toFixed(1)}%`);
+        row.createSpan({ cls: "tpt-cc-team-bar-val", text: ps.kappa == null ? "n/a" : ps.kappa.toFixed(2) });
+      }
+
+      const svgRes = CommandCenterCore.renderIrrConfusionMatrixSVG(irr, { taxonomy: { slots: tax.slots }, theme: team.theme });
+      const svgHost = card.createDiv({ cls: "tpt-cc-team-svg" });
+      appendSvgNodeSafely(svgHost, svgRes.svg);
+      const svgEl = svgHost.querySelector("svg");
+      if (svgEl) {
+        svgEl.setAttribute("width", "100%");
+        svgEl.removeAttribute("height");
+      }
+
+      const apaText = () =>
+        CommandCenterCore.buildApaIrrParagraph(irr, {
+          studyName: "",
+          resolvedCount: prog.resolvedCount,
+          totalDisagreements: prog.totalDisagreements,
+          taxonomy: { slots: tax.slots },
+        });
+      const exp = card.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-8" });
+      const apaBtn = exp.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy APA 7 IRR Paragraph" });
+      apaBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(apaText());
+          new Notice("📋 Copied APA 7 IRR Methods paragraph.");
+        } catch (_) {
+          new Notice("Clipboard unavailable.");
+        }
+      });
+      const svgBtn = exp.createEl("button", { cls: "tpt-cc-btn", text: "⬇️ Export IRR Confusion Matrix (.svg)" });
+      svgBtn.addEventListener("click", async () => {
+        const f = await this.plugin.exportIrrConfusionMatrixSvg(svgRes);
+        if (f) new Notice(`⬇️ Saved ${f.path}`);
+      });
+      const themeBtn = exp.createEl("button", { cls: "tpt-cc-mini-btn", text: team.theme === "dark" ? "☀️ Light matrix" : "🌙 OLED matrix" });
+      themeBtn.addEventListener("click", () => {
+        team.theme = team.theme === "dark" ? "light" : "dark";
+        this.render();
+      });
+      if (team.adjudications.length) {
+        const logBtn = exp.createEl("button", { cls: "tpt-cc-btn", text: "📝 Save Adjudication Log Note" });
+        logBtn.addEventListener("click", async () => {
+          await this.plugin.saveIrrAdjudicationLogNote({ irr, records: team.adjudications, apaParagraph: apaText(), studyName: "Team" });
+        });
+      }
+      card.createEl("p", { cls: "tpt-cc-team-apa", text: apaText() });
+
+      if (prog.coderAlignment.length) {
+        card.createDiv({
+          cls: "tpt-cc-item-desc",
+          text: `Coder alignment with consensus: ${prog.coderAlignment.map((c) => `#coder-${c.coderId} ${c.pct == null ? "n/a" : c.pct.toFixed(0) + "%"} (${c.agree}/${c.n})`).join(" · ")}`,
+        });
+      }
+
+      const queue = CommandCenterCore.extractDisagreementQueue(team.units, { taxonomy: { slots: tax.slots }, adjudications: team.adjudications });
+      const qWrap = card.createEl("details", { cls: "tpt-cc-team-queue" });
+      qWrap.open = true;
+      qWrap.createEl("summary", { text: `⚖️ Disagreement Adjudication Queue (${queue.length} open · ${prog.resolvedCount} locked)` });
+      if (!queue.length) qWrap.createDiv({ cls: "tpt-cc-muted", text: prog.totalDisagreements ? "All disagreements are adjudicated." : "No disagreements." });
+      for (const item of queue.slice(0, 60)) {
+        const row = qWrap.createDiv({ cls: "tpt-cc-team-q-row" });
+        row.createEl("blockquote", { cls: "tpt-cc-team-quote", text: item.quote.length > 420 ? `${item.quote.slice(0, 419)}…` : item.quote });
+        const meta = row.createDiv({ cls: "tpt-cc-team-q-meta" });
+        meta.createSpan({ cls: "tpt-cc-muted", text: `${item.sourceKey}${item.page ? ` · p. ${item.page}` : ""} · ${item.distinctSlots} codes` });
+        for (const c of item.coders) {
+          const chip = meta.createSpan({ cls: "tpt-cc-team-coder-chip" });
+          this.makeDotEl(chip, c.hex);
+          chip.createSpan({ text: ` ${c.coderId.toUpperCase()}: ${c.slot}` });
+          setObsTip(chip, `${c.name} (slot ${c.slot})`);
+        }
+        const draft = team.drafts[item.unitId] || { slot: item.majoritySlot ? String(item.majoritySlot) : "", rationale: "" };
+        team.drafts[item.unitId] = draft;
+        const ctl = row.createDiv({ cls: "tpt-cc-btn-row" });
+        const sel = ctl.createEl("select", { cls: "dropdown tpt-cc-input" });
+        sel.createEl("option", { value: "", text: "Consensus slot…" });
+        for (const s of slots) {
+          const opt = sel.createEl("option", { value: s.num, text: `● ${s.num} · ${s.name}` });
+          if (draft.slot === s.num) opt.selected = true;
+        }
+        sel.addEventListener("change", () => {
+          draft.slot = sel.value;
+        });
+        const rat = ctl.createEl("input", { type: "text", cls: "tpt-cc-input tpt-cc-flex-grow", placeholder: "Consensus rationale (documented in the adjudication log)…" });
+        rat.value = draft.rationale;
+        rat.addEventListener("input", () => {
+          draft.rationale = rat.value;
+        });
+        const lock = ctl.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-cta", text: "✅ Lock Consensus" });
+        lock.addEventListener("click", async () => {
+          const rec = CommandCenterCore.buildAdjudicationRecord(item, {
+            consensusSlot: draft.slot,
+            rationale: draft.rationale,
+            adjudicatedBy: this.plugin.getCoderId(),
+          });
+          if (!rec) {
+            new Notice("Choose a consensus slot first.");
+            return;
+          }
+          team.adjudications = team.adjudications.filter((r) => r.unitId !== rec.unitId).concat([rec]);
+          await this.plugin.saveIrrAdjudications(team.adjudications, "vault");
+          delete team.drafts[item.unitId];
+          new Notice(`✅ Locked consensus slot ${rec.consensusSlot}.`);
+          this.render();
+        });
+      }
+    }
+
     renderCockpitTab(container, driftInfo) {
+      this.renderTeamIrrPanel(container);
       // Zotero Desktop Live Bridge Status Callout
       const zBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-cockpit-top" });
       const zLeft = zBar.createDiv({ cls: "tpt-cc-title-line" });

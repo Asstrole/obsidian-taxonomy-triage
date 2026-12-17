@@ -3201,3 +3201,167 @@
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
 }
+
+/* ── v1.16.0 👥 Team & IRR (Cohen's / Fleiss' κ) ── */
+.tpt-cc-mt-8 {
+  margin-top: 8px;
+}
+
+.tpt-cc-team-card {
+  margin-bottom: 12px;
+  border-left: 3px solid var(--interactive-accent);
+}
+
+.tpt-cc-team-pills {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tpt-cc-team-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.tpt-cc-team-kpi {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.tpt-cc-team-kpi.is-ok {
+  color: var(--color-green);
+  border-color: var(--color-green);
+  font-weight: 700;
+}
+
+.tpt-cc-team-kpi.is-warn {
+  color: var(--color-yellow);
+  border-color: var(--color-yellow);
+  font-weight: 700;
+}
+
+.tpt-cc-team-kpi.is-outdated {
+  color: var(--color-red);
+  border-color: var(--color-red);
+  font-weight: 700;
+}
+
+.tpt-cc-team-bars {
+  display: grid;
+  gap: 3px;
+  max-width: 640px;
+}
+
+.tpt-cc-team-bar-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-cc-team-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tpt-cc-team-bar-track {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.tpt-cc-team-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--tpt-cc-bar-w, 0%);
+  border-radius: 999px;
+  background: transparent;
+}
+
+.tpt-cc-team-bar-fill.is-ok {
+  background: var(--color-green);
+}
+
+.tpt-cc-team-bar-fill.is-warn {
+  background: var(--color-yellow);
+}
+
+.tpt-cc-team-bar-fill.is-low {
+  background: var(--color-red);
+}
+
+.tpt-cc-team-bar-val {
+  font-family: var(--font-monospace);
+  text-align: right;
+}
+
+.tpt-cc-team-svg {
+  margin-top: 10px;
+  max-width: 980px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.tpt-cc-team-apa {
+  margin: 8px 0;
+  padding: 8px 10px;
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  user-select: text;
+}
+
+.tpt-cc-team-queue {
+  margin-top: 10px;
+}
+
+.tpt-cc-team-queue > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+.tpt-cc-team-q-row {
+  padding: 8px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.tpt-cc-team-quote {
+  margin: 0 0 6px;
+  padding: 4px 10px;
+  border-left: 3px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+  user-select: text;
+}
+
+.tpt-cc-team-q-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: var(--font-ui-smaller);
+}
+
+.tpt-cc-team-coder-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
