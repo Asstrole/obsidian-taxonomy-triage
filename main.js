@@ -354,12 +354,13 @@ const TriageCore = (() => {
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
+      const boundaryCriteria = String(p.boundaryCriteria || "").trim();
       const sources = normalizeProfileSources(p.sources);
       const lensEntries = parseLensLines(
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({
+      const normalizedObj = {
         id,
         name,
         enabled,
@@ -377,7 +378,9 @@ const TriageCore = (() => {
         sources,
         lensEntries,
         lenses,
-      });
+      };
+      if (boundaryCriteria) normalizedObj.boundaryCriteria = boundaryCriteria;
+      out.push(normalizedObj);
     }
     return out;
   }
@@ -2176,6 +2179,7 @@ const TriageCore = (() => {
       for (const prof of profiles) {
         sysLines.push("", `   === Research Objective [profileId="${prof.id}"]: ${prof.name} ===`);
         if (prof.objective) sysLines.push(`   Overarching Goal / Framework: ${prof.objective}`);
+        if (prof.boundaryCriteria) sysLines.push(`   Boundary / Scope Criteria: ${prof.boundaryCriteria}`);
         const sourceExcerpts = !prof.contextBrief && prof.sources.length
           ? prof.sources
               .map((s) => `[${s.title}] ${s.excerpt || ""}`.trim())
@@ -3104,6 +3108,7 @@ const TriageCore = (() => {
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
+        boundaryCriteria: norm.boundaryCriteria || "",
         lensEntries: norm.lensEntries,
         lenses: norm.lenses,
         sources: norm.sources.map((s) => ({
@@ -3145,6 +3150,9 @@ const TriageCore = (() => {
     }
     if (norm.contextBrief) {
       lines.push("## Primed Framework Brief", "", norm.contextBrief, "");
+    }
+    if (norm.boundaryCriteria) {
+      lines.push("## Boundary & Scope Criteria", "", norm.boundaryCriteria, "");
     }
     if (norm.sources.length) {
       lines.push("## Context Sources", "");
@@ -3190,6 +3198,7 @@ const TriageCore = (() => {
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
+        boundaryCriteria: norm.boundaryCriteria || "",
         lensEntries: norm.lensEntries,
         lenses: norm.lenses,
         sources: norm.sources.map((s) => ({
@@ -3216,6 +3225,7 @@ const TriageCore = (() => {
       parts.push(`<h2>Analytical Lenses</h2><ul>${lis.join("")}</ul>`);
     }
     if (norm.contextBrief) parts.push(`<h2>Primed Framework Brief</h2><p>${escapeHtml(norm.contextBrief)}</p>`);
+    if (norm.boundaryCriteria) parts.push(`<h2>Boundary &amp; Scope Criteria</h2><p>${escapeHtml(norm.boundaryCriteria)}</p>`);
     if (norm.sources.length) {
       const slis = norm.sources.map((s) => `<li><p>${escapeHtml(s.title || s.path || s.key)}</p></li>`);
       parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);
@@ -15861,6 +15871,10 @@ const ResearcherCommandCenterCore = (() => {
 
   const STUDY_PACK_SCHEMA = "tpt-study-pack-v1";
   const PALETTE_SCHEMA = "tnt-palette-v1";
+  const RUN_LEDGER_SCHEMA = "tpt-run-v1";
+  const RUN_LEDGER_MARKER_PREFIX = "<!-- TPT_RUN_LEDGER_V1 ";
+  const RUN_LEDGER_MARKER_SUFFIX = " -->";
+  const MAX_RUN_LEDGER_ENTRIES = 25;
   const MAX_SNAPSHOTS = 10;
   const HEX_RE = /^#[0-9a-f]{6}$/i;
   const DEFAULT_OBJECTIVE_COLOR = "#FFD400";
@@ -16079,7 +16093,8 @@ const ResearcherCommandCenterCore = (() => {
       key: s.key,
       title: s.title,
     }));
-    const canonical = JSON.stringify({
+    const boundaryCriteria = String(profile.boundaryCriteria || "").trim();
+    const canonicalObj = {
       id: String(profile.id || "").trim(),
       name: String(profile.name || "").trim(),
       studyTag: String(profile.studyTag || "").trim(),
@@ -16089,7 +16104,9 @@ const ResearcherCommandCenterCore = (() => {
       contextBrief: String(profile.contextBrief || "").trim(),
       lensEntries,
       sources,
-    });
+    };
+    if (boundaryCriteria) canonicalObj.boundaryCriteria = boundaryCriteria;
+    const canonical = JSON.stringify(canonicalObj);
     return fnv1aHash(canonical);
   }
 
@@ -16121,12 +16138,13 @@ const ResearcherCommandCenterCore = (() => {
     const color = validHex(raw.color, DEFAULT_OBJECTIVE_COLOR);
     const objective = String(raw.objective || "").trim();
     const contextBrief = String(raw.contextBrief || "").trim();
+    const boundaryCriteria = String(raw.boundaryCriteria || "").trim();
     const sources = normalizeSources(raw.sources);
     const lensEntries = parseLensEntries(
       Array.isArray(raw.lensEntries) && raw.lensEntries.length ? raw.lensEntries : raw.lenses
     );
     const lenses = lensEntries.map((l) => l.name);
-    return {
+    const out = {
       id,
       name,
       enabled,
@@ -16145,6 +16163,8 @@ const ResearcherCommandCenterCore = (() => {
       lensEntries,
       lenses,
     };
+    if (boundaryCriteria) out.boundaryCriteria = boundaryCriteria;
+    return out;
   }
 
   function normalizeCommandCenterObjectives(rawList) {
@@ -16203,6 +16223,9 @@ const ResearcherCommandCenterCore = (() => {
     }
     if (norm.contextBrief) {
       lines.push("", "Primed Framework Brief:", norm.contextBrief);
+    }
+    if (norm.boundaryCriteria) {
+      lines.push("", "Boundary & Scope Criteria:", norm.boundaryCriteria);
     }
     lines.push(
       "",
@@ -19632,9 +19655,1514 @@ const ResearcherCommandCenterCore = (() => {
     return registry;
   }
 
+  // ── Run Provenance Ledger (`tpt-run-v1`), Diff Engine & Token Savings ──────
+
+  function parseRunVersionNumber(ver) {
+    if (typeof ver === "number" && Number.isFinite(ver) && ver >= 1) return Math.floor(ver);
+    const m = /^v?(\d+)$/i.exec(String(ver || "").trim());
+    return m ? Math.max(1, parseInt(m[1], 10)) : 0;
+  }
+
+  function normalizeRunBySlot(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const n = Number(raw[k]);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+    }
+    return out;
+  }
+
+  function normalizeReadingTierLabel(raw) {
+    if (!raw) return "";
+    if (typeof raw === "string") return raw.trim().slice(0, 64);
+    if (typeof raw === "object") {
+      const tierNum = Number(raw.tier);
+      const lbl = String(raw.label || "").trim();
+      const badge = String(raw.badge || raw.shortLabel || "").trim();
+      if (badge) return badge.slice(0, 64);
+      if (Number.isFinite(tierNum) && tierNum >= 1) {
+        return lbl ? `T${tierNum} · ${lbl}`.slice(0, 64) : `T${tierNum}`;
+      }
+      return lbl.slice(0, 64);
+    }
+    return String(raw).trim().slice(0, 64);
+  }
+
+  function normalizeRunLensHits(raw) {
+    const out = [];
+    const seen = new Set();
+    const pushName = (val) => {
+      const s = String(val || "").trim();
+      if (!s) return;
+      const k = s.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(s.slice(0, 120));
+    };
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (!item) continue;
+        if (typeof item === "string") pushName(item);
+        else if (typeof item === "object") pushName(item.lens || item.name || item.title);
+      }
+    } else if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        if (Number(v) > 0) pushName(k);
+      }
+    }
+    return out;
+  }
+
+  function normalizeObjectiveSnapshots(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (!item) continue;
+      if (typeof item === "string") {
+        const nm = item.trim();
+        if (!nm || seen.has(nm.toLowerCase())) continue;
+        seen.add(nm.toLowerCase());
+        out.push({ id: slugifyId(nm, "obj"), name: nm, version: "1.0", color: DEFAULT_OBJECTIVE_COLOR });
+      } else if (typeof item === "object") {
+        const id = String(item.id || "").trim() || slugifyId(item.name || "obj", "obj");
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push({
+          id,
+          name: String(item.name || id).trim().slice(0, 120),
+          version: String(item.version || "1.0").trim() || "1.0",
+          color: validHex(item.color, DEFAULT_OBJECTIVE_COLOR),
+        });
+      }
+    }
+    return out;
+  }
+
+  function normalizeRunOutputAssets(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item) continue;
+      if (typeof item === "string") {
+        const s = item.trim();
+        if (s) out.push({ kind: "asset", label: s.slice(0, 120), ref: s.slice(0, 260) });
+      } else if (typeof item === "object") {
+        const ref = String(item.ref || item.path || item.key || item.label || "").trim();
+        const label = String(item.label || item.title || ref).trim();
+        if (!label && !ref) continue;
+        out.push({
+          kind: String(item.kind || item.category || "asset").trim().slice(0, 48),
+          label: label.slice(0, 120),
+          ref: ref.slice(0, 260),
+        });
+      }
+    }
+    return out.slice(0, 16);
+  }
+
+  function normalizeSummarySnapshot(raw, maxBlockChars = 16000) {
+    if (!raw || typeof raw !== "object") return null;
+    const thesis = String(raw.thesis || "").trim().slice(0, 1200);
+    const summaryBlock = String(raw.summaryBlock || "").trim().slice(0, maxBlockChars);
+    const projectConnectionsList = Array.isArray(raw.projectConnectionsList)
+      ? raw.projectConnectionsList
+          .filter((b) => b && typeof b === "object")
+          .slice(0, 12)
+          .map((b) => ({
+            profileId: String(b.profileId || "").trim(),
+            profileName: String(b.profileName || "").trim().slice(0, 120),
+            color: validHex(b.color, DEFAULT_OBJECTIVE_COLOR),
+            items: Array.isArray(b.items)
+              ? b.items.slice(0, 16).map((it) => ({
+                  lens: String(it.lens || "").trim().slice(0, 120),
+                  text: String(it.text || "").trim().slice(0, 800),
+                  highlightIds: Array.isArray(it.highlightIds) ? it.highlightIds.map(String).slice(0, 12) : [],
+                }))
+              : [],
+          }))
+      : [];
+    if (!thesis && !summaryBlock && !projectConnectionsList.length) return null;
+    const snap = {};
+    if (thesis) snap.thesis = thesis;
+    if (summaryBlock) snap.summaryBlock = summaryBlock;
+    if (projectConnectionsList.length) snap.projectConnectionsList = projectConnectionsList;
+    return snap;
+  }
+
+  function createRunLedgerEntry(raw = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const timestampISO = nowIsoString(src.timestampISO);
+    const verNum = parseRunVersionNumber(src.version);
+    const version = verNum >= 1 ? `v${verNum}` : "v1";
+    const provider = String(src.provider || "").trim().slice(0, 48);
+    const model = String(src.model || "").trim().slice(0, 120);
+    const modelTier = /frontier/i.test(String(src.modelTier || "")) ? "frontier" : "bulk";
+    const bySlot = normalizeRunBySlot(src.bySlot);
+    const slotSum = Object.values(bySlot).reduce((a, b) => a + b, 0);
+    const pass1Verified = Number.isFinite(Number(src.pass1Verified))
+      ? Math.max(0, Math.floor(Number(src.pass1Verified)))
+      : slotSum;
+    const pass1Dropped = Number.isFinite(Number(src.pass1Dropped))
+      ? Math.max(0, Math.floor(Number(src.pass1Dropped)))
+      : 0;
+    const objectiveSnapshots = normalizeObjectiveSnapshots(src.objectiveSnapshots);
+    const lensHits = normalizeRunLensHits(src.lensHits);
+    const thesis = String(src.thesis || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+    const readingTier = normalizeReadingTierLabel(src.readingTier);
+    const auditHealth =
+      typeof src.auditHealth === "object" && src.auditHealth
+        ? String(src.auditHealth.summaryBadge || src.auditHealth.status || "").trim().slice(0, 120)
+        : String(src.auditHealth || "").trim().slice(0, 120);
+    const runId =
+      String(src.runId || "").trim() ||
+      `run_${fnv1aHash(`${timestampISO}|${version}|${provider}|${model}|${pass1Verified}|${thesis.slice(0, 64)}`)}`;
+    const entry = {
+      schema: RUN_LEDGER_SCHEMA,
+      runId,
+      parentRunId: src.parentRunId ? String(src.parentRunId).trim() : null,
+      version,
+      timestampISO,
+      coderId: String(src.coderId || "").trim().slice(0, 40),
+      provider,
+      model,
+      modelTier,
+      paletteHash: String(src.paletteHash || "").trim().slice(0, 32),
+      objectiveSnapshots,
+      pass1Verified,
+      pass1Dropped,
+      bySlot,
+      readingTier,
+      thesis,
+      lensHits,
+      auditHealth,
+      outputAssets: normalizeRunOutputAssets(src.outputAssets),
+      pass2Only: Boolean(src.pass2Only),
+    };
+    if (src.restoredFromRunId) entry.restoredFromRunId = String(src.restoredFromRunId).trim();
+    const snap = normalizeSummarySnapshot(src.summarySnapshot);
+    if (snap) entry.summarySnapshot = snap;
+    return entry;
+  }
+
+  function appendRunLedgerEntry(existingRuns, entry, { maxEntries = MAX_RUN_LEDGER_ENTRIES } = {}) {
+    const prev = Array.isArray(existingRuns)
+      ? existingRuns.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r))
+      : [];
+    let maxVer = 0;
+    const usedIds = new Set();
+    for (const r of prev) {
+      const vn = parseRunVersionNumber(r.version);
+      if (vn > maxVer) maxVer = vn;
+      usedIds.add(r.runId);
+    }
+    const nextNum = Math.max(maxVer, prev.length) + 1;
+    const lastPrev = prev.length ? prev[prev.length - 1] : null;
+    const raw = entry && typeof entry === "object" ? Object.assign({}, entry) : {};
+    raw.version = `v${nextNum}`;
+    if (!raw.parentRunId && lastPrev) {
+      raw.parentRunId = lastPrev.runId;
+    } else if (!raw.parentRunId) {
+      raw.parentRunId = null;
+    }
+    let normalized = createRunLedgerEntry(raw);
+    if (usedIds.has(normalized.runId)) {
+      normalized = Object.assign({}, normalized, {
+        runId: `run_v${nextNum}_${fnv1aHash(`${normalized.runId}|${nextNum}|${prev.length}`)}`,
+      });
+    }
+    const combined = [...prev, normalized];
+    const cap = Number.isFinite(Number(maxEntries)) && Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : MAX_RUN_LEDGER_ENTRIES;
+    return combined.length > cap ? combined.slice(combined.length - cap) : combined;
+  }
+
+  function serializeRunLedgerBlock(runs, { maxEntries = MAX_RUN_LEDGER_ENTRIES, maxSummaryBlockChars = 3200 } = {}) {
+    const list = Array.isArray(runs)
+      ? runs.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r))
+      : [];
+    const cap = Number.isFinite(Number(maxEntries)) && Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : MAX_RUN_LEDGER_ENTRIES;
+    const trimmed = (list.length > cap ? list.slice(list.length - cap) : list).map((r) => {
+      const copy = cloneDeep(r);
+      if (copy.summarySnapshot && copy.summarySnapshot.summaryBlock && copy.summarySnapshot.summaryBlock.length > maxSummaryBlockChars) {
+        copy.summarySnapshot.summaryBlock = copy.summarySnapshot.summaryBlock.slice(0, maxSummaryBlockChars);
+      }
+      return copy;
+    });
+    const payload = {
+      schema: RUN_LEDGER_SCHEMA,
+      runs: trimmed,
+    };
+    // Escape `--` and angle brackets so JSON is 100% safe inside HTML/Markdown comments
+    const safeJson = JSON.stringify(payload)
+      .replace(/--/g, "\\u002d\\u002d")
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e");
+    return `${RUN_LEDGER_MARKER_PREFIX}${safeJson}${RUN_LEDGER_MARKER_SUFFIX}`;
+  }
+
+  function parseRunLedgerBlock(markdownOrHtml) {
+    const text = String(markdownOrHtml || "");
+    if (!text) return [];
+    const re = /<!--\s*TPT_RUN_LEDGER_V1\s+([\s\S]*?)\s*-->/g;
+    let match = null;
+    let lastPayload = null;
+    while ((match = re.exec(text)) !== null) {
+      lastPayload = match[1];
+    }
+    if (!lastPayload) return [];
+    try {
+      const parsed = JSON.parse(lastPayload.trim());
+      const rawRuns = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.runs)
+        ? parsed.runs
+        : [];
+      return rawRuns.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function upsertRunLedgerBlock(doc, runs, opts = {}) {
+    const text = String(doc || "");
+    const block = serializeRunLedgerBlock(runs, opts);
+    const re = /<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g;
+    if (re.test(text)) {
+      let replaced = false;
+      return text.replace(/<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g, () => {
+        if (!replaced) {
+          replaced = true;
+          return block;
+        }
+        return "";
+      });
+    }
+    const trimmed = text.trimEnd();
+    if (!trimmed) return block;
+    // For Zotero HTML notes wrapped in <div ...>...</div>, place ledger cleanly before closing </div>
+    if (/<\/div>\s*$/i.test(trimmed)) {
+      return trimmed.replace(/<\/div>\s*$/i, `\n${block}\n</div>`);
+    }
+    return `${trimmed}\n\n${block}\n`;
+  }
+
+  function extractKeyTerms(text) {
+    const words = String(text || "")
+      .toLowerCase()
+      .match(/[a-z][a-z0-9-]{3,}/g) || [];
+    const out = new Set();
+    for (const w of words) {
+      if (!STOP_WORDS.has(w)) out.add(w);
+    }
+    return out;
+  }
+
+  function diffTriageRuns(runA, runB) {
+    const a = createRunLedgerEntry(runA || {});
+    const b = createRunLedgerEntry(runB || {});
+
+    const verifiedDelta = b.pass1Verified - a.pass1Verified;
+    const droppedDelta = b.pass1Dropped - a.pass1Dropped;
+
+    const slotDeltas = [];
+    for (let i = 1; i <= 9; i++) {
+      const slot = String(i);
+      const before = Number(a.bySlot[slot] || 0);
+      const after = Number(b.bySlot[slot] || 0);
+      if (before > 0 || after > 0) {
+        slotDeltas.push({ slot, before, after, delta: after - before });
+      }
+    }
+
+    const tierChanged = {
+      before: a.readingTier || "",
+      after: b.readingTier || "",
+      changed: (a.readingTier || "") !== (b.readingTier || ""),
+    };
+
+    const aLensMap = new Map(a.lensHits.map((l) => [l.toLowerCase(), l]));
+    const bLensMap = new Map(b.lensHits.map((l) => [l.toLowerCase(), l]));
+    const addedLenses = [];
+    const removedLenses = [];
+    for (const [k, label] of bLensMap.entries()) {
+      if (!aLensMap.has(k)) addedLenses.push(label);
+    }
+    for (const [k, label] of aLensMap.entries()) {
+      if (!bLensMap.has(k)) removedLenses.push(label);
+    }
+
+    const fmtModel = (r) => {
+      const parts = [];
+      if (r.provider) parts.push(r.provider);
+      if (r.model) parts.push(r.model);
+      return parts.join(" · ") || "Unknown";
+    };
+    const modelChanged = {
+      before: fmtModel(a),
+      after: fmtModel(b),
+      beforeProvider: a.provider,
+      afterProvider: b.provider,
+      beforeModel: a.model,
+      afterModel: b.model,
+      beforeTier: a.modelTier,
+      afterTier: b.modelTier,
+      changed: a.provider !== b.provider || a.model !== b.model || a.modelTier !== b.modelTier,
+    };
+
+    const aObjMap = new Map(a.objectiveSnapshots.map((o) => [o.id || o.name.toLowerCase(), o]));
+    const bObjMap = new Map(b.objectiveSnapshots.map((o) => [o.id || o.name.toLowerCase(), o]));
+    const objAdded = [];
+    const objRemoved = [];
+    const objVersionBumped = [];
+    const objUnchanged = [];
+    for (const [k, bo] of bObjMap.entries()) {
+      const ao = aObjMap.get(k);
+      if (!ao) {
+        objAdded.push({ id: bo.id, name: bo.name, version: bo.version });
+      } else if (ao.version !== bo.version || ao.name !== bo.name) {
+        objVersionBumped.push({
+          id: bo.id,
+          name: bo.name,
+          beforeVersion: ao.version,
+          afterVersion: bo.version,
+        });
+      } else {
+        objUnchanged.push({ id: bo.id, name: bo.name, version: bo.version });
+      }
+    }
+    for (const [k, ao] of aObjMap.entries()) {
+      if (!bObjMap.has(k)) {
+        objRemoved.push({ id: ao.id, name: ao.name, version: ao.version });
+      }
+    }
+    const objectiveChanges = {
+      added: objAdded,
+      removed: objRemoved,
+      versionBumped: objVersionBumped,
+      unchanged: objUnchanged,
+      hasChanges: objAdded.length > 0 || objRemoved.length > 0 || objVersionBumped.length > 0,
+    };
+
+    const aTerms = extractKeyTerms(a.thesis);
+    const bTerms = extractKeyTerms(b.thesis);
+    const addedTerms = [...bTerms].filter((t) => !aTerms.has(t)).slice(0, 12);
+    const removedTerms = [...aTerms].filter((t) => !bTerms.has(t)).slice(0, 12);
+    const thesisDiff = {
+      before: a.thesis,
+      after: b.thesis,
+      changed: a.thesis !== b.thesis,
+      addedTerms,
+      removedTerms,
+    };
+
+    return {
+      fromRunId: a.runId,
+      toRunId: b.runId,
+      fromVersion: a.version,
+      toVersion: b.version,
+      verifiedDelta,
+      droppedDelta,
+      slotDeltas,
+      tierChanged,
+      addedLenses,
+      removedLenses,
+      modelChanged,
+      objectiveChanges,
+      thesisDiff,
+      paletteChanged: Boolean(a.paletteHash && b.paletteHash && a.paletteHash !== b.paletteHash),
+      pass2Only: b.pass2Only,
+    };
+  }
+
+  function estimatePass2TokenSavings(pass1CharCount, verifiedQuotesCharCount) {
+    const p1Chars = Math.max(0, Number(pass1CharCount) || 0);
+    const p2Chars = Math.max(0, Number(verifiedQuotesCharCount) || 0);
+    if (p1Chars <= 0) {
+      const p2Tok = p2Chars > 0 ? Math.round(p2Chars / 4) + 650 : 0;
+      return {
+        pass1Chars: 0,
+        pass2Chars: p2Chars,
+        pass1Tokens: 0,
+        pass2Tokens: p2Tok,
+        savedTokens: 0,
+        savingsPct: 0,
+        label: "Pass 2 synthesis only (zero PDF re-extraction)",
+      };
+    }
+    const chunks = Math.max(1, Math.ceil(p1Chars / 24000));
+    const pass1Tokens = Math.round(p1Chars / 4) + chunks * 850;
+    const pass2Tokens = Math.round(p2Chars / 4) + 650;
+    const savedTokens = Math.max(0, pass1Tokens - pass2Tokens);
+    const savingsPct = Math.max(0, Math.min(99, Math.round((savedTokens / Math.max(1, pass1Tokens)) * 100)));
+    return {
+      pass1Chars: p1Chars,
+      pass2Chars: p2Chars,
+      pass1Tokens,
+      pass2Tokens,
+      savedTokens,
+      savingsPct,
+      label: savingsPct > 0 ? `~${savingsPct}% fewer tokens than full Pass 1+2` : "Pass 2 synthesis only",
+    };
+  }
+
+  function estimatePromptTokens(promptOrText) {
+    if (!promptOrText) return 0;
+    if (typeof promptOrText === "string") return Math.max(1, Math.ceil(promptOrText.length / 4));
+    const sys = String(promptOrText.system || "");
+    const usr = String(promptOrText.user || "");
+    const total = sys.length + usr.length;
+    return total > 0 ? Math.max(1, Math.ceil(total / 4)) : 0;
+  }
+
+  // ── Dual-Tier Model Escalation (`bulk` vs `frontier`) ──────────────────────
+
+  function resolveModelTierConfig(settings, requestedTier = "bulk") {
+    const s = settings && typeof settings === "object" ? settings : {};
+    const wantFrontier = /^frontier$/i.test(String(requestedTier || "").trim());
+
+    const bulkProvider = String(s.bulkProvider || s.provider || "gemini").trim().toLowerCase() || "gemini";
+    let bulkModel = String(s.bulkModel || s.model || "").trim();
+    let bulkApiKey = String(s.bulkApiKey !== undefined ? s.bulkApiKey : s.apiKey !== undefined ? s.apiKey : "").trim();
+    let bulkBaseUrl = String(s.bulkBaseUrl || s.bulkBaseURL || s.baseUrl || s.baseURL || "").trim();
+    const bulkJsonMode = s.openaiJsonMode !== undefined ? Boolean(s.openaiJsonMode) : s.jsonMode !== undefined ? Boolean(s.jsonMode) : true;
+
+    if (bulkProvider === "gemini") {
+      if (!bulkModel) bulkModel = String(s.geminiModel || "gemini-3.8-flash").trim() || "gemini-3.8-flash";
+      if (!bulkApiKey) bulkApiKey = String(s.geminiApiKey || "").trim();
+    } else if (bulkProvider === "anthropic") {
+      if (!bulkModel) bulkModel = String(s.anthropicModel || "claude-sonnet-5-5").trim() || "claude-sonnet-5-5";
+      if (!bulkApiKey) bulkApiKey = String(s.anthropicApiKey || "").trim();
+    } else {
+      if (!bulkModel) bulkModel = String(s.openaiModel || "qwen2.5:7b").trim() || "qwen2.5:7b";
+      if (!bulkApiKey) bulkApiKey = String(s.openaiApiKey || "").trim();
+      if (!bulkBaseUrl) bulkBaseUrl = String(s.openaiBaseURL || "http://localhost:11434/v1").trim() || "http://localhost:11434/v1";
+    }
+
+    const bulkResult = {
+      provider: bulkProvider,
+      model: bulkModel,
+      apiKey: bulkApiKey,
+      baseUrl: bulkBaseUrl,
+      baseURL: bulkBaseUrl,
+      jsonMode: bulkJsonMode,
+      tier: "bulk",
+      tierLabel: "⚡ Standard",
+      isEscalated: false,
+      fallbackUsed: false,
+      fallbackReason: "",
+    };
+
+    if (!wantFrontier) return bulkResult;
+
+    const frontierExplicitlyDisabled = s.frontierEnabled === false;
+    const fProviderRaw = String(s.frontierProvider || "").trim().toLowerCase();
+    const fProvider = fProviderRaw || bulkProvider;
+    const fModel = String(s.frontierModel || "").trim();
+    let fApiKey = String(s.frontierApiKey || "").trim();
+    let fBaseUrl = String(s.frontierBaseUrl || s.frontierBaseURL || "").trim();
+
+    // Inherit credentials from same-provider bulk config when user leaves frontier key/URL blank
+    if (!fApiKey) {
+      if (fProvider === bulkProvider) fApiKey = bulkApiKey;
+      else if (fProvider === "gemini") fApiKey = String(s.geminiApiKey || "").trim();
+      else if (fProvider === "anthropic") fApiKey = String(s.anthropicApiKey || "").trim();
+      else if (fProvider === "openai") fApiKey = String(s.openaiApiKey || "").trim();
+    }
+    if (fProvider === "openai" && !fBaseUrl) {
+      fBaseUrl = String(s.openaiBaseURL || bulkBaseUrl || "http://localhost:11434/v1").trim();
+    }
+
+    const hasFrontierCredentials =
+      fProvider === "openai" ? Boolean(fBaseUrl) : Boolean(fApiKey || (!bulkApiKey && fProvider === bulkProvider));
+
+    if (frontierExplicitlyDisabled || !fModel || !hasFrontierCredentials) {
+      const reason = frontierExplicitlyDisabled
+        ? "Frontier tier disabled in settings; fell back to Standard model."
+        : !fModel
+        ? "No Frontier model configured; fell back to Standard model."
+        : `Missing credentials for Frontier provider (${fProvider}); fell back to Standard model.`;
+      return Object.assign({}, bulkResult, {
+        tierLabel: "⚡ Standard (Fallback)",
+        fallbackUsed: true,
+        fallbackReason: reason,
+      });
+    }
+
+    return {
+      provider: fProvider,
+      model: fModel,
+      apiKey: fApiKey,
+      baseUrl: fBaseUrl,
+      baseURL: fBaseUrl,
+      jsonMode: fProvider === "openai" ? bulkJsonMode : true,
+      tier: "frontier",
+      tierLabel: "🧠 Frontier",
+      isEscalated: true,
+      fallbackUsed: false,
+      fallbackReason: "",
+    };
+  }
+
+  // ── Authoring Studio 2.0 — Resilient JSON / Prose Parsers & Prompt Builders ──
+
+  function formatAuthoringSourceBlocks(sources, { maxSources = 8, maxPerSourceChars = 4800 } = {}) {
+    const list = Array.isArray(sources) ? sources.slice(0, maxSources) : [];
+    const blocks = [];
+    for (let i = 0; i < list.length; i++) {
+      const src = list[i];
+      if (!src) continue;
+      if (typeof src === "string") {
+        const clean = src.trim().slice(0, maxPerSourceChars);
+        if (clean) blocks.push(`### Source ${i + 1}\n${clean}`);
+        continue;
+      }
+      const title = String(src.title || src.path || src.key || `Source ${i + 1}`).trim();
+      const cite = src.citekey ? ` (@${String(src.citekey).replace(/^@+/, "")})` : "";
+      const body = String(src.text || src.excerpt || src.content || "").trim().slice(0, maxPerSourceChars);
+      if (!body && !title) continue;
+      blocks.push(`### Source ${i + 1}: ${title}${cite}\n${body || "(Metadata only — title provided)"}`);
+    }
+    return blocks;
+  }
+
+  function extractLooseJsonObject(rawText) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    if (!s) return null;
+    const fence = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(s);
+    if (fence && fence[1]) s = fence[1].trim();
+    const first = s.indexOf("{");
+    const last = s.lastIndexOf("}");
+    if (first === -1 || last === -1 || last < first) return null;
+    const slice = s.slice(first, last + 1);
+    try {
+      return JSON.parse(slice);
+    } catch (_) {
+      // Try stripping trailing commas before closing brackets/braces
+      try {
+        const cleaned = slice.replace(/,\s*([}\]])/g, "$1");
+        return JSON.parse(cleaned);
+      } catch (_2) {
+        return null;
+      }
+    }
+  }
+
+  function extractBulletLinesFromProse(rawText, limit = 8) {
+    const lines = String(rawText || "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/\r\n?/g, "\n")
+      .split("\n");
+    const out = [];
+    for (const ln of lines) {
+      const m = /^\s*(?:[-*•▸★]|\d+[.)])\s+(.+)$/.exec(ln);
+      if (m && m[1].trim().length >= 3) {
+        out.push(m[1].replace(/\*\*/g, "").trim());
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+
+  // Mode 1: 🧪 Distill Full Objective
+  function buildFullObjectiveDistillPrompt(sources, { existingObjective = null, language = "English" } = {}) {
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const exist = existingObjective && typeof existingObjective === "object" ? normalizeCommandCenterObjective(existingObjective, 0) : null;
+    const lang = String(language || "English").trim() || "English";
+
+    const system = [
+      `You are a scholarly research methodology architect distilling grounded sources into a complete, operationalized Research Objective (language: ${lang}).`,
+      "Rely ONLY on the supplied source excerpts and existing draft. Do NOT fabricate citations, authors, or empirical claims.",
+      "Preserve scholarly precision, avoid hype or generic buzzwords, and produce strictly valid JSON with:",
+      "1. `title`: Concise, memorable Research Objective title (3-9 words).",
+      "2. `researchQuestion`: Clear, construct-grounded overarching research question / inquiry goal (1-2 sentences).",
+      "3. `contextBrief`: Dense 160-320 word Primed Framework Brief synthesizing the core constructs, mechanisms, and theoretical tensions across the attached sources.",
+      "4. `lenses`: 3 to 5 structured analytical lenses (`{ name, description, slotHint }`), where `slotHint` is a taxonomy slot number `\"1\"`..`\"9\"` (e.g., `\"4\"` Findings, `\"5\"` Framework, `\"6\"` Methods, `\"7\"` Gaps, `\"2\"` Critiques/Conflicts).",
+      "5. `boundaryCriteria`: Concise inclusion/exclusion boundary criteria specifying what evidence qualifies vs. stays out of scope (1-2 sentences).",
+    ].join("\n");
+
+    const userParts = [];
+    if (exist) {
+      userParts.push(`Existing Draft Title: ${exist.name}`);
+      if (exist.objective) userParts.push(`Existing Draft Objective: ${exist.objective}`);
+      if (exist.boundaryCriteria) userParts.push(`Existing Boundary Criteria: ${exist.boundaryCriteria}`);
+      if (exist.lensEntries.length) {
+        userParts.push(
+          "Existing Lenses:",
+          ...exist.lensEntries.map((l) => `- ${l.name}${l.description ? `: ${l.description}` : ""}`)
+        );
+      }
+      userParts.push("");
+    }
+    userParts.push(
+      `Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — synthesize cleanly from the existing draft above.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING" },
+        researchQuestion: { type: "STRING" },
+        contextBrief: { type: "STRING" },
+        boundaryCriteria: { type: "STRING" },
+        lenses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              description: { type: "STRING" },
+              slotHint: { type: "STRING" },
+            },
+            required: ["name", "description"],
+          },
+        },
+      },
+      required: ["title", "researchQuestion", "contextBrief", "lenses", "boundaryCriteria"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"title":"...","researchQuestion":"...","contextBrief":"...","lenses":[{"name":"...","description":"...","slotHint":"5"}],"boundaryCriteria":"..."}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseFullObjectiveDistillResponse(rawText, { fallbackName = "Distilled Research Objective" } = {}) {
+    const obj = extractLooseJsonObject(rawText);
+    if (obj && typeof obj === "object") {
+      const rawLenses = Array.isArray(obj.lenses)
+        ? obj.lenses
+        : Array.isArray(obj.suggestedLenses)
+        ? obj.suggestedLenses
+        : [];
+      const lenses = [];
+      const seen = new Set();
+      for (const item of rawLenses) {
+        if (!item) continue;
+        const name = String(typeof item === "string" ? item : item.name || item.lens || "").trim();
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        const description = String(typeof item === "object" ? item.description || item.desc || "" : "").trim().slice(0, 420);
+        const rawSlot = String(typeof item === "object" ? item.slotHint || item.slot || "" : "").trim();
+        const slotHint = /^[1-9]$/.test(rawSlot) ? rawSlot : "";
+        lenses.push({ name: name.slice(0, 96), description, slotHint });
+      }
+      return {
+        title: String(obj.title || obj.name || fallbackName).trim().slice(0, 120) || fallbackName,
+        researchQuestion: String(obj.researchQuestion || obj.objective || "").trim().slice(0, 1200),
+        contextBrief: String(obj.contextBrief || obj.brief || "").trim().slice(0, 3200),
+        lenses,
+        boundaryCriteria: String(obj.boundaryCriteria || obj.boundaries || "").trim().slice(0, 800),
+        parseMode: "json",
+      };
+    }
+
+    // Graceful prose fallback — never crashes on malformed LLM replies
+    const plain = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const lines = plain.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+    const heading = lines.find((l) => /^#+\s+/.test(l));
+    const title = heading ? heading.replace(/^#+\s+/, "").trim().slice(0, 120) : fallbackName;
+    const bullets = extractBulletLinesFromProse(plain, 6);
+    const lenses = parseLensEntries(bullets).map((l) => ({ name: l.name, description: l.description, slotHint: "" }));
+    const firstPara = lines.find((l) => !/^#+\s+/.test(l) && !/^[-*•\d]/.test(l)) || "";
+    return {
+      title,
+      researchQuestion: firstPara.slice(0, 600),
+      contextBrief: plain.slice(0, 2200),
+      lenses,
+      boundaryCriteria: "",
+      parseMode: "fallback",
+    };
+  }
+
+  // Mode 2: 🧩 Fill-in-the-Blank Scaffold (with Pinned Slot Locking!)
+  const SCAFFOLD_SLOT_KEYS = [
+    { slotKey: "construct", chipKey: "constructs", label: "CONSTRUCT" },
+    { slotKey: "mechanism", chipKey: "mechanisms", label: "MECHANISM" },
+    { slotKey: "outcome", chipKey: "outcomes", label: "OUTCOME" },
+    { slotKey: "boundary", chipKey: "boundaries", label: "BOUNDARY" },
+  ];
+
+  function normalizePinnedSlotsMap(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    const aliasToSlot = {
+      construct: "construct",
+      constructs: "construct",
+      mechanism: "mechanism",
+      mechanisms: "mechanism",
+      outcome: "outcome",
+      outcomes: "outcome",
+      boundary: "boundary",
+      boundaries: "boundary",
+    };
+    for (const [k, v] of Object.entries(raw)) {
+      const normKey = aliasToSlot[String(k || "").trim().toLowerCase()];
+      const cleanVal = String(v || "").trim();
+      if (normKey && cleanVal) out[normKey] = cleanVal.slice(0, 180);
+    }
+    return out;
+  }
+
+  function buildFillInBlankScaffoldPrompt(sources, { existingObjective = null, pinnedSlots = null } = {}) {
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const exist = existingObjective && typeof existingObjective === "object" ? normalizeCommandCenterObjective(existingObjective, 0) : null;
+    const pinned = normalizePinnedSlotsMap(pinnedSlots);
+    const pinnedEntries = Object.entries(pinned);
+
+    const system = [
+      "You are a human-first scholarly scaffolding coach. Do NOT overwrite the researcher's voice with generic prose.",
+      "Instead, extract grounded candidate phrases from the supplied sources and return a structured fill-in-the-blank Research Objective template with clickable chip options.",
+      "Produce strictly valid JSON containing:",
+      "1. `templateSegments`: Ordered array of segments alternating `{ \"type\": \"text\", \"value\": \"...\" }` and `{ \"type\": \"blank\", \"slotKey\": \"construct\"|\"mechanism\"|\"outcome\"|\"boundary\", \"label\": \"CONSTRUCT\"|\"MECHANISM\"|\"OUTCOME\"|\"BOUNDARY\" }`.",
+      "2. `chips`: An object with 4 arrays (`constructs`, `mechanisms`, `outcomes`, `boundaries`), each containing 3 to 5 concise, source-grounded candidate phrases (2-8 words each).",
+      "3. `suggestedLenses`: 2 to 4 concise `{ name, description }` lenses aligned to the scaffold.",
+      pinnedEntries.length
+        ? "CRITICAL PINNING RULE: The researcher has PINNED specific slot phrases below. You MUST preserve every pinned slot value VERBATIM as the first item of its chip list and tailor ONLY the unlocked blanks and surrounding text to harmonize with the pinned wording!"
+        : "Keep every blank crisp, concrete, and strictly grounded in the supplied sources.",
+    ].join("\n");
+
+    const userParts = [];
+    if (exist) {
+      userParts.push(`Current Objective Title: ${exist.name}`);
+      if (exist.objective) userParts.push(`Current Draft Text: ${exist.objective}`);
+    }
+    if (pinnedEntries.length) {
+      userParts.push("", "LOCKED / PINNED SLOTS (DO NOT ALTER THESE VALUES):");
+      for (const [sk, val] of pinnedEntries) {
+        userParts.push(`- ${sk.toUpperCase()} (PINNED VERBATIM): "${val}"`);
+      }
+      const unlocked = SCAFFOLD_SLOT_KEYS.map((s) => s.slotKey).filter((k) => !pinned[k]);
+      userParts.push(`Unlocked slots to regenerate fresh options for: ${unlocked.join(", ") || "(none — harmonize framing text only)"}`);
+    }
+    userParts.push(
+      "",
+      `Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — propose grounded academic scaffold options from the current draft.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        templateSegments: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              type: { type: "STRING", enum: ["text", "blank"] },
+              value: { type: "STRING" },
+              slotKey: { type: "STRING" },
+              label: { type: "STRING" },
+            },
+            required: ["type"],
+          },
+        },
+        chips: {
+          type: "OBJECT",
+          properties: {
+            constructs: { type: "ARRAY", items: { type: "STRING" } },
+            mechanisms: { type: "ARRAY", items: { type: "STRING" } },
+            outcomes: { type: "ARRAY", items: { type: "STRING" } },
+            boundaries: { type: "ARRAY", items: { type: "STRING" } },
+          },
+          required: ["constructs", "mechanisms", "outcomes", "boundaries"],
+        },
+        suggestedLenses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              description: { type: "STRING" },
+            },
+            required: ["name", "description"],
+          },
+        },
+      },
+      required: ["templateSegments", "chips"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"templateSegments":[{"type":"text","value":"This study examines how "},{"type":"blank","slotKey":"construct","label":"CONSTRUCT"},{"type":"text","value":" operates through "},{"type":"blank","slotKey":"mechanism","label":"MECHANISM"},{"type":"text","value":" to shape "},{"type":"blank","slotKey":"outcome","label":"OUTCOME"},{"type":"text","value":" within "},{"type":"blank","slotKey":"boundary","label":"BOUNDARY"},{"type":"text","value":"."}],"chips":{"constructs":["..."],"mechanisms":["..."],"outcomes":["..."],"boundaries":["..."]},"suggestedLenses":[{"name":"...","description":"..."}]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function defaultScaffoldSegments() {
+    return [
+      { type: "text", value: "This inquiry examines how " },
+      { type: "blank", slotKey: "construct", label: "CONSTRUCT" },
+      { type: "text", value: " operates through " },
+      { type: "blank", slotKey: "mechanism", label: "MECHANISM" },
+      { type: "text", value: " to shape " },
+      { type: "blank", slotKey: "outcome", label: "OUTCOME" },
+      { type: "text", value: " within " },
+      { type: "blank", slotKey: "boundary", label: "BOUNDARY" },
+      { type: "text", value: "." },
+    ];
+  }
+
+  function parseFillInBlankScaffoldResponse(rawText, { pinnedSlots = null } = {}) {
+    const pinned = normalizePinnedSlotsMap(pinnedSlots);
+    const obj = extractLooseJsonObject(rawText);
+    const chips = { constructs: [], mechanisms: [], outcomes: [], boundaries: [] };
+    let templateSegments = [];
+    let suggestedLenses = [];
+    let parseMode = "fallback";
+
+    const cleanChipList = (arr) => {
+      const out = [];
+      const seen = new Set();
+      for (const item of Array.isArray(arr) ? arr : []) {
+        const s = String(item || "").replace(/\s+/g, " ").trim().slice(0, 140);
+        if (!s) continue;
+        const k = s.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(s);
+      }
+      return out.slice(0, 8);
+    };
+
+    if (obj && typeof obj === "object") {
+      parseMode = "json";
+      const rawChips = obj.chips && typeof obj.chips === "object" ? obj.chips : obj;
+      chips.constructs = cleanChipList(rawChips.constructs || rawChips.construct);
+      chips.mechanisms = cleanChipList(rawChips.mechanisms || rawChips.mechanism);
+      chips.outcomes = cleanChipList(rawChips.outcomes || rawChips.outcome);
+      chips.boundaries = cleanChipList(rawChips.boundaries || rawChips.boundary);
+
+      if (Array.isArray(obj.templateSegments)) {
+        const validSlots = new Set(SCAFFOLD_SLOT_KEYS.map((s) => s.slotKey));
+        for (const seg of obj.templateSegments) {
+          if (!seg || typeof seg !== "object") continue;
+          if (seg.type === "blank") {
+            const rawSk = String(seg.slotKey || "").trim().toLowerCase().replace(/s$/, "");
+            const sk = validSlots.has(rawSk) ? rawSk : "construct";
+            const meta = SCAFFOLD_SLOT_KEYS.find((s) => s.slotKey === sk);
+            templateSegments.push({
+              type: "blank",
+              slotKey: sk,
+              label: String(seg.label || (meta && meta.label) || sk.toUpperCase()).trim().slice(0, 32),
+            });
+          } else {
+            const val = String(seg.value || seg.text || "");
+            if (val) templateSegments.push({ type: "text", value: val });
+          }
+        }
+      }
+      if (Array.isArray(obj.suggestedLenses)) {
+        suggestedLenses = parseLensEntries(obj.suggestedLenses);
+      }
+    } else {
+      // Graceful prose fallback
+      const bullets = extractBulletLinesFromProse(rawText, 12);
+      const chunk = (start) => bullets.slice(start, start + 3);
+      chips.constructs = cleanChipList(chunk(0));
+      chips.mechanisms = cleanChipList(chunk(3));
+      chips.outcomes = cleanChipList(chunk(6));
+      chips.boundaries = cleanChipList(chunk(9));
+    }
+
+    if (!templateSegments.some((s) => s.type === "blank")) {
+      templateSegments = defaultScaffoldSegments();
+    }
+
+    const fallbackDefaults = {
+      constructs: ["core theoretical construct", "focal empirical phenomenon"],
+      mechanisms: ["mediating institutional process", "interpretive practice"],
+      outcomes: ["observed analytical pattern", "practitioner judgment"],
+      boundaries: ["empirical study scope", "selected literature corpus"],
+    };
+
+    const selected = {};
+    const locked = {};
+    for (const def of SCAFFOLD_SLOT_KEYS) {
+      if (!chips[def.chipKey].length) {
+        chips[def.chipKey] = fallbackDefaults[def.chipKey].slice();
+      }
+      if (pinned[def.slotKey]) {
+        const pinnedVal = pinned[def.slotKey];
+        chips[def.chipKey] = [
+          pinnedVal,
+          ...chips[def.chipKey].filter((c) => c.toLowerCase() !== pinnedVal.toLowerCase()),
+        ];
+        selected[def.slotKey] = pinnedVal;
+        locked[def.slotKey] = true;
+      } else {
+        selected[def.slotKey] = chips[def.chipKey][0] || "";
+        locked[def.slotKey] = false;
+      }
+    }
+
+    return {
+      templateSegments,
+      chips,
+      selected,
+      pinnedSlots: locked,
+      suggestedLenses,
+      assembledPreview: assembleScaffoldObjectiveText(templateSegments, selected),
+      parseMode,
+    };
+  }
+
+  function assembleScaffoldObjectiveText(templateSegments, selectedValues) {
+    const segs = Array.isArray(templateSegments) && templateSegments.length ? templateSegments : defaultScaffoldSegments();
+    const sel = selectedValues && typeof selectedValues === "object" ? selectedValues : {};
+    return segs
+      .map((seg) => {
+        if (seg.type === "blank") {
+          const val = String(sel[seg.slotKey] || "").trim();
+          return val || `[${seg.label || seg.slotKey}]`;
+        }
+        return String(seg.value || "");
+      })
+      .join("")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([.,;:])/g, "$1")
+      .trim();
+  }
+
+  // Mode 3: 🩺 Diagnostic Critique + 1-Click Immutable Patch Engine
+  function buildObjectiveCritiquePrompt(objective, sources, { siblingObjectives = [], corpusStats = null } = {}) {
+    const obj = normalizeCommandCenterObjective(objective || {}, 0) || {
+      name: "Untitled Objective",
+      version: "1.0",
+      objective: "",
+      contextBrief: "",
+      boundaryCriteria: "",
+      lensEntries: [],
+    };
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const siblings = Array.isArray(siblingObjectives)
+      ? siblingObjectives
+          .map((s, i) => normalizeCommandCenterObjective(s, i))
+          .filter((s) => s && s.id !== obj.id && !s.archived)
+          .slice(0, 6)
+      : [];
+
+    const system = [
+      "You are a rigorous peer-review methodologist conducting a Diagnostic Critique of a Research Objective.",
+      "Audit the objective against attached framework sources, sibling armed objectives, and corpus saturation telemetry.",
+      "Do NOT invent source claims. Return strictly valid JSON with 4 categorized diagnostic arrays:",
+      "1. `unaddressedConstructs`: Key constructs present in the attached sources that are missing from the objective or lenses.",
+      "2. `ambiguities`: Jingle-jangle fallacies, conflated constructs, or under-defined terms that could blur Pass 2 coding.",
+      "3. `collisions`: Redundant lenses or overlapping boundaries with sibling armed objectives.",
+      "4. `clarifications`: Concrete tightening improvements to objective wording, framework brief, or boundary criteria.",
+      "Every diagnostic item MUST carry an actionable `patch` object `{ field, action, value, label }` where:",
+      "- `field` is one of `\"objective\"`, `\"contextBrief\"`, `\"lenses\"`, `\"boundaryCriteria\"`, `\"name\"`",
+      "- `action` is one of `\"append\"`, `\"replace\"`, `\"add_lens\"`, `\"update_lens\"`, `\"remove_lens\"`",
+      "- `value` is the exact string (for `lenses`, use `\"Lens Name: Operational definition\"` or string) to apply.",
+      "- `label` is a concise 2-5 word button label (e.g., `\"+ Add Governance Lens\"`, `\"+ Tighten Scope\"`).",
+    ].join("\n");
+
+    const userParts = [
+      `Target Objective: ${obj.name} (v${obj.version})`,
+      `Overarching Inquiry: ${obj.objective || "(empty)"}`,
+      obj.boundaryCriteria ? `Boundary Criteria: ${obj.boundaryCriteria}` : "",
+      obj.contextBrief ? `Primed Framework Brief: ${obj.contextBrief.slice(0, 1800)}` : "",
+      "Current Lenses:",
+      obj.lensEntries.length
+        ? obj.lensEntries.map((l) => `- ${l.name}${l.description ? `: ${l.description}` : ""}`).join("\n")
+        : "(none)",
+    ].filter(Boolean);
+
+    if (siblings.length) {
+      userParts.push("", "Sibling Armed Objectives (check for collisions/overlap):");
+      for (const sib of siblings) {
+        userParts.push(`- ${sib.name} (v${sib.version}): ${sib.objective.slice(0, 220)} | Lenses: ${sib.lenses.join(", ")}`);
+      }
+    }
+    if (corpusStats && typeof corpusStats === "object") {
+      userParts.push(
+        "",
+        "Corpus Telemetry Snapshot:",
+        `- Papers: ${Number(corpusStats.totalPapers || 0)}, Verified Passages: ${Number(corpusStats.totalPassages || 0)}`
+      );
+      if (Array.isArray(corpusStats.underSaturatedLenses) && corpusStats.underSaturatedLenses.length) {
+        userParts.push(`- Under-saturated lenses: ${corpusStats.underSaturatedLenses.slice(0, 8).join(", ")}`);
+      }
+    }
+    userParts.push(
+      "",
+      `Attached Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No sources attached — critique internal construct coherence, lens crispness, and sibling overlap.)"
+    );
+
+    const itemSchema = {
+      type: "OBJECT",
+      properties: {
+        id: { type: "STRING" },
+        severity: { type: "STRING", enum: ["high", "medium", "low"] },
+        title: { type: "STRING" },
+        rationale: { type: "STRING" },
+        sourceCitation: { type: "STRING" },
+        patch: {
+          type: "OBJECT",
+          properties: {
+            field: { type: "STRING", enum: ["objective", "contextBrief", "lenses", "boundaryCriteria", "name"] },
+            action: { type: "STRING", enum: ["append", "replace", "add_lens", "update_lens", "remove_lens"] },
+            value: { type: "STRING" },
+            label: { type: "STRING" },
+          },
+          required: ["field", "action", "value", "label"],
+        },
+      },
+      required: ["title", "rationale", "patch"],
+    };
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        unaddressedConstructs: { type: "ARRAY", items: itemSchema },
+        ambiguities: { type: "ARRAY", items: itemSchema },
+        collisions: { type: "ARRAY", items: itemSchema },
+        clarifications: { type: "ARRAY", items: itemSchema },
+      },
+      required: ["unaddressedConstructs", "ambiguities", "collisions", "clarifications"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"unaddressedConstructs":[{"title":"...","severity":"high","rationale":"...","sourceCitation":"...","patch":{"field":"lenses","action":"add_lens","value":"Name: Operational definition","label":"+ Add Lens"}}],"ambiguities":[],"collisions":[],"clarifications":[]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseObjectiveCritiqueResponse(rawText) {
+    const validFields = new Set(["objective", "contextBrief", "lenses", "boundaryCriteria", "name"]);
+    const validActions = new Set(["append", "replace", "add_lens", "update_lens", "remove_lens"]);
+
+    const normList = (arr, category) => {
+      const out = [];
+      for (let i = 0; i < (Array.isArray(arr) ? arr.length : 0); i++) {
+        const it = arr[i];
+        if (!it || typeof it !== "object") continue;
+        const title = String(it.title || it.issue || "").trim().slice(0, 140);
+        const rationale = String(it.rationale || it.detail || it.explanation || "").trim().slice(0, 600);
+        if (!title && !rationale) continue;
+        const rawPatch = it.patch && typeof it.patch === "object" ? it.patch : {};
+        const field = validFields.has(rawPatch.field) ? rawPatch.field : "objective";
+        const action = validActions.has(rawPatch.action)
+          ? rawPatch.action
+          : field === "lenses"
+          ? "add_lens"
+          : "append";
+        const value =
+          typeof rawPatch.value === "object" && rawPatch.value
+            ? rawPatch.value.name
+              ? `${rawPatch.value.name}${rawPatch.value.description ? `: ${rawPatch.value.description}` : ""}`
+              : JSON.stringify(rawPatch.value)
+            : String(rawPatch.value || rationale || title).trim().slice(0, 800);
+        const label = String(rawPatch.label || "+ Apply to Objective").trim().slice(0, 48) || "+ Apply to Objective";
+        const sevRaw = String(it.severity || "medium").toLowerCase();
+        const severity = sevRaw === "high" || sevRaw === "low" ? sevRaw : "medium";
+        out.push({
+          id: String(it.id || `${category}_${i + 1}`).trim(),
+          category,
+          severity,
+          title: title || "Suggested refinement",
+          rationale,
+          sourceCitation: String(it.sourceCitation || "").trim().slice(0, 160),
+          patch: { field, action, value, label },
+        });
+      }
+      return out.slice(0, 8);
+    };
+
+    const obj = extractLooseJsonObject(rawText);
+    if (obj && typeof obj === "object") {
+      return {
+        unaddressedConstructs: normList(obj.unaddressedConstructs, "unaddressedConstructs"),
+        ambiguities: normList(obj.ambiguities, "ambiguities"),
+        collisions: normList(obj.collisions, "collisions"),
+        clarifications: normList(obj.clarifications, "clarifications"),
+        parseMode: "json",
+      };
+    }
+
+    // Graceful prose fallback
+    const bullets = extractBulletLinesFromProse(rawText, 6);
+    const clarifications = bullets.map((b, i) => ({
+      id: `clarifications_${i + 1}`,
+      category: "clarifications",
+      severity: "medium",
+      title: b.slice(0, 96),
+      rationale: b,
+      sourceCitation: "",
+      patch: {
+        field: "contextBrief",
+        action: "append",
+        value: b,
+        label: "+ Apply to Objective",
+      },
+    }));
+    return {
+      unaddressedConstructs: [],
+      ambiguities: [],
+      collisions: [],
+      clarifications,
+      parseMode: "fallback",
+    };
+  }
+
+  function applyObjectiveCritiquePatch(objective, patch, { nowISO = "" } = {}) {
+    const base = normalizeCommandCenterObjective(cloneDeep(objective || {}), 0);
+    if (!base) throw new Error("Cannot apply critique patch to empty objective");
+    if (!patch || typeof patch !== "object") return base;
+
+    const field = String(patch.field || "").trim();
+    const action = String(patch.action || "append").trim();
+    const rawVal = patch.value;
+    const strVal =
+      typeof rawVal === "object" && rawVal
+        ? rawVal.name
+          ? `${String(rawVal.name).trim()}${rawVal.description ? `: ${String(rawVal.description).trim()}` : ""}`
+          : ""
+        : String(rawVal || "").trim();
+
+    const next = cloneDeep(base);
+    let mutated = false;
+
+    if (field === "lenses") {
+      const entries = Array.isArray(next.lensEntries) ? next.lensEntries.slice() : [];
+      const parsedVal =
+        typeof rawVal === "object" && rawVal && rawVal.name
+          ? { name: String(rawVal.name).trim(), description: String(rawVal.description || "").trim() }
+          : parseLensEntries([strVal])[0] || null;
+      if (action === "remove_lens" && parsedVal) {
+        const beforeLen = entries.length;
+        next.lensEntries = entries.filter((e) => e.name.toLowerCase() !== parsedVal.name.toLowerCase());
+        mutated = next.lensEntries.length !== beforeLen;
+      } else if (parsedVal && parsedVal.name) {
+        const idx = entries.findIndex((e) => e.name.toLowerCase() === parsedVal.name.toLowerCase());
+        if (idx >= 0) {
+          entries[idx] = {
+            name: parsedVal.name,
+            description: parsedVal.description || entries[idx].description,
+          };
+        } else {
+          entries.push(parsedVal);
+        }
+        next.lensEntries = entries;
+        mutated = true;
+      }
+      next.lenses = next.lensEntries.map((l) => l.name);
+    } else if (field === "objective" && strVal) {
+      next.objective =
+        action === "replace"
+          ? strVal
+          : next.objective
+          ? `${next.objective.replace(/\s+$/, "")} ${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "contextBrief" && strVal) {
+      next.contextBrief =
+        action === "replace"
+          ? strVal
+          : next.contextBrief
+          ? `${next.contextBrief.replace(/\s+$/, "")}\n\n${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "boundaryCriteria" && strVal) {
+      next.boundaryCriteria =
+        action === "replace"
+          ? strVal
+          : next.boundaryCriteria
+          ? `${next.boundaryCriteria.replace(/\s+$/, "")} ${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "name" && strVal) {
+      next.name = strVal.slice(0, 120);
+      mutated = true;
+    }
+
+    if (mutated) {
+      next.version = bumpSemverMinor(base.version || "1.0");
+      next.updatedAt = nowIsoString(nowISO);
+      next.lastSavedHash = "";
+    }
+    return normalizeCommandCenterObjective(next, 0);
+  }
+
+  // Mode 4: ⚡ Neoteric / Novel Avenues + Experimental Objective Forking
+  function buildNeotericAvenuesPrompt(objective, sources, { slot7Gaps = [], constellationBridges = [] } = {}) {
+    const obj = normalizeCommandCenterObjective(objective || {}, 0) || {
+      name: "Research Inquiry",
+      version: "1.0",
+      objective: "",
+      lensEntries: [],
+    };
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const gaps = Array.isArray(slot7Gaps) ? slot7Gaps.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 12) : [];
+    const bridges = Array.isArray(constellationBridges)
+      ? constellationBridges.map((b) => String(b || "").trim()).filter(Boolean).slice(0, 10)
+      : [];
+
+    const system = [
+      "You are a frontier theoretical synthesizer surfacing genuinely neoteric, contrarian, or cross-disciplinary research avenues.",
+      "Ground EVERY avenue strictly in the supplied source excerpts, Slot 7 Knowledge Gaps, and cross-corpus bridges. Never invent papers or fabricate citations.",
+      "Avoid generic filler. Return strictly valid JSON with an `avenues` array of 3 to 5 novel research directions, each containing:",
+      "1. `title`: Crisp, distinctive avenue title (4-10 words).",
+      "2. `conventionalAssumption`: The prevailing assumption in the literature that this avenue interrogates (1-2 sentences).",
+      "3. `neotericInversion`: The novel inversion, mechanism, or cross-disciplinary reframing proposed (1-3 sentences).",
+      "4. `groundingCitations`: Array of 1 to 4 exact source citations / anchors drawn strictly from the supplied sources (e.g., `\"Source Title (p. 12)\"` or `\"@citekey\"`).",
+      "5. `experimentalLenses`: Array of 2 to 4 operationalized `{ name, description }` lenses to test this avenue in Pass 2 triage.",
+    ].join("\n");
+
+    const userParts = [
+      `Base Research Objective: ${obj.name} (v${obj.version})`,
+      obj.objective ? `Current Inquiry: ${obj.objective}` : "",
+      obj.lensEntries.length ? `Current Lenses: ${obj.lensEntries.map((l) => l.name).join(", ")}` : "",
+    ].filter(Boolean);
+
+    if (gaps.length) {
+      userParts.push("", "Slot 7 Knowledge Gaps from Corpus:", ...gaps.map((g) => `- ${g}`));
+    }
+    if (bridges.length) {
+      userParts.push("", "Cross-Corpus Constellation Bridges / Clashes:", ...bridges.map((b) => `- ${b}`));
+    }
+    userParts.push(
+      "",
+      `Attached Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — propose bounded contrarian inversions grounded strictly in the base objective and gaps above.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        avenues: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              id: { type: "STRING" },
+              title: { type: "STRING" },
+              conventionalAssumption: { type: "STRING" },
+              neotericInversion: { type: "STRING" },
+              groundingCitations: { type: "ARRAY", items: { type: "STRING" } },
+              experimentalLenses: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    name: { type: "STRING" },
+                    description: { type: "STRING" },
+                  },
+                  required: ["name", "description"],
+                },
+              },
+            },
+            required: ["title", "conventionalAssumption", "neotericInversion", "groundingCitations", "experimentalLenses"],
+          },
+        },
+      },
+      required: ["avenues"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"avenues":[{"title":"...","conventionalAssumption":"...","neotericInversion":"...","groundingCitations":["..."],"experimentalLenses":[{"name":"...","description":"..."}]}]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseNeotericAvenuesResponse(rawText) {
+    const obj = extractLooseJsonObject(rawText);
+    const rawList = obj && Array.isArray(obj.avenues) ? obj.avenues : Array.isArray(obj) ? obj : null;
+    if (rawList) {
+      const avenues = [];
+      for (let i = 0; i < rawList.length; i++) {
+        const av = rawList[i];
+        if (!av || typeof av !== "object") continue;
+        const title = String(av.title || `Novel Avenue ${i + 1}`).trim().slice(0, 120);
+        const conventionalAssumption = String(av.conventionalAssumption || av.assumption || "").trim().slice(0, 600);
+        const neotericInversion = String(av.neotericInversion || av.inversion || av.proposal || "").trim().slice(0, 900);
+        if (!neotericInversion && !conventionalAssumption) continue;
+        const groundingCitations = Array.isArray(av.groundingCitations)
+          ? av.groundingCitations.map((c) => String(c || "").trim()).filter(Boolean).slice(0, 6)
+          : [];
+        const experimentalLenses = parseLensEntries(av.experimentalLenses || av.lenses || []);
+        avenues.push({
+          id: String(av.id || `neo_${i + 1}`).trim(),
+          title,
+          conventionalAssumption,
+          neotericInversion,
+          groundingCitations,
+          experimentalLenses,
+        });
+      }
+      return { avenues: avenues.slice(0, 6), parseMode: "json" };
+    }
+
+    // Graceful prose fallback
+    const bullets = extractBulletLinesFromProse(rawText, 5);
+    const avenues = bullets.map((b, i) => ({
+      id: `neo_${i + 1}`,
+      title: b.slice(0, 80),
+      conventionalAssumption: "Prevailing framing in base objective.",
+      neotericInversion: b,
+      groundingCitations: [],
+      experimentalLenses: [],
+    }));
+    return { avenues, parseMode: "fallback" };
+  }
+
+  function forkNeotericAsObjective(avenue, baseObjective = null, { id = "", nowISO = "", dateISO = "" } = {}) {
+    if (!avenue || typeof avenue !== "object") throw new Error("Cannot fork empty neoteric avenue");
+    const base = baseObjective ? normalizeCommandCenterObjective(baseObjective, 0) : null;
+    const stamp = nowIsoString(nowISO);
+    const dateStr = dateISO || stamp.slice(0, 10);
+    const title = String(avenue.title || "Experimental Research Avenue").trim().slice(0, 110);
+    const newId = id || `${slugifyId(title, "exp")}_${fnv1aHash(stamp + title).slice(0, 5)}`;
+    const studyTag = base && base.studyTag ? `${base.studyTag} · Experimental` : "Experimental";
+    const conventional = String(avenue.conventionalAssumption || "").trim();
+    const inversion = String(avenue.neotericInversion || "").trim();
+    const citations = Array.isArray(avenue.groundingCitations)
+      ? avenue.groundingCitations.map((c) => String(c || "").trim()).filter(Boolean)
+      : [];
+    const lensEntries = parseLensEntries(avenue.experimentalLenses || avenue.lenses || []);
+    const objectiveProse = [
+      inversion,
+      conventional ? `Interrogates conventional assumption: ${conventional}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const contextParts = [];
+    if (conventional) contextParts.push(`Conventional Assumption: ${conventional}`);
+    if (inversion) contextParts.push(`Neoteric Inversion: ${inversion}`);
+    if (citations.length) contextParts.push(`Grounding Citations: ${citations.join("; ")}`);
+    if (base && base.name) contextParts.push(`Forked experimentally from: ${base.name} (v${base.version})`);
+    const contextBrief = contextParts.join("\n\n");
+
+    const color = "#E56EEE";
+    const sources = base ? cloneDeep(base.sources) : [];
+    const profile = normalizeCommandCenterObjective(
+      {
+        id: newId,
+        name: title,
+        enabled: true,
+        enabledInBatch: true,
+        enabledInPreview: true,
+        enabledInConstellation: true,
+        archived: false,
+        studyTag,
+        version: "1.0",
+        updatedAt: stamp,
+        lastSavedHash: "",
+        color,
+        objective: objectiveProse,
+        contextBrief,
+        sources,
+        lensEntries,
+      },
+      0
+    );
+
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: profile.id,
+        name: profile.name,
+        enabled: profile.enabled,
+        enabledInBatch: profile.enabledInBatch,
+        enabledInPreview: profile.enabledInPreview,
+        enabledInConstellation: profile.enabledInConstellation,
+        archived: false,
+        studyTag: profile.studyTag,
+        version: profile.version,
+        updatedAt: dateStr,
+        color: profile.color,
+        objective: profile.objective,
+        contextBrief: profile.contextBrief,
+        lensEntries: profile.lensEntries,
+        lenses: profile.lenses,
+        sources: profile.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+
+    const mdLines = [
+      "---",
+      'tpt_schema: "research-objective-v1"',
+      `id: "${profile.id.replace(/"/g, '\\"')}"`,
+      `name: "${profile.name.replace(/"/g, '\\"')}"`,
+      `study_tag: "${profile.studyTag.replace(/"/g, '\\"')}"`,
+      `version: "${profile.version}"`,
+      `color: "${profile.color}"`,
+      `updated: "${dateStr}"`,
+      "experimental_fork: true",
+      base ? `forked_from: "${base.id.replace(/"/g, '\\"')}"` : null,
+      "tags:",
+      "  - research-objective",
+      "  - taxonomy-triage",
+      "  - experimental-objective",
+      "---",
+      "",
+      `# ⚡ Experimental Research Objective — ${profile.name}`,
+      "",
+      `> **Version:** \`v${profile.version}\` · **Study Tag:** ${profile.studyTag} · **Color:** \`${profile.color}\` · **Updated:** ${dateStr}`,
+      "",
+      "## Overarching Framework / Neoteric Inversion",
+      "",
+      profile.objective,
+      "",
+    ].filter((ln) => ln !== null && ln !== undefined);
+
+    if (conventional) {
+      mdLines.push("## Conventional Assumption Interrogated", "", conventional, "");
+    }
+    if (profile.lensEntries.length) {
+      mdLines.push("## Experimental Analytical Lenses", "");
+      for (const l of profile.lensEntries) {
+        mdLines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+      }
+      mdLines.push("");
+    }
+    if (citations.length) {
+      mdLines.push("## Source Grounding Citations", "");
+      for (const c of citations) mdLines.push(`- ${c}`);
+      mdLines.push("");
+    }
+    mdLines.push(
+      "<details>",
+      "<summary>Machine-Readable Objective (research-objective-v1 — reloadable in Obsidian & Zotero)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+
+    const fileName = `${sanitizeFileName(`Objective — ${profile.name}`, "Objective — Experimental")}.md`;
+    return Object.assign({}, profile, {
+      experimentalFork: true,
+      forkedFromId: base ? base.id : "",
+      conventionalAssumption: conventional,
+      neotericInversion: inversion,
+      groundingCitations: citations,
+      fileName,
+      markdown: mdLines.join("\n"),
+    });
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
+    RUN_LEDGER_SCHEMA,
+    MAX_RUN_LEDGER_ENTRIES,
     MAX_SNAPSHOTS,
     DEFAULT_OBJECTIVE_COLOR,
     OBJECTIVE_COLOR_SWATCHES,
@@ -19692,6 +21220,27 @@ const ResearcherCommandCenterCore = (() => {
     renderTriageAnalyticsSVG,
     renderTriageAnalyticsHTML,
     createSuiteRegistryAdapter,
+    createRunLedgerEntry,
+    appendRunLedgerEntry,
+    serializeRunLedgerBlock,
+    parseRunLedgerBlock,
+    upsertRunLedgerBlock,
+    diffTriageRuns,
+    estimatePass2TokenSavings,
+    estimatePromptTokens,
+    resolveModelTierConfig,
+    SCAFFOLD_SLOT_KEYS,
+    buildFullObjectiveDistillPrompt,
+    parseFullObjectiveDistillResponse,
+    buildFillInBlankScaffoldPrompt,
+    parseFillInBlankScaffoldResponse,
+    assembleScaffoldObjectiveText,
+    buildObjectiveCritiquePrompt,
+    parseObjectiveCritiqueResponse,
+    applyObjectiveCritiquePatch,
+    buildNeotericAvenuesPrompt,
+    parseNeotericAvenuesResponse,
+    forkNeotericAsObjective,
   };
 });
 
@@ -19871,6 +21420,16 @@ function createCommandCenterViewClass(deps) {
       this.editingDraft = null;
       this.editingIsNew = false;
       this.showRubricPreview = false;
+      this.studioMode = "distill"; // "distill" | "scaffold" | "critique" | "neoteric"
+      this.studioTier = ""; // "" -> inherit defaultHighCognitionTier; "bulk" | "frontier"
+      this.studioBusy = false;
+      this.studioDistillPreview = null;
+      this.studioScaffoldState = null;
+      this.studioEditingBlankKey = "";
+      this.studioCritiqueResult = null;
+      this.studioAppliedCritiqueIds = new Set();
+      this.studioNeotericResult = null;
+      this.studioForkedNeotericIds = new Set();
       this.showSavePackBar = false;
       this.showSavePaletteBar = false;
       this.shareTargetKey = "workspace"; // "workspace" | "pack:<id>" | "obj:<id>"
@@ -20210,6 +21769,7 @@ function createCommandCenterViewClass(deps) {
           version: "1.0",
           objective: "",
           contextBrief: "",
+          boundaryCriteria: "",
           lensEntries: [],
           sources: [],
           enabled: true,
@@ -20218,6 +21778,14 @@ function createCommandCenterViewClass(deps) {
           enabledInConstellation: true,
         });
       }
+      this.studioDistillPreview = null;
+      this.studioScaffoldState = null;
+      this.studioEditingBlankKey = "";
+      this.studioCritiqueResult = null;
+      this.studioAppliedCritiqueIds = new Set();
+      this.studioNeotericResult = null;
+      this.studioForkedNeotericIds = new Set();
+      this.studioBusy = false;
       this.showRubricPreview = false;
       this.render();
     }
@@ -20559,6 +22127,19 @@ function createCommandCenterViewClass(deps) {
         draft.objective = objTa.value;
       });
 
+      // Boundary & Scope Criteria (Optional)
+      const boundFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      boundFg.createDiv({ cls: "tpt-cc-field-label", text: "Boundary & Scope Criteria (Optional)" });
+      const boundTa = boundFg.createEl("textarea", {
+        cls: "tpt-cc-textarea",
+        placeholder: "Inclusion / exclusion criteria clarifying what evidence qualifies vs. stays out of scope…",
+      });
+      boundTa.value = draft.boundaryCriteria || "";
+      boundTa.rows = 2;
+      boundTa.addEventListener("input", () => {
+        draft.boundaryCriteria = boundTa.value;
+      });
+
       // Structured Analytical Lenses Editor (add / edit / delete / ↑↓ reorder)
       const lensFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
       const lensHead = lensFg.createDiv({ cls: "tpt-cc-field-head" });
@@ -20688,6 +22269,9 @@ function createCommandCenterViewClass(deps) {
         }
       });
 
+      // Authoring Studio 2.0 AI Workbench (Distill · Scaffold · Critique · Neoteric + Dual-Tier Switcher)
+      this.renderAuthoringStudio2Workbench(scroll, draft);
+
       // Primed Framework Brief textarea
       const briefFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
       briefFg.createDiv({ cls: "tpt-cc-field-label", text: "Primed Framework Brief (Optional)" });
@@ -20766,6 +22350,535 @@ function createCommandCenterViewClass(deps) {
 
       const saveBtn = rightF.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Objective" });
       saveBtn.addEventListener("click", () => this.saveEditingObjective());
+    }
+
+    getEffectiveStudioTier() {
+      if (this.studioTier === "bulk" || this.studioTier === "frontier") return this.studioTier;
+      const info = this.plugin.getFrontierTierInfo();
+      return info.defaultHighCognitionTier || "bulk";
+    }
+
+    estimateStudioModeTokens(draft, mode) {
+      const srcLen = (Array.isArray(draft?.sources) ? draft.sources : []).reduce(
+        (acc, s) => acc + Math.min(4800, String(s?.excerpt || s?.title || "").length),
+        0
+      );
+      const draftLen =
+        String(draft?.name || "").length +
+        String(draft?.objective || "").length +
+        String(draft?.contextBrief || "").length +
+        String(draft?.boundaryCriteria || "").length +
+        (Array.isArray(draft?.lensEntries) ? draft.lensEntries.length * 90 : 0);
+      const baseOverhead = mode === "critique" ? 650 : mode === "neoteric" ? 720 : 520;
+      return Math.max(150, Math.round((srcLen + draftLen) / 4) + baseOverhead);
+    }
+
+    renderAuthoringStudio2Workbench(scroll, draft) {
+      const tierInfo = this.plugin.getFrontierTierInfo();
+      const activeTier = this.getEffectiveStudioTier();
+      const estTokens = this.estimateStudioModeTokens(draft, this.studioMode);
+
+      const wb = scroll.createDiv({ cls: "tpt-cc-studio2-box" });
+      const wbHead = wb.createDiv({ cls: "tpt-cc-field-head" });
+      const titleGroup = wbHead.createDiv({ cls: "tpt-cc-title-line" });
+      titleGroup.createSpan({ cls: "tpt-cc-item-name", text: "🧬 Authoring Studio 2.0" });
+      titleGroup.createSpan({ cls: "tpt-cc-item-id", text: `~${estTokens.toLocaleString()} tok` });
+
+      // Live Dual-Tier Escalation Pill
+      const tierPill = wbHead.createDiv({ cls: "tpt-cc-tier-pill" });
+      const stdBtn = tierPill.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "bulk" ? " is-active is-bulk" : ""}`,
+        text: "⚡ Standard",
+      });
+      setObsTip(stdBtn, `Use fast Standard bulk model (${tierInfo.bulk.provider} · ${tierInfo.bulk.model})`);
+      stdBtn.addEventListener("click", () => {
+        this.studioTier = "bulk";
+        this.render();
+      });
+
+      const frBtn = tierPill.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "frontier" ? " is-active is-frontier" : ""}`,
+        text: tierInfo.frontierConfigured ? "🧠 Frontier" : "🧠 Frontier*",
+      });
+      setObsTip(
+        frBtn,
+        tierInfo.frontierConfigured
+          ? `Escalate to Frontier reasoning model (${tierInfo.frontier.provider} · ${tierInfo.frontier.model})`
+          : "Frontier tier unconfigured in Settings — falls back gracefully to Standard model"
+      );
+      frBtn.addEventListener("click", () => {
+        this.studioTier = "frontier";
+        this.render();
+      });
+
+      // 4 Mode Tabs
+      const modes = [
+        { id: "distill", label: "🧪 Distill" },
+        { id: "scaffold", label: "🧩 Scaffold" },
+        { id: "critique", label: "🩺 Critique" },
+        { id: "neoteric", label: "⚡ Neoteric" },
+      ];
+      const modeBar = wb.createDiv({ cls: "tpt-cc-mode-tabs" });
+      for (const m of modes) {
+        const mb = modeBar.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mode-tab${this.studioMode === m.id ? " is-active" : ""}`,
+          text: m.label,
+        });
+        mb.addEventListener("click", () => {
+          this.studioMode = m.id;
+          this.render();
+        });
+      }
+
+      const body = wb.createDiv({ cls: "tpt-cc-studio2-body" });
+      if (this.studioMode === "distill") {
+        this.renderStudio2DistillMode(body, draft, activeTier);
+      } else if (this.studioMode === "scaffold") {
+        this.renderStudio2ScaffoldMode(body, draft, activeTier);
+      } else if (this.studioMode === "critique") {
+        this.renderStudio2CritiqueMode(body, draft, activeTier);
+      } else {
+        this.renderStudio2NeotericMode(body, draft, activeTier, tierInfo);
+      }
+    }
+
+    renderStudio2DistillMode(body, draft, activeTier) {
+      const srcCount = (draft.sources || []).length;
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: `Distills ${srcCount} attached source${srcCount === 1 ? "" : "s"} (up to 8 Vault notes / Zotero items) into structured Title, Research Question, Lenses, Boundary Criteria & Framework Brief.`,
+      });
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy ? "Distilling Objective…" : "🧪 Distill Full Objective",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringDistill(draft, { tier: activeTier });
+          this.studioDistillPreview = result;
+          new Notice(`🧪 Distilled Objective preview (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Objective distill failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const prev = this.studioDistillPreview;
+      if (prev) {
+        const card = body.createDiv({ cls: "tpt-cc-studio2-card" });
+        card.createDiv({ cls: "tpt-cc-item-name", text: prev.title || "(Untitled)" });
+        if (prev.researchQuestion) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Inquiry: ${prev.researchQuestion}` });
+        }
+        if (prev.boundaryCriteria) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Boundary: ${prev.boundaryCriteria}` });
+        }
+        if (prev.lenses && prev.lenses.length) {
+          const lWrap = card.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const l of prev.lenses) {
+            lWrap.createSpan({
+              cls: "tpt-cc-badge",
+              text: l.slotHint ? `${l.name} [S${l.slotHint}]` : l.name,
+            });
+          }
+        }
+        if (prev.contextBrief) {
+          card.createDiv({ cls: "tpt-cc-muted", text: prev.contextBrief.slice(0, 260) + (prev.contextBrief.length > 260 ? "…" : "") });
+        }
+
+        const applyRow = card.createDiv({ cls: "tpt-cc-btn-row" });
+        const applyDraftBtn = applyRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-cta",
+          text: "✅ Apply to Draft",
+        });
+        applyDraftBtn.addEventListener("click", () => {
+          if (prev.title) draft.name = prev.title;
+          if (prev.researchQuestion) draft.objective = prev.researchQuestion;
+          if (prev.contextBrief) draft.contextBrief = prev.contextBrief;
+          if (prev.boundaryCriteria) draft.boundaryCriteria = prev.boundaryCriteria;
+          if (Array.isArray(prev.lenses) && prev.lenses.length) {
+            draft.lensEntries = prev.lenses.map((l) => ({ name: l.name, description: l.description || "" }));
+            draft.lenses = draft.lensEntries.map((l) => l.name);
+          }
+          new Notice("Populated draft fields — review and click Save Objective.");
+          this.render();
+        });
+
+        const applySaveBtn = applyRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+          text: "💾 Apply & Save",
+        });
+        applySaveBtn.addEventListener("click", async () => {
+          if (prev.title) draft.name = prev.title;
+          if (prev.researchQuestion) draft.objective = prev.researchQuestion;
+          if (prev.contextBrief) draft.contextBrief = prev.contextBrief;
+          if (prev.boundaryCriteria) draft.boundaryCriteria = prev.boundaryCriteria;
+          if (Array.isArray(prev.lenses) && prev.lenses.length) {
+            draft.lensEntries = prev.lenses.map((l) => ({ name: l.name, description: l.description || "" }));
+            draft.lenses = draft.lensEntries.map((l) => l.name);
+          }
+          await this.saveEditingObjective();
+        });
+      }
+    }
+
+    renderStudio2ScaffoldMode(body, draft, activeTier) {
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Click any chip to cycle grounded source options · Double-click a chip to type your own wording · Click 📌 to lock phrases before re-rolling unlocked blanks.",
+      });
+
+      const getPinnedMap = () => {
+        const map = {};
+        if (this.studioScaffoldState && this.studioScaffoldState.pinnedSlots) {
+          for (const [k, isLocked] of Object.entries(this.studioScaffoldState.pinnedSlots)) {
+            if (isLocked && this.studioScaffoldState.selected && this.studioScaffoldState.selected[k]) {
+              map[k] = this.studioScaffoldState.selected[k];
+            }
+          }
+        }
+        return map;
+      };
+
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const genBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy
+          ? "Building Scaffold…"
+          : this.studioScaffoldState
+          ? "🎲 Re-roll Unlocked Blanks"
+          : "🧩 Build Fill-in-Blank Scaffold",
+      });
+      genBtn.disabled = this.studioBusy;
+      genBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const pinnedSlots = getPinnedMap();
+          const { result, cfg } = await this.plugin.runAuthoringScaffold(draft, {
+            tier: activeTier,
+            pinnedSlots,
+          });
+          this.studioScaffoldState = result;
+          this.studioEditingBlankKey = "";
+          const pinCount = Object.keys(pinnedSlots).length;
+          new Notice(
+            pinCount > 0
+              ? `🎲 Re-rolled unlocked blanks while preserving ${pinCount} pinned slot${pinCount === 1 ? "" : "s"} (${cfg.model}).`
+              : `🧩 Built grounded fill-in-the-blank scaffold (${cfg.model}).`
+          );
+        } catch (e) {
+          new Notice(`Scaffold generation failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const sc = this.studioScaffoldState;
+      if (!sc) return;
+
+      const lockBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-cta",
+        text: "💾 Lock into Objective",
+      });
+      lockBtn.addEventListener("click", () => {
+        const assembled = CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected);
+        draft.objective = assembled;
+        if (sc.selected && sc.selected.boundary && !draft.boundaryCriteria) {
+          draft.boundaryCriteria = `Scoped to: ${sc.selected.boundary}`;
+        }
+        if (Array.isArray(sc.suggestedLenses) && sc.suggestedLenses.length && !(draft.lensEntries || []).filter((l) => l.name).length) {
+          draft.lensEntries = sc.suggestedLenses.map((l) => ({ name: l.name, description: l.description || "" }));
+          draft.lenses = draft.lensEntries.map((l) => l.name);
+        }
+        new Notice("💾 Locked scaffold wording into Research Objective draft.");
+        this.render();
+      });
+
+      const slotToChipKey = {
+        construct: "constructs",
+        mechanism: "mechanisms",
+        outcome: "outcomes",
+        boundary: "boundaries",
+      };
+
+      // Interactive Scaffold Sentence Box
+      const sentBox = body.createDiv({ cls: "tpt-cc-scaffold-sentence" });
+      for (const seg of sc.templateSegments || []) {
+        if (seg.type !== "blank") {
+          sentBox.createSpan({ text: seg.value || "" });
+          continue;
+        }
+        const sk = seg.slotKey || "construct";
+        const ck = slotToChipKey[sk] || "constructs";
+        const opts = Array.isArray(sc.chips?.[ck]) ? sc.chips[ck] : [];
+        const curVal = String(sc.selected?.[sk] || opts[0] || seg.label || sk);
+        const isPinned = Boolean(sc.pinnedSlots?.[sk]);
+
+        const chipWrap = sentBox.createSpan({
+          cls: `tpt-cc-blank-wrap${isPinned ? " is-pinned" : ""}`,
+        });
+
+        if (this.studioEditingBlankKey === sk) {
+          const inp = chipWrap.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-blank-input",
+            value: curVal,
+          });
+          const commitEdit = () => {
+            const val = String(inp.value || "").trim();
+            if (val) {
+              sc.selected[sk] = val;
+              if (!opts.some((o) => o.toLowerCase() === val.toLowerCase())) {
+                if (!Array.isArray(sc.chips[ck])) sc.chips[ck] = [];
+                sc.chips[ck].unshift(val);
+              }
+              sc.pinnedSlots[sk] = true; // Auto-pin custom scholar phrasing
+            }
+            this.studioEditingBlankKey = "";
+            this.render();
+          };
+          inp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              commitEdit();
+            } else if (ev.key === "Escape") {
+              this.studioEditingBlankKey = "";
+              this.render();
+            }
+          });
+          inp.addEventListener("blur", commitEdit);
+          setTimeout(() => {
+            inp.focus();
+            inp.select();
+          }, 10);
+        } else {
+          const chipBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-blank-chip${isPinned ? " is-pinned" : ""}`,
+            text: `[${seg.label || sk.toUpperCase()}: ${curVal} ↻]`,
+          });
+          setObsTip(
+            chipBtn,
+            `Click to cycle (${opts.length} options) · Double-click to type a custom phrase`
+          );
+          chipBtn.addEventListener("click", () => {
+            if (!opts.length) return;
+            const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+            const nextVal = opts[(curIdx + 1) % opts.length];
+            sc.selected[sk] = nextVal;
+            this.render();
+          });
+          chipBtn.addEventListener("dblclick", (ev) => {
+            ev.preventDefault();
+            this.studioEditingBlankKey = sk;
+            this.render();
+          });
+
+          const pinBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-pin-btn${isPinned ? " is-pinned" : ""}`,
+            text: isPinned ? "📌" : "○",
+          });
+          setObsTip(
+            pinBtn,
+            isPinned
+              ? `Pinned verbatim — click to unlock ${seg.label || sk} for re-rolling`
+              : `Pin ${seg.label || sk} verbatim so Re-roll only regenerates unlocked blanks`
+          );
+          pinBtn.addEventListener("click", () => {
+            sc.pinnedSlots[sk] = !isPinned;
+            this.render();
+          });
+        }
+      }
+
+      const previewLine = CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected);
+      body.createDiv({ cls: "tpt-cc-studio2-preview", text: `Preview: ${previewLine}` });
+    }
+
+    renderStudio2CritiqueMode(body, draft, activeTier) {
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Audits your Objective against attached sources, sibling armed Objectives, and corpus saturation — each finding includes a 1-click + Apply patch that bumps minor version (v1.0 → v1.1).",
+      });
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy ? "Running Diagnostic Critique…" : "🩺 Run Diagnostic Critique",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringCritique(draft, { tier: activeTier });
+          this.studioCritiqueResult = result;
+          this.studioAppliedCritiqueIds = new Set();
+          new Notice(`🩺 Diagnostic Critique ready (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Diagnostic Critique failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const crit = this.studioCritiqueResult;
+      if (!crit) return;
+
+      const sections = [
+        { key: "unaddressedConstructs", label: "🕳️ Unaddressed Source Constructs" },
+        { key: "ambiguities", label: "⚖️ Jingle-Jangle & Ambiguities" },
+        { key: "collisions", label: "🔀 Lens / Sibling Collisions" },
+        { key: "clarifications", label: "✨ Concrete Clarifications" },
+      ];
+      let totalItems = 0;
+      for (const sec of sections) {
+        const items = Array.isArray(crit[sec.key]) ? crit[sec.key] : [];
+        if (!items.length) continue;
+        totalItems += items.length;
+        const secWrap = body.createDiv({ cls: "tpt-cc-crit-section" });
+        secWrap.createDiv({ cls: "tpt-cc-field-label", text: `${sec.label} (${items.length})` });
+        for (const it of items) {
+          const card = secWrap.createDiv({ cls: "tpt-cc-studio2-card" });
+          const head = card.createDiv({ cls: "tpt-cc-field-head" });
+          const tl = head.createDiv({ cls: "tpt-cc-title-line" });
+          tl.createSpan({
+            cls: `tpt-cc-badge${it.severity === "high" ? " tpt-cc-badge-warn" : ""}`,
+            text: it.severity.toUpperCase(),
+          });
+          tl.createSpan({ cls: "tpt-cc-item-name", text: it.title });
+
+          const applied = this.studioAppliedCritiqueIds.has(it.id);
+          const applyBtn = head.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-mini-btn${applied ? " tpt-cc-btn-ok" : " tpt-cc-btn-cta"}`,
+            text: applied ? "✓ Applied" : it.patch?.label || "+ Apply to Objective",
+          });
+          applyBtn.disabled = applied;
+          applyBtn.addEventListener("click", () => {
+            const patched = CommandCenterCore.applyObjectiveCritiquePatch(draft, it.patch);
+            Object.assign(draft, patched);
+            this.studioAppliedCritiqueIds.add(it.id);
+            new Notice(`Applied patch — Objective bumped to v${draft.version}.`);
+            this.render();
+          });
+
+          if (it.rationale) card.createDiv({ cls: "tpt-cc-item-desc", text: it.rationale });
+          if (it.sourceCitation) card.createDiv({ cls: "tpt-cc-muted", text: `Source: ${it.sourceCitation}` });
+        }
+      }
+      if (totalItems === 0) {
+        body.createDiv({ cls: "tpt-cc-muted", text: "No issues flagged — Objective is cleanly grounded." });
+      }
+    }
+
+    renderStudio2NeotericMode(body, draft, activeTier, tierInfo) {
+      if (activeTier !== "frontier") {
+        const rec = body.createDiv({ cls: "tpt-cc-frontier-rec" });
+        rec.createSpan({
+          text: tierInfo.frontierConfigured
+            ? `💡 Recommended: switch to 🧠 Frontier (${tierInfo.frontier.model}) for deeper contrarian & cross-disciplinary avenues.`
+            : "💡 Tip: configure an optional 🧠 Frontier model in Settings for deepest Neoteric synthesis (Standard works fine too).",
+        });
+        if (tierInfo.frontierConfigured) {
+          const swBtn = rec.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-frontier",
+            text: "Use 🧠 Frontier",
+          });
+          swBtn.addEventListener("click", () => {
+            this.studioTier = "frontier";
+            this.render();
+          });
+        }
+      }
+
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-frontier",
+        text: this.studioBusy ? "Synthesizing Neoteric Avenues…" : "⚡ Generate Neoteric Avenues",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringNeoteric(draft, { tier: activeTier });
+          this.studioNeotericResult = result;
+          this.studioForkedNeotericIds = new Set();
+          new Notice(`⚡ Generated ${(result.avenues || []).length} Neoteric avenue(s) (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Neoteric Spark failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const neo = this.studioNeotericResult;
+      if (!neo || !Array.isArray(neo.avenues) || !neo.avenues.length) return;
+
+      for (const av of neo.avenues) {
+        const card = body.createDiv({ cls: "tpt-cc-studio2-card" });
+        const head = card.createDiv({ cls: "tpt-cc-field-head" });
+        head.createSpan({ cls: "tpt-cc-item-name", text: `⚡ ${av.title}` });
+        const isForked = this.studioForkedNeotericIds.has(av.id);
+        const forkBtn = head.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mini-btn${isForked ? " tpt-cc-btn-ok" : " tpt-cc-btn-frontier"}`,
+          text: isForked ? "✓ Forked to Objectives" : "🧬 Fork as Experimental Objective",
+        });
+        forkBtn.disabled = isForked;
+        forkBtn.addEventListener("click", async () => {
+          forkBtn.disabled = true;
+          try {
+            await this.plugin.saveForkedNeotericObjective(av, draft);
+            this.studioForkedNeotericIds.add(av.id);
+            this.render();
+          } catch (e) {
+            new Notice(`Fork failed: ${e.message}`);
+            forkBtn.disabled = false;
+          }
+        });
+
+        if (av.conventionalAssumption) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Conventional Assumption: ${av.conventionalAssumption}` });
+        }
+        if (av.neotericInversion) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Neoteric Inversion: ${av.neotericInversion}` });
+        }
+        if (av.groundingCitations && av.groundingCitations.length) {
+          const cRow = card.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const cit of av.groundingCitations) {
+            cRow.createSpan({ cls: "tpt-cc-badge", text: cit });
+          }
+        }
+        if (av.experimentalLenses && av.experimentalLenses.length) {
+          card.createDiv({
+            cls: "tpt-cc-muted",
+            text: `Experimental Lenses: ${av.experimentalLenses.map((l) => l.name).join(" · ")}`,
+          });
+        }
+      }
     }
 
     async saveEditingObjective() {
@@ -22198,6 +24311,20 @@ function createCommandCenterViewClass(deps) {
           setObsTip(rrBtn, "Open Batch Triage pre-targeted for regeneration / re-synthesis");
           rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(primaryAsset));
 
+          const mdAssetInRun = run.assets.find((a) => a.ext === ".md");
+          if (mdAssetInRun) {
+            const histBtn = actRow.createEl("button", {
+              cls: "tpt-cc-mini-btn",
+              text: mdAssetInRun.runCount > 0 ? `🕰️ ${mdAssetInRun.latestRunVersion || `v${mdAssetInRun.runCount}`}` : "🕰️ History",
+            });
+            setObsTip(histBtn, "Open Run History Timeline, Side-by-Side Diff & Surgical Pass-2 Re-Synthesize");
+            histBtn.addEventListener("click", () =>
+              this.plugin.openRunHistoryDiffModal(mdAssetInRun.path, {
+                onUpdated: () => this.refreshDataAndRender({ rescanVault: true }),
+              })
+            );
+          }
+
           if (isExpanded) {
             for (const child of run.assets) {
               this.renderFlatAssetRow(tbody, child, { isSubrow: true, showLinkedCol: true });
@@ -22237,6 +24364,13 @@ function createCommandCenterViewClass(deps) {
       if (isSubrow) tl.createSpan({ cls: "tpt-cc-sub-indent", text: "↳" });
       tl.createSpan({ cls: "tpt-cc-item-name", text: asset.fileName || asset.title });
       if (asset.ext) tl.createSpan({ cls: "tpt-cc-item-id", text: asset.ext });
+      if (asset.runCount > 0) {
+        const verPill = tl.createSpan({
+          cls: `tpt-cc-badge${asset.latestRunTier === "frontier" ? " tpt-cc-badge-frontier" : " tpt-cc-badge-accent"}`,
+          text: `🕰️ ${asset.latestRunVersion || `v${asset.runCount}`} (${asset.runCount})`,
+        });
+        setObsTip(verPill, `${asset.runCount} immutable tpt-run-v1 provenance record(s)`);
+      }
       if (asset.isSuperseded) {
         const sup = tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: "● Superseded" });
         setObsTip(sup, "An updated run of this same output exists — safe candidate to Archive or Trash");
@@ -22281,6 +24415,16 @@ function createCommandCenterViewClass(deps) {
         const rrBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄" });
         setObsTip(rrBtn, "Re-Run / Re-Synthesize in Batch Triage");
         rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(asset));
+      }
+
+      if (asset.ext === ".md") {
+        const histBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🕰️" });
+        setObsTip(histBtn, "Run History, Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesize");
+        histBtn.addEventListener("click", () =>
+          this.plugin.openRunHistoryDiffModal(asset.path, {
+            onUpdated: () => this.refreshDataAndRender({ rescanVault: true }),
+          })
+        );
       }
     }
   }
@@ -22327,6 +24471,7 @@ const SECRET_IDS = {
   gemini: "taxonomy-pdf-triage-gemini",
   anthropic: "taxonomy-pdf-triage-anthropic",
   openai: "taxonomy-pdf-triage-openai",
+  frontier: "taxonomy-pdf-triage-frontier",
   zotero: "taxonomy-pdf-triage-zotero",
 };
 
@@ -22387,6 +24532,14 @@ const DEFAULT_SETTINGS = {
   workspaceSnapshots: [],
   savedPalettes: [],
   activeStudyPackId: "",
+  // v1.15.0 Dual-Tier Frontier Reasoning Model & Run Provenance Ledger
+  frontierEnabled: false,
+  frontierProvider: "gemini",
+  frontierModel: "",
+  frontierApiKey: "",
+  frontierBaseUrl: "",
+  defaultHighCognitionTier: "bulk", // "bulk" | "frontier"
+  runLedger: {},
   // Markdown AI Semantic Highlighting ("Zing" + Batch .md Triage)
   mdHighlightStyle: "layered", // "layered" | "highlight" | "text" | "underline"
   mdHighlightDensity: "balanced", // "sparse" | "balanced" | "thorough"
@@ -26386,6 +28539,22 @@ class BatchTriageModal extends Modal {
               await this.plugin.hydrateNoteFrontmatter(summaryNoteFile, mRow);
             } catch (_) {}
           }
+          if (summaryNoteFile instanceof TFile) {
+            try {
+              await this.plugin.recordRunLedgerForFile(summaryNoteFile, {
+                plan,
+                synthesis,
+                taxonomy,
+                cfg,
+                modelTier: cfg.tier || "bulk",
+                activeProfiles,
+                readingTier: tier,
+                audit,
+                pass2Only: isResynth,
+                outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+              });
+            } catch (_) {}
+          }
           reportItems.push(pdfReportItem);
         } catch (err) {
           if (this.cancelled || /cancelled/i.test(err?.message || "")) {
@@ -27026,6 +29195,158 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           } finally {
             b.setDisabled(false);
             b.setButtonText("Test connection");
+          }
+        })
+      );
+
+    // ── Dual-Tier Frontier Reasoning Model (Collapsible, Optional) ─────────
+    const frontierDetails = containerEl.createEl("details", { cls: "tpt-frontier-details" });
+    if (this.plugin.settings.frontierEnabled) frontierDetails.open = true;
+    const frontierSum = frontierDetails.createEl("summary", {
+      cls: "tpt-frontier-summary",
+      text: `🧠 Frontier Reasoning Model (Dual-Tier Escalation) — ${
+        this.plugin.settings.frontierEnabled && this.plugin.settings.frontierModel
+          ? `${this.plugin.settings.frontierProvider || this.plugin.settings.provider} · ${this.plugin.settings.frontierModel}`
+          : "Optional (Standard model used by default)"
+      }`,
+    });
+    setObsTip(
+      frontierSum,
+      "Keep a fast, inexpensive model for bulk Pass 1 PDF scanning and escalate on demand to a frontier reasoning model for Diagnostic Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis."
+    );
+    const fBody = frontierDetails.createDiv({ cls: "tpt-frontier-body" });
+
+    new Setting(fBody)
+      .setName("Enable Frontier reasoning tier")
+      .setDesc("Unlocks live ⚡ Standard | 🧠 Frontier escalation pills in Authoring Studio 2.0 and Surgical Pass-2 Re-Synthesis. Automatically falls back to your Standard model if unconfigured.")
+      .addToggle((tg) =>
+        tg.setValue(Boolean(this.plugin.settings.frontierEnabled)).onChange(async (v) => {
+          this.plugin.settings.frontierEnabled = v;
+          await this.plugin.saveSettings();
+          this.display();
+        })
+      );
+
+    new Setting(fBody)
+      .setName("Frontier provider")
+      .setDesc("Same provider as Standard inherits your primary API key automatically when Frontier API key is left blank.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("gemini", "Google Gemini API")
+          .addOption("anthropic", "Anthropic Claude API")
+          .addOption("openai", "OpenAI-compatible / Local Ollama / OpenRouter / Groq")
+          .setValue(this.plugin.settings.frontierProvider || this.plugin.settings.provider || "gemini")
+          .onChange(async (v) => {
+            this.plugin.settings.frontierProvider = v;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    const fProv = this.plugin.settings.frontierProvider || this.plugin.settings.provider || "gemini";
+    new Setting(fBody)
+      .setName("Frontier model ID")
+      .setDesc("e.g., gemini-3.5-pro, claude-opus-4-6, o3, or a larger local Ollama model.")
+      .addText((t) =>
+        t
+          .setPlaceholder(
+            fProv === "anthropic"
+              ? "claude-opus-4-6"
+              : fProv === "openai"
+              ? "o3 or qwen2.5:32b"
+              : "gemini-3.5-pro"
+          )
+          .setValue(this.plugin.settings.frontierModel || "")
+          .onChange(async (v) => {
+            this.plugin.settings.frontierModel = v.trim();
+            await this.plugin.saveSettings();
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("↻ Fetch models").onClick(async () => {
+          b.setDisabled(true);
+          try {
+            const list = await this.plugin.fetchLiveModelsForTier("frontier");
+            if (!list.length) {
+              new Notice("No compatible models returned by Frontier endpoint.");
+            } else {
+              new SimpleItemPickerModal(
+                this.app,
+                list.map((m) => ({ id: m.id, label: m.label === m.id ? m.id : `${m.id} — ${m.label}` })),
+                "Select a Frontier reasoning model…",
+                async (chosen) => {
+                  this.plugin.settings.frontierModel = chosen.id;
+                  this.plugin.settings.frontierEnabled = true;
+                  await this.plugin.saveSettings();
+                  this.display();
+                  new Notice(`Selected Frontier model: ${chosen.id}`);
+                }
+              ).open();
+            }
+          } catch (e) {
+            new Notice(`Fetch Frontier models failed: ${e.message}`);
+          } finally {
+            b.setDisabled(false);
+          }
+        })
+      );
+
+    new Setting(fBody)
+      .setName("Frontier API key (optional when matching primary provider)")
+      .setDesc("Stored in Obsidian secretStorage when available. Leave blank to inherit your primary key for the same provider.")
+      .addText((t) => {
+        t.inputEl.type = "password";
+        t.setPlaceholder("Leave blank to inherit primary provider key")
+          .setValue(this.plugin.getSecret(SECRET_IDS.frontier, "frontierApiKey"))
+          .onChange(async (v) => {
+            await this.plugin.setSecret(SECRET_IDS.frontier, "frontierApiKey", v.trim());
+          });
+      });
+
+    if (fProv === "openai") {
+      new Setting(fBody)
+        .setName("Frontier Base URL (optional when matching primary)")
+        .setDesc("Example: https://api.openai.com/v1, https://openrouter.ai/api/v1, or http://localhost:11434/v1")
+        .addText((t) =>
+          t
+            .setPlaceholder(this.plugin.settings.openaiBaseURL || "http://localhost:11434/v1")
+            .setValue(this.plugin.settings.frontierBaseUrl || "")
+            .onChange(async (v) => {
+              this.plugin.settings.frontierBaseUrl = v.trim();
+              await this.plugin.saveSettings();
+            })
+        );
+    }
+
+    new Setting(fBody)
+      .setName("Default tier for high-cognition actions")
+      .setDesc("Choose whether Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis default to ⚡ Standard or 🧠 Frontier.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("bulk", "⚡ Standard (Fast Bulk Model)")
+          .addOption("frontier", "🧠 Frontier (Reasoning Escalation)")
+          .setValue(this.plugin.settings.defaultHighCognitionTier || "bulk")
+          .onChange(async (v) => {
+            this.plugin.settings.defaultHighCognitionTier = v === "frontier" ? "frontier" : "bulk";
+            await this.plugin.saveSettings();
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("Test Frontier").onClick(async () => {
+          b.setDisabled(true);
+          b.setButtonText("Testing…");
+          try {
+            const info = await this.plugin.testConnectionForTier("frontier");
+            new Notice(
+              info.fallbackUsed
+                ? `Frontier fallback active (${info.fallbackReason}) — verified Standard model ${info.model}.`
+                : `🧠 Frontier connection succeeded (${info.provider} · ${info.model}).`
+            );
+          } catch (e) {
+            new Notice(`Frontier test failed: ${e.message}`);
+          } finally {
+            b.setDisabled(false);
+            b.setButtonText("Test Frontier");
           }
         })
       );
@@ -27957,6 +30278,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           return;
         }
         this.openBatchTriageModal([md], `📝 Triage Note: ${md.basename}`, { modeHint: "inline-only" });
+      },
+    });
+
+    this.addCommand({
+      id: "open-run-history-active-note",
+      name: "🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesize (Active Note)…",
+      callback: () => {
+        const md = this.getActiveMarkdownFile();
+        if (!md) {
+          new Notice("Open a triaged Markdown note first.");
+          return;
+        }
+        this.openRunHistoryDiffModal(md);
       },
     });
 
@@ -29409,29 +31743,39 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return res;
   }
 
-  getLlmConfig() {
-    const provider = this.settings.provider || "gemini";
-    if (provider === "gemini") {
-      return {
-        provider: "gemini",
-        apiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
-        model: this.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL,
-      };
-    }
-    if (provider === "anthropic") {
-      return {
-        provider: "anthropic",
-        apiKey: this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"),
-        model: this.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL,
-      };
-    }
-    return {
-      provider: "openai",
-      baseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
-      apiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
-      model: this.settings.openaiModel || "qwen2.5:7b",
-      jsonMode: !!this.settings.openaiJsonMode,
+  getTierLlmConfig(requestedTier = "bulk") {
+    const rawSettings = {
+      provider: this.settings.provider || "gemini",
+      geminiModel: this.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL,
+      geminiApiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
+      anthropicModel: this.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL,
+      anthropicApiKey: this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"),
+      openaiBaseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
+      openaiModel: this.settings.openaiModel || "qwen2.5:7b",
+      openaiApiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
+      openaiJsonMode: !!this.settings.openaiJsonMode,
+      frontierEnabled: Boolean(this.settings.frontierEnabled),
+      frontierProvider: this.settings.frontierProvider || this.settings.provider || "gemini",
+      frontierModel: String(this.settings.frontierModel || "").trim(),
+      frontierApiKey: this.getSecret(SECRET_IDS.frontier, "frontierApiKey"),
+      frontierBaseUrl: String(this.settings.frontierBaseUrl || "").trim(),
     };
+    return CommandCenterCore.resolveModelTierConfig(rawSettings, requestedTier);
+  }
+
+  getFrontierTierInfo() {
+    const bulk = this.getTierLlmConfig("bulk");
+    const frontier = this.getTierLlmConfig("frontier");
+    return {
+      bulk,
+      frontier,
+      frontierConfigured: Boolean(frontier.isEscalated && !frontier.fallbackUsed),
+      defaultHighCognitionTier: this.settings.defaultHighCognitionTier === "frontier" && frontier.isEscalated ? "frontier" : "bulk",
+    };
+  }
+
+  getLlmConfig(requestedTier = "bulk") {
+    return this.getTierLlmConfig(requestedTier);
   }
 
   ensureLlmReady(cfg) {
@@ -29441,18 +31785,44 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (cfg.provider === "anthropic" && !cfg.apiKey) {
       throw new Error("Set your Anthropic API key in Taxonomy PDF Triage settings first.");
     }
-    if (cfg.provider === "openai" && !cfg.baseURL) {
+    if (cfg.provider === "openai" && !cfg.baseURL && !cfg.baseUrl) {
       throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
     }
   }
 
   async fetchLiveModels() {
-    const cfg = this.getLlmConfig();
+    const cfg = this.getLlmConfig("bulk");
+    return TriageCore.listProviderModels(cfg, httpObsidian);
+  }
+
+  async fetchLiveModelsForTier(tier = "frontier") {
+    const fProv = this.settings.frontierProvider || this.settings.provider || "gemini";
+    const resolved = this.getTierLlmConfig(tier);
+    const cfg = {
+      provider: fProv,
+      apiKey:
+        this.getSecret(SECRET_IDS.frontier, "frontierApiKey") ||
+        (fProv === "gemini"
+          ? this.getSecret(SECRET_IDS.gemini, "geminiApiKey")
+          : fProv === "anthropic"
+          ? this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey")
+          : this.getSecret(SECRET_IDS.openai, "openaiApiKey")),
+      baseURL:
+        String(this.settings.frontierBaseUrl || "").trim() ||
+        resolved.baseURL ||
+        this.settings.openaiBaseURL ||
+        "http://localhost:11434/v1",
+      model: String(this.settings.frontierModel || resolved.model || "").trim(),
+    };
     return TriageCore.listProviderModels(cfg, httpObsidian);
   }
 
   async testConnection() {
-    const cfg = this.getLlmConfig();
+    return this.testConnectionForTier("bulk");
+  }
+
+  async testConnectionForTier(tier = "bulk") {
+    const cfg = this.getTierLlmConfig(tier);
     this.ensureLlmReady(cfg);
     const tinyPrompt = {
       system: "Return valid JSON only.",
@@ -29464,6 +31834,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       },
     };
     await TriageCore.callLLM(cfg, tinyPrompt, httpObsidian);
+    return cfg;
   }
 
   // ── Target Resolution (Vault PDFs + ZotFlow + ZotLit) ─────────────────────
@@ -30000,9 +32371,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const offline = VisualBookCore.extractMarkdownHighlightsForOfflineBook(rawContent, taxonomy, {
         fallbackLinkUrl: `[[${mdFile.path}]]`,
       });
+      const offlineGroups = Array.isArray(offline) ? offline : offline?.groups || [];
       const reusedHl = [];
       let idx = 1;
-      for (const grp of offline.groups || []) {
+      for (const grp of offlineGroups) {
         for (const q of grp.quotes || []) {
           reusedHl.push({
             id: `m${idx++}`,
@@ -30167,6 +32539,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       await this.app.vault.process(mdFile, (cur) => TriageCore.upsertSummaryBlock(cur, mdSummary));
       wroteSummary = true;
+      try {
+        const mdTier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: plan.audit, taxonomy });
+        await this.recordRunLedgerForFile(mdFile, {
+          plan,
+          synthesis,
+          taxonomy,
+          cfg,
+          modelTier: cfg.tier || "bulk",
+          activeProfiles,
+          readingTier: mdTier,
+          audit: plan.audit,
+          pass2Only: isResynth,
+          summaryBlock: mdSummary,
+          outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+        });
+      } catch (_) {}
     }
 
     const bySlot = {};
@@ -30715,7 +33103,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
 
           if (action !== "visual-book-only") {
-            await this.emitVaultSummary({
+            const writtenFile = await this.emitVaultSummary({
               pdfFile,
               activeNote,
               plan,
@@ -30729,6 +33117,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+            if (writtenFile instanceof TFile) {
+              try {
+                const tier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: finalAudit, taxonomy });
+                await this.recordRunLedgerForFile(writtenFile, {
+                  plan,
+                  synthesis,
+                  taxonomy,
+                  cfg,
+                  modelTier: cfg.tier || "bulk",
+                  activeProfiles,
+                  readingTier: tier,
+                  audit: finalAudit,
+                  pass2Only: false,
+                  outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+                });
+              } catch (_) {}
+            }
           }
           if (exportAdvisorBriefHtml) {
             try {
@@ -31128,7 +33533,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
 
           if (action !== "visual-book-only") {
-            await this.emitZoteroSummary({
+            const writtenZFile = await this.emitZoteroSummary({
               zCtx,
               attKey,
               libPrefix,
@@ -31147,6 +33552,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+            if (writtenZFile instanceof TFile) {
+              try {
+                const tier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: finalAudit, taxonomy });
+                await this.recordRunLedgerForFile(writtenZFile, {
+                  plan,
+                  synthesis,
+                  taxonomy,
+                  cfg,
+                  modelTier: cfg.tier || "bulk",
+                  activeProfiles,
+                  readingTier: tier,
+                  audit: finalAudit,
+                  pass2Only: false,
+                  outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+                });
+              } catch (_) {}
+            }
             if (action === "apply" && canPushHighlights) {
               new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
             }
@@ -31532,7 +33954,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const companionPath = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
     const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
 
-    await this.writeSummaryToDestination({
+    return this.writeSummaryToDestination({
       destination,
       activeNote,
       companionPath,
@@ -33158,6 +35580,18 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         archivedCount++;
         if (!includeArchived) continue;
       }
+      const ledgerArr = this.settings.runLedger && Array.isArray(this.settings.runLedger[pathNorm])
+        ? this.settings.runLedger[pathNorm]
+        : [];
+      if (ledgerArr.length > 0) {
+        classified.runCount = ledgerArr.length;
+        classified.latestRunVersion = ledgerArr[ledgerArr.length - 1].version || `v${ledgerArr.length}`;
+        classified.latestRunTier = ledgerArr[ledgerArr.length - 1].modelTier || "bulk";
+      } else {
+        classified.runCount = 0;
+        classified.latestRunVersion = "";
+        classified.latestRunTier = "";
+      }
       rawAssets.push(classified);
     }
 
@@ -33791,6 +36225,893 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (chosen && chosen.file && typeof onChoose === "function") onChoose(chosen.file);
       }
     ).open();
+  }
+
+  // ── v1.15.0 Run Provenance Ledger (`tpt-run-v1`) & Surgical Pass-2 Re-Synthesis ──
+
+  computePaletteHash(taxonomy) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : CommandCenterCore.DEFAULT_SLOTS)
+      .map((s) => ({ num: String(s.num), hex: String(s.hex || "").toUpperCase(), label: String(s.label || "") }));
+    return CommandCenterCore.fnv1aHash(JSON.stringify(slots));
+  }
+
+  extractLensHitsFromSynthesis(synthesis) {
+    const out = [];
+    const seen = new Set();
+    const push = (name) => {
+      const s = String(name || "").trim();
+      if (!s || seen.has(s.toLowerCase())) return;
+      seen.add(s.toLowerCase());
+      out.push(s);
+    };
+    const blocks = Array.isArray(synthesis?.projectConnectionsList)
+      ? synthesis.projectConnectionsList
+      : synthesis?.projectConnections
+      ? [synthesis.projectConnections]
+      : [];
+    for (const blk of blocks) {
+      for (const it of Array.isArray(blk?.items) ? blk.items : []) {
+        if (it && it.lens) push(it.lens);
+      }
+    }
+    return out;
+  }
+
+  mergeRunHistories(indexRuns, noteRuns) {
+    const map = new Map();
+    const order = [];
+    const pushAll = (arr) => {
+      for (const r of Array.isArray(arr) ? arr : []) {
+        if (!r || typeof r !== "object") continue;
+        const norm = CommandCenterCore.createRunLedgerEntry(r);
+        if (!map.has(norm.runId)) {
+          map.set(norm.runId, norm);
+          order.push(norm.runId);
+        } else {
+          // Prefer entry with richer summarySnapshot
+          const prev = map.get(norm.runId);
+          if (!prev.summarySnapshot && norm.summarySnapshot) map.set(norm.runId, norm);
+        }
+      }
+    };
+    pushAll(noteRuns);
+    pushAll(indexRuns);
+    return order
+      .map((id) => map.get(id))
+      .sort((a, b) => {
+        const va = parseInt(String(a.version || "v0").replace(/^v/i, ""), 10) || 0;
+        const vb = parseInt(String(b.version || "v0").replace(/^v/i, ""), 10) || 0;
+        return va - vb || String(a.timestampISO || "").localeCompare(String(b.timestampISO || ""));
+      });
+  }
+
+  async getRunHistoryForFile(fileOrPath) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : typeof fileOrPath === "string"
+        ? this.app.vault.getAbstractFileByPath(fileOrPath)
+        : fileOrPath && fileOrPath.path
+        ? this.app.vault.getAbstractFileByPath(fileOrPath.path)
+        : null;
+    const key = file ? normalizePath(file.path) : normalizePath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    const indexRuns =
+      this.settings.runLedger && key && Array.isArray(this.settings.runLedger[key])
+        ? this.settings.runLedger[key]
+        : [];
+    let noteRuns = [];
+    if (file instanceof TFile && this.app?.vault?.cachedRead) {
+      try {
+        const content = await this.app.vault.cachedRead(file);
+        noteRuns = CommandCenterCore.parseRunLedgerBlock(content);
+      } catch (_) {}
+    }
+    return this.mergeRunHistories(indexRuns, noteRuns);
+  }
+
+  async recordRunLedgerForFile(
+    noteFile,
+    {
+      plan = null,
+      synthesis = null,
+      taxonomy = null,
+      cfg = null,
+      modelTier = "bulk",
+      activeProfiles = [],
+      readingTier = "",
+      audit = null,
+      pass2Only = false,
+      outputAssets = [],
+      summaryBlock = "",
+      restoredFromRunId = "",
+    } = {}
+  ) {
+    if (!(noteFile instanceof TFile)) return null;
+    const pathKey = normalizePath(noteFile.path);
+    const tax = taxonomy || this.resolveActiveTaxonomy();
+    const resolvedCfg = cfg || this.getLlmConfig(modelTier);
+    const existing = await this.getRunHistoryForFile(noteFile);
+
+    let capturedBlock = String(summaryBlock || "").trim();
+    if (!capturedBlock && this.app?.vault?.cachedRead) {
+      try {
+        const curText = await this.app.vault.cachedRead(noteFile);
+        const startIdx = curText.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->");
+        const endIdx = curText.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_END -->");
+        if (startIdx !== -1 && endIdx > startIdx) {
+          capturedBlock = curText.slice(startIdx, endIdx + "<!-- TAXONOMY_TRIAGE_SUMMARY_END -->".length);
+        }
+      } catch (_) {}
+    }
+
+    const bySlot = (plan && plan.stats && plan.stats.bySlot) || (audit && audit.bySlot) || {};
+    if (!Object.keys(bySlot).length && plan && Array.isArray(plan.highlights)) {
+      for (const h of plan.highlights) {
+        if (h && h.slot != null) {
+          const k = String(h.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    }
+
+    const entryInput = {
+      provider: resolvedCfg.provider || "",
+      model: resolvedCfg.model || "",
+      modelTier: resolvedCfg.tier || modelTier || "bulk",
+      paletteHash: this.computePaletteHash(tax),
+      objectiveSnapshots: (Array.isArray(activeProfiles) ? activeProfiles : []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        version: p.version || "1.0",
+        color: p.color,
+      })),
+      pass1Verified: Array.isArray(plan?.highlights) ? plan.highlights.length : Number(audit?.verified || 0),
+      pass1Dropped: Array.isArray(plan?.skipped) ? plan.skipped.length : Number(audit?.skipped || 0),
+      bySlot,
+      readingTier: readingTier || "",
+      thesis: String(synthesis?.thesis || "").trim(),
+      lensHits: this.extractLensHitsFromSynthesis(synthesis),
+      auditHealth: audit ? audit.summaryBadge || audit.status || "" : "",
+      outputAssets,
+      pass2Only: Boolean(pass2Only),
+      restoredFromRunId: restoredFromRunId || undefined,
+      summarySnapshot:
+        capturedBlock || synthesis?.thesis
+          ? {
+              thesis: String(synthesis?.thesis || "").trim(),
+              summaryBlock: capturedBlock,
+              projectConnectionsList: Array.isArray(synthesis?.projectConnectionsList)
+                ? synthesis.projectConnectionsList
+                : [],
+            }
+          : undefined,
+    };
+
+    const nextRuns = CommandCenterCore.appendRunLedgerEntry(existing, entryInput);
+    const latestEntry = nextRuns[nextRuns.length - 1];
+
+    // Upsert compact ledger comment into the note (outside SUMMARY_START/END so summary upserts preserve it!)
+    if (this.app?.vault?.process) {
+      await this.app.vault.process(noteFile, (cur) => CommandCenterCore.upsertRunLedgerBlock(cur, nextRuns));
+    }
+
+    // Store in compact plugin index (capped at 250 papers)
+    if (!this.settings.runLedger || typeof this.settings.runLedger !== "object") {
+      this.settings.runLedger = {};
+    }
+    this.settings.runLedger[pathKey] = nextRuns;
+    const keys = Object.keys(this.settings.runLedger);
+    if (keys.length > 250) {
+      for (const oldKey of keys.slice(0, keys.length - 250)) {
+        delete this.settings.runLedger[oldKey];
+      }
+    }
+    await this.saveSettings();
+    return latestEntry;
+  }
+
+  async estimatePass2SavingsForFile(fileOrPath) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      return CommandCenterCore.estimatePass2TokenSavings(0, 0);
+    }
+    const content = await this.app.vault.cachedRead(file);
+    const taxonomy = this.resolveActiveTaxonomy();
+    const groupsRaw = VisualBookCore.extractMarkdownHighlightsForOfflineBook(content, taxonomy, {
+      fallbackLinkUrl: `[[${file.path}]]`,
+    });
+    const groups = Array.isArray(groupsRaw) ? groupsRaw : groupsRaw?.groups || [];
+    let quotesChars = 0;
+    let quoteCount = 0;
+    for (const g of groups) {
+      for (const q of g.quotes || []) {
+        quotesChars += String(q.text || "").length + String(q.reason || "").length;
+        quoteCount++;
+      }
+    }
+    // Estimate original full-PDF Pass 1 text size conservatively (~42k chars typical 15-page PDF or 6× quote text)
+    const estPass1Chars = Math.max(content.length * 2, quotesChars * 7, quoteCount > 0 ? 36000 : 0);
+    const est = CommandCenterCore.estimatePass2TokenSavings(estPass1Chars, quotesChars);
+    return Object.assign({}, est, { quoteCount });
+  }
+
+  async runSurgicalPass2Resynthesis(
+    fileOrPath,
+    { tier = "bulk", regenerateVisuals = false, activeProfileIds = null } = {}
+  ) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      throw new Error("Target triaged note not found in vault.");
+    }
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    if (cfg.fallbackUsed) {
+      new Notice(`⚡ ${cfg.fallbackReason}`);
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    const rawContent = await this.app.vault.read(file);
+    const fmCache = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
+    const sourcePdfRaw = String(fmCache["source-pdf"] || "").trim();
+    const pdfMatch = /\[\[([^\]]+?)\]\]/.exec(sourcePdfRaw);
+    const linkedPdfPath = pdfMatch ? pdfMatch[1].split("|")[0].trim() : "";
+    const linkedPdfFile = linkedPdfPath ? this.app.vault.getAbstractFileByPath(linkedPdfPath) : null;
+
+    const groupsRaw = VisualBookCore.extractMarkdownHighlightsForOfflineBook(rawContent, taxonomy, {
+      fallbackLinkUrl: linkedPdfPath ? `[[${linkedPdfPath}]]` : `[[${file.path}]]`,
+    });
+    const groups = Array.isArray(groupsRaw) ? groupsRaw : groupsRaw?.groups || [];
+    const highlights = [];
+    const bySlot = {};
+    let idx = 0;
+    for (const g of groups) {
+      const slotNum = String(g.slot?.num || "1");
+      if (!/^[1-9]$/.test(slotNum)) continue;
+      for (const q of g.quotes || []) {
+        const pageNum = Math.max(1, parseInt(String(q.pageLabel || "1").replace(/[^\d]/g, ""), 10) || 1);
+        idx++;
+        highlights.push({
+          id: `reuse_${idx}`,
+          slot: slotNum,
+          pageIndex: pageNum - 1,
+          pageLabel: q.pageLabel || String(pageNum),
+          text: q.text,
+          reason: q.reason || "",
+          rects: [],
+          sortIndex: "",
+        });
+        bySlot[slotNum] = (bySlot[slotNum] || 0) + 1;
+      }
+    }
+    if (!highlights.length) {
+      throw new Error("No existing verified Pass 1 highlights found in this note to re-synthesize.");
+    }
+
+    const maxPage = highlights.reduce((m, h) => Math.max(m, (h.pageIndex || 0) + 1), 0);
+    const plan = {
+      pagesScanned: maxPage,
+      chunks: 0,
+      highlights,
+      skipped: [],
+      takeaways: [],
+      reusedExisting: true,
+      stats: { verified: highlights.length, skipped: 0, bySlot, droppedTakeaways: 0, autoHealedChunks: 0 },
+    };
+
+    const activeProfiles = Array.isArray(activeProfileIds)
+      ? this.getActiveResearchProfiles(activeProfileIds)
+      : this.getActiveResearchProfiles();
+    const includeSlots = (taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num));
+    const docTitle = file.basename.replace(/\s*AI Taxonomy Summary$/i, "").trim() || file.basename;
+
+    const synthesis = await this.runOptionalSynthesis({
+      cfg,
+      title: docTitle,
+      plan,
+      taxonomy,
+      includeSlots,
+      activeProfiles,
+      quiet: true,
+    });
+    const audit = TriageCore.auditTriagePlan(plan, { taxonomy, synthesis, activeProfiles });
+    plan.audit = audit;
+    const readingTier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy });
+
+    this.syncBodyCssVars(
+      synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles
+    );
+
+    const linkFor = (h) => {
+      if (linkedPdfFile instanceof TFile && this.app.fileManager?.generateMarkdownLink) {
+        return this.app.fileManager.generateMarkdownLink(
+          linkedPdfFile,
+          file.path,
+          `#page=${h.pageIndex + 1}`,
+          `p. ${h.pageLabel}`
+        );
+      }
+      return linkedPdfPath
+        ? `[[${linkedPdfPath}#page=${h.pageIndex + 1}|p. ${h.pageLabel}]]`
+        : `[[${file.path}|p. ${h.pageLabel || "Note"}]]`;
+    };
+
+    let visualLinks = [];
+    if (regenerateVisuals) {
+      const noteMeta = this.extractMetadataFromNote(file, docTitle);
+      const vbInput = VisualBookCore.buildVisualBookFromPlan({
+        plan,
+        taxonomy,
+        title: noteMeta.title || docTitle,
+        subtitle: noteMeta.subtitle || file.path,
+        citekey: noteMeta.citekey,
+        citation: noteMeta.citation,
+        sourceNotePath: file.path,
+        pdfPath: linkedPdfPath || "",
+        zoteroParentKey: noteMeta.zoteroKey || "",
+        zoteroLibPath: "library",
+        thesis: synthesis.thesis,
+        modelLabel: `${cfg.provider} (${cfg.model})`,
+        dateISO: new Date().toISOString().slice(0, 10),
+        diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+        projectConnections: synthesis.projectConnections,
+        projectConnectionsList: synthesis.projectConnectionsList,
+        taxonomyKeySlots: taxonomy.slots,
+        objectiveBriefs: activeProfiles,
+        includeTaxonomyKey: Boolean(this.settings.visualBookIncludeTaxonomyKey),
+        includeObjectiveBrief: Boolean(this.settings.visualBookIncludeObjectiveBrief),
+        includeSlots,
+        linkFor,
+      });
+      const vbRes = await this.generateAndSaveVisualBook({
+        vbInput,
+        layout: this.settings.visualBookLayout || "bento",
+        theme: this.settings.visualBookTheme || "auto",
+        includeTaxonomyKey: Boolean(this.settings.visualBookIncludeTaxonomyKey),
+        includeObjectiveBrief: Boolean(this.settings.visualBookIncludeObjectiveBrief),
+        sourceNote: file,
+        zCtx: null,
+        titleMeta: noteMeta,
+        generateExcalidraw: true,
+        generatePdf: Boolean(this.settings.visualBookAlsoExportPdf),
+        openAfter: false,
+        quiet: true,
+        nonInteractive: true,
+      });
+      visualLinks = vbRes?.visualLinks || [];
+    }
+
+    const mdSummary = TriageCore.formatObsidianSummary(plan, taxonomy, {
+      title: docTitle,
+      provider: cfg.provider,
+      model: cfg.model,
+      includeSlots,
+      projectConnections: synthesis.projectConnections,
+      projectConnectionsList: synthesis.projectConnectionsList,
+      activeProfiles,
+      audit,
+      includeTaxonomyKey: this.settings.noteIncludeTaxonomyKey || "off",
+      includeObjectiveBrief: this.settings.noteIncludeObjectiveBrief || "off",
+      visualLinks,
+      linkFor,
+    });
+
+    await this.app.vault.process(file, (cur) => {
+      const next = TriageCore.upsertSummaryBlock(cur, mdSummary);
+      if (next !== null) return next;
+      return cur ? `${cur.replace(/\s+$/, "")}\n\n${mdSummary}\n` : `${mdSummary}\n`;
+    });
+
+    if (this.settings.hydrateFrontmatter !== false) {
+      try {
+        const mRow = TriageCore.extractLiteratureMatrixRow(
+          {
+            title: docTitle,
+            verified: highlights.length,
+            bySlot,
+            audit,
+            tier: readingTier,
+            plan,
+            synthesis,
+          },
+          { taxonomy, activeProfiles }
+        );
+        await this.hydrateNoteFrontmatter(file, mRow);
+      } catch (_) {}
+    }
+
+    const entry = await this.recordRunLedgerForFile(file, {
+      plan,
+      synthesis,
+      taxonomy,
+      cfg,
+      modelTier: cfg.tier || tier,
+      activeProfiles,
+      readingTier,
+      audit,
+      pass2Only: true,
+      summaryBlock: mdSummary,
+      outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+    });
+    const runs = await this.getRunHistoryForFile(file);
+    const tokenSavings = await this.estimatePass2SavingsForFile(file);
+    return { entry, runs, synthesis, plan, tokenSavings, cfg };
+  }
+
+  async restoreRunSnapshotForFile(fileOrPath, runId) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) throw new Error("Target note not found in vault.");
+    const runs = await this.getRunHistoryForFile(file);
+    const target = runs.find((r) => r.runId === runId);
+    if (!target) throw new Error(`Historical run not found: ${runId}`);
+
+    const block = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    if (block) {
+      await this.app.vault.process(file, (cur) => {
+        const next = TriageCore.upsertSummaryBlock(cur, block);
+        return next !== null ? next : `${cur.replace(/\s+$/, "")}\n\n${block}\n`;
+      });
+    } else if (target.thesis) {
+      // Restore thesis into frontmatter cleanly if full summary block was trimmed
+      await this.app.vault.process(file, (cur) =>
+        TriageCore.upsertFrontmatterProperties(cur, {
+          tpt_thesis: target.thesis,
+          tpt_reading_tier: target.readingTier || "",
+        })
+      );
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    const restoredEntry = await this.recordRunLedgerForFile(file, {
+      plan: {
+        highlights: new Array(target.pass1Verified || 0),
+        skipped: new Array(target.pass1Dropped || 0),
+        stats: { bySlot: target.bySlot || {} },
+      },
+      synthesis: {
+        thesis: target.thesis || "",
+        projectConnectionsList: target.summarySnapshot?.projectConnectionsList || [],
+      },
+      taxonomy,
+      cfg: { provider: target.provider, model: target.model, tier: target.modelTier },
+      modelTier: target.modelTier || "bulk",
+      activeProfiles: target.objectiveSnapshots || [],
+      readingTier: target.readingTier || "",
+      audit: { summaryBadge: target.auditHealth || "", bySlot: target.bySlot || {}, verified: target.pass1Verified || 0 },
+      pass2Only: true,
+      summaryBlock: block,
+      restoredFromRunId: target.runId,
+    });
+    const nextRuns = await this.getRunHistoryForFile(file);
+    return { restoredEntry, runs: nextRuns, restoredFrom: target };
+  }
+
+  openRunHistoryDiffModal(fileOrPath, { onUpdated = null } = {}) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      new Notice("No vault Markdown note found for Run History.");
+      return;
+    }
+    new RunHistoryDiffModal(this.app, this, file, { onUpdated }).open();
+  }
+
+  // ── v1.15.0 Authoring Studio 2.0 (Distill · Scaffold · Critique · Neoteric) ──
+
+  async collectAuthoringSources(draft, { maxSources = 8 } = {}) {
+    const out = [];
+    const list = Array.isArray(draft?.sources) ? draft.sources.slice(0, maxSources) : [];
+    for (const src of list) {
+      if (!src) continue;
+      let text = String(src.excerpt || "").trim();
+      if (src.kind === "obsidian-note" && src.path) {
+        const f = this.app.vault.getAbstractFileByPath(src.path);
+        if (f instanceof TFile) {
+          try {
+            const full = await this.app.vault.cachedRead(f);
+            text = String(full || "").replace(/^---[\s\S]*?---\s*/, "").trim();
+          } catch (_) {}
+        }
+      }
+      out.push({
+        title: src.title || src.path || src.key || "Reference Source",
+        citekey: src.citekey || "",
+        text: text.slice(0, 5200),
+      });
+    }
+    return out;
+  }
+
+  async collectCorpusInsightsForAuthoring(draft) {
+    const allProfs = CommandCenterCore.normalizeCommandCenterObjectives(this.settings.researchProfiles);
+    const siblingObjectives = allProfs.filter((p) => !p.archived && p.id !== draft?.id);
+    const corpusStats = { totalPapers: 0, totalPassages: 0, underSaturatedLenses: [] };
+    const slot7Gaps = [];
+    const constellationBridges = [];
+
+    try {
+      const assets = Array.isArray(this._lastVaultResearchAssets) ? this._lastVaultResearchAssets : [];
+      const scanned = await this.scanVaultCorpusForSaturation();
+      const papers = Array.isArray(scanned) ? scanned : [];
+      corpusStats.totalPapers = papers.length;
+      corpusStats.totalPassages = papers.reduce((a, p) => a + Number(p.verified || p.totalHighlights || 0), 0);
+      if (draft) {
+        const sat = CommandCenterCore.computeObjectiveSaturation(draft, papers);
+        if (Array.isArray(sat?.uncoveredLenses)) {
+          corpusStats.underSaturatedLenses = sat.uncoveredLenses.slice(0, 8);
+        }
+      }
+      for (const p of papers.slice(0, 20)) {
+        const gapsArr = Array.isArray(p.openGaps) ? p.openGaps : Array.isArray(p.gaps) ? p.gaps : [];
+        for (const g of gapsArr) {
+          const clean = String(g || "").trim();
+          if (clean && slot7Gaps.length < 10) slot7Gaps.push(`${p.title || p.citekey || "Paper"}: ${clean}`);
+        }
+      }
+      for (const a of assets.filter((x) => x.category === "constellation").slice(0, 3)) {
+        const f = this.app.vault.getAbstractFileByPath(a.path);
+        if (f instanceof TFile) {
+          const txt = await this.app.vault.cachedRead(f);
+          const lines = txt.split(/\r?\n/).filter((ln) => /bridge|clash|tension|swanson|contradict/i.test(ln)).slice(0, 4);
+          for (const ln of lines) {
+            if (constellationBridges.length < 8) constellationBridges.push(ln.replace(/^[-*#>\s]+/, "").trim().slice(0, 220));
+          }
+        }
+      }
+    } catch (_) {}
+
+    return { siblingObjectives, corpusStats, slot7Gaps, constellationBridges };
+  }
+
+  async runAuthoringDistill(draft, { tier = "bulk", language = "English" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFullObjectiveDistillPrompt(sources, {
+      existingObjective: draft,
+      language,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseFullObjectiveDistillResponse(raw, {
+      fallbackName: draft?.name || "Distilled Research Objective",
+    });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringScaffold(draft, { tier = "bulk", pinnedSlots = {} } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFillInBlankScaffoldPrompt(sources, {
+      existingObjective: draft,
+      pinnedSlots,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseFillInBlankScaffoldResponse(raw, { pinnedSlots });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringCritique(draft, { tier = "bulk" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const { siblingObjectives, corpusStats } = await this.collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildObjectiveCritiquePrompt(draft, sources, {
+      siblingObjectives,
+      corpusStats,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseObjectiveCritiqueResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringNeoteric(draft, { tier = "frontier" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const { slot7Gaps, constellationBridges } = await this.collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildNeotericAvenuesPrompt(draft, sources, {
+      slot7Gaps,
+      constellationBridges,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseNeotericAvenuesResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async saveForkedNeotericObjective(avenue, baseObjective) {
+    const forked = CommandCenterCore.forkNeotericAsObjective(avenue, baseObjective);
+    const objFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
+    await this.ensureFolder(objFolder);
+    const fileStem = forked.fileName.replace(/\.md$/i, "");
+    const file = await this.writeVaultMarkdownFile(objFolder, fileStem, forked.markdown, { openAfter: false });
+
+    const normProfile = CommandCenterCore.normalizeCommandCenterObjective(forked, 0);
+    normProfile.lastSavedHash = CommandCenterCore.computeObjectiveContentHash(normProfile);
+    const list = CommandCenterCore.normalizeCommandCenterObjectives(this.settings.researchProfiles);
+    list.unshift(normProfile);
+    this.settings.researchProfiles = list;
+    await this.saveSettings();
+    new Notice(`🧬 Forked experimental objective to ${file.path}`);
+    return { profile: normProfile, file, forked };
+  }
+}
+
+class RunHistoryDiffModal extends Modal {
+  constructor(app, plugin, noteFile, { onUpdated = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.noteFile = noteFile;
+    this.onUpdated = onUpdated;
+    this.runs = [];
+    this.diffAId = "";
+    this.diffBId = "";
+    this.selectedTier = plugin.getFrontierTierInfo().defaultHighCognitionTier;
+    this.regenVisuals = false;
+    this.busy = false;
+    this.tokenSavings = null;
+  }
+
+  async onOpen() {
+    this.modalEl?.addClass?.("tpt-cc-run-modal");
+    this.runs = await this.plugin.getRunHistoryForFile(this.noteFile);
+    this.tokenSavings = await this.plugin.estimatePass2SavingsForFile(this.noteFile);
+    if (this.runs.length >= 2) {
+      this.diffAId = this.runs[this.runs.length - 2].runId;
+      this.diffBId = this.runs[this.runs.length - 1].runId;
+    } else if (this.runs.length === 1) {
+      this.diffAId = this.runs[0].runId;
+      this.diffBId = this.runs[0].runId;
+    }
+    this.render();
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+
+    const head = contentEl.createDiv({ cls: "tpt-cc-run-head" });
+    head.createEl("h2", { text: `🕰️ Run History & Surgical Pass-2 Re-Synthesis` });
+    head.createDiv({ cls: "tpt-cc-muted", text: `${this.noteFile.basename} (${this.noteFile.path})` });
+
+    // Surgical Pass-2 Re-Synthesize Action Bar
+    const tierInfo = this.plugin.getFrontierTierInfo();
+    const actionBox = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-run-resynth-bar" });
+    const topRow = actionBox.createDiv({ cls: "tpt-cc-field-head" });
+    const leftInfo = topRow.createDiv();
+    leftInfo.createDiv({ cls: "tpt-cc-item-name", text: "🔄 1-Click Surgical Pass-2 Re-Synthesize" });
+    const estText = this.tokenSavings && this.tokenSavings.quoteCount > 0
+      ? `Reuses ${this.tokenSavings.quoteCount} verified Pass-1 quote${this.tokenSavings.quoteCount === 1 ? "" : "s"} (zero PDF re-extraction · ${this.tokenSavings.label} · ~${this.tokenSavings.pass2Tokens} tok)`
+      : "Reuses existing verified highlights in note (zero PDF re-extraction)";
+    leftInfo.createDiv({ cls: "tpt-cc-muted", text: estText });
+
+    const tierPill = topRow.createDiv({ cls: "tpt-cc-tier-pill" });
+    const stdBtn = tierPill.createEl("button", {
+      type: "button",
+      cls: `tpt-cc-tier-btn${this.selectedTier === "bulk" ? " is-active is-bulk" : ""}`,
+      text: `⚡ Standard (${tierInfo.bulk.model})`,
+    });
+    stdBtn.addEventListener("click", () => {
+      this.selectedTier = "bulk";
+      this.render();
+    });
+    const frBtn = tierPill.createEl("button", {
+      type: "button",
+      cls: `tpt-cc-tier-btn${this.selectedTier === "frontier" ? " is-active is-frontier" : ""}`,
+      text: tierInfo.frontierConfigured ? `🧠 Frontier (${tierInfo.frontier.model})` : "🧠 Frontier (Fallback)",
+    });
+    setObsTip(
+      frBtn,
+      tierInfo.frontierConfigured
+        ? `Escalate Pass-2 synthesis to ${tierInfo.frontier.provider} · ${tierInfo.frontier.model}`
+        : "Frontier tier not configured in Settings — will fall back gracefully to Standard model"
+    );
+    frBtn.addEventListener("click", () => {
+      this.selectedTier = "frontier";
+      this.render();
+    });
+
+    const ctlRow = actionBox.createDiv({ cls: "tpt-cc-btn-row tpt-cc-run-ctl-row" });
+    const visLbl = ctlRow.createEl("label", { cls: "tpt-cc-inline-chk" });
+    const visCb = visLbl.createEl("input", { type: "checkbox" });
+    visCb.checked = this.regenVisuals;
+    visCb.addEventListener("change", () => {
+      this.regenVisuals = visCb.checked;
+    });
+    visLbl.createSpan({ text: "Also regenerate Visual Book" });
+
+    const runBtn = ctlRow.createEl("button", {
+      type: "button",
+      cls: "mod-cta tpt-cc-mini-btn",
+      text: this.busy ? "Synthesizing Pass 2…" : "🔄 Surgical Pass-2 Re-Synthesize",
+    });
+    runBtn.disabled = this.busy;
+    runBtn.addEventListener("click", async () => {
+      this.busy = true;
+      this.render();
+      try {
+        const res = await this.plugin.runSurgicalPass2Resynthesis(this.noteFile, {
+          tier: this.selectedTier,
+          regenerateVisuals: this.regenVisuals,
+        });
+        this.runs = res.runs;
+        if (this.runs.length >= 2) {
+          this.diffAId = this.runs[this.runs.length - 2].runId;
+          this.diffBId = this.runs[this.runs.length - 1].runId;
+        } else if (this.runs.length === 1) {
+          this.diffAId = this.runs[0].runId;
+          this.diffBId = this.runs[0].runId;
+        }
+        new Notice(`🔄 Surgical Pass-2 Re-Synthesis saved (${res.entry.version} · ${res.cfg.model}).`);
+        if (typeof this.onUpdated === "function") this.onUpdated();
+      } catch (e) {
+        new Notice(`Surgical Re-Synthesis failed: ${e.message}`);
+      } finally {
+        this.busy = false;
+        this.render();
+      }
+    });
+
+    // Version Timeline
+    contentEl.createEl("h3", { cls: "tpt-cc-subhead", text: `Version Timeline (${this.runs.length} recorded run${this.runs.length === 1 ? "" : "s"})` });
+    if (!this.runs.length) {
+      contentEl.createDiv({
+        cls: "tpt-cc-empty",
+        text: "No tpt-run-v1 entries recorded on this note yet. Click “🔄 Surgical Pass-2 Re-Synthesize” above to create v1 cleanly from its existing verified highlights.",
+      });
+      return;
+    }
+
+    const timeline = contentEl.createDiv({ cls: "tpt-cc-run-timeline" });
+    for (const run of [...this.runs].reverse()) {
+      const card = timeline.createDiv({ cls: "tpt-cc-run-card" });
+      const row = card.createDiv({ cls: "tpt-cc-field-head" });
+      const left = row.createDiv({ cls: "tpt-cc-title-line" });
+      left.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-accent", text: run.version });
+      left.createSpan({
+        cls: `tpt-cc-badge ${run.modelTier === "frontier" ? "tpt-cc-badge-frontier" : ""}`,
+        text: run.modelTier === "frontier" ? `🧠 ${run.model || "Frontier"}` : `⚡ ${run.model || "Standard"}`,
+      });
+      if (run.pass2Only) left.createSpan({ cls: "tpt-cc-badge", text: "Pass-2 Only" });
+      if (run.restoredFromRunId) left.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: "↩ Restored" });
+      if (run.readingTier) left.createSpan({ cls: "tpt-cc-badge", text: run.readingTier });
+      left.createSpan({ cls: "tpt-cc-muted", text: String(run.timestampISO || "").replace("T", " ").slice(0, 16) });
+
+      const acts = row.createDiv({ cls: "tpt-cc-btn-row" });
+      const btnA = acts.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-mini-btn${this.diffAId === run.runId ? " tpt-cc-btn-cta" : ""}`,
+        text: "Set A",
+      });
+      btnA.addEventListener("click", () => {
+        this.diffAId = run.runId;
+        this.render();
+      });
+      const btnB = acts.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-mini-btn${this.diffBId === run.runId ? " tpt-cc-btn-accent" : ""}`,
+        text: "Set B",
+      });
+      btnB.addEventListener("click", () => {
+        this.diffBId = run.runId;
+        this.render();
+      });
+      const restoreBtn = acts.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "↩ Restore Snapshot",
+      });
+      setObsTip(restoreBtn, "Restore this run's synthesis summary safely as a new immutable version without deleting newer runs");
+      restoreBtn.disabled = this.busy;
+      restoreBtn.addEventListener("click", async () => {
+        this.busy = true;
+        this.render();
+        try {
+          const res = await this.plugin.restoreRunSnapshotForFile(this.noteFile, run.runId);
+          this.runs = res.runs;
+          this.diffAId = run.runId;
+          this.diffBId = res.restoredEntry.runId;
+          new Notice(`↩ Restored ${run.version} cleanly as immutable ${res.restoredEntry.version}.`);
+          if (typeof this.onUpdated === "function") this.onUpdated();
+        } catch (e) {
+          new Notice(`Restore failed: ${e.message}`);
+        } finally {
+          this.busy = false;
+          this.render();
+        }
+      });
+
+      const meta = card.createDiv({ cls: "tpt-cc-item-desc" });
+      const objs = (run.objectiveSnapshots || []).map((o) => `${o.name} v${o.version}`).join(", ") || "No objectives";
+      meta.setText(`${run.pass1Verified} verified · ${run.pass1Dropped} dropped · Objectives: ${objs}`);
+      if (run.thesis) {
+        card.createDiv({ cls: "tpt-cc-run-thesis", text: run.thesis });
+      }
+    }
+
+    // Side-by-Side Diff Panel
+    const runA = this.runs.find((r) => r.runId === this.diffAId) || this.runs[0];
+    const runB = this.runs.find((r) => r.runId === this.diffBId) || this.runs[this.runs.length - 1];
+    if (runA && runB) {
+      const diff = CommandCenterCore.diffTriageRuns(runA, runB);
+      const taxonomy = this.plugin.resolveActiveTaxonomy();
+      const slotByNum = new Map((taxonomy.slots || []).map((s) => [String(s.num), s]));
+
+      contentEl.createEl("h3", {
+        cls: "tpt-cc-subhead",
+        text: `Side-by-Side Diff (${diff.fromVersion} → ${diff.toVersion})`,
+      });
+      const diffBox = contentEl.createDiv({ cls: "tpt-cc-diff-panel" });
+
+      const kpiRow = diffBox.createDiv({ cls: "tpt-cc-btn-row" });
+      const vSign = diff.verifiedDelta > 0 ? `+${diff.verifiedDelta}` : String(diff.verifiedDelta);
+      kpiRow.createSpan({ cls: "tpt-cc-badge", text: `Verified: ${vSign}` });
+      const dSign = diff.droppedDelta > 0 ? `+${diff.droppedDelta}` : String(diff.droppedDelta);
+      kpiRow.createSpan({ cls: "tpt-cc-badge", text: `Dropped: ${dSign}` });
+      kpiRow.createSpan({
+        cls: `tpt-cc-badge${diff.tierChanged.changed ? " tpt-cc-badge-accent" : ""}`,
+        text: diff.tierChanged.changed
+          ? `Tier: ${diff.tierChanged.before || "—"} → ${diff.tierChanged.after || "—"}`
+          : `Tier: ${diff.tierChanged.after || "Unchanged"}`,
+      });
+      kpiRow.createSpan({
+        cls: `tpt-cc-badge${diff.modelChanged.changed ? " tpt-cc-badge-frontier" : ""}`,
+        text: diff.modelChanged.changed
+          ? `Model: ${diff.modelChanged.before} → ${diff.modelChanged.after}`
+          : `Model: ${diff.modelChanged.after}`,
+      });
+
+      if (diff.slotDeltas.length) {
+        const slotRow = diffBox.createDiv({ cls: "tpt-cc-slot-delta-row" });
+        for (const sd of diff.slotDeltas) {
+          const sl = slotByNum.get(sd.slot);
+          const chip = slotRow.createSpan({ cls: "tpt-cc-slot-delta-chip" });
+          const dot = chip.createSpan({
+            cls: `tpt-cc-dot${CommandCenterCore.isNearWhiteHex(sl?.hex || "#888888") ? " is-white" : ""}`,
+            text: "●",
+          });
+          setCssVar(dot, "--tpt-cc-dot-color", sl?.hex || "#888888");
+          const deltaTxt = sd.delta > 0 ? ` (+${sd.delta})` : sd.delta < 0 ? ` (${sd.delta})` : "";
+          chip.createSpan({ text: `S${sd.slot}: ${sd.before}→${sd.after}${deltaTxt}` });
+        }
+      }
+
+      if (diff.addedLenses.length || diff.removedLenses.length) {
+        const lRow = diffBox.createDiv({ cls: "tpt-cc-btn-row" });
+        for (const al of diff.addedLenses) {
+          lRow.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: `+ Lens: ${al}` });
+        }
+        for (const rl of diff.removedLenses) {
+          lRow.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: `− Lens: ${rl}` });
+        }
+      }
+
+      if (diff.objectiveChanges.hasChanges) {
+        const oParts = [];
+        for (const a of diff.objectiveChanges.added) oParts.push(`+ ${a.name} v${a.version}`);
+        for (const b of diff.objectiveChanges.versionBumped) oParts.push(`↑ ${b.name} v${b.beforeVersion}→v${b.afterVersion}`);
+        for (const r of diff.objectiveChanges.removed) oParts.push(`− ${r.name}`);
+        diffBox.createDiv({ cls: "tpt-cc-item-desc", text: `Objectives: ${oParts.join(" · ")}` });
+      }
+
+      const thesisGrid = diffBox.createDiv({ cls: "tpt-cc-diff-grid" });
+      const boxA = thesisGrid.createDiv({ cls: "tpt-cc-diff-col" });
+      boxA.createDiv({ cls: "tpt-cc-field-label", text: `Thesis (${diff.fromVersion})` });
+      boxA.createDiv({ cls: "tpt-cc-run-thesis", text: diff.thesisDiff.before || "(None recorded)" });
+      const boxB = thesisGrid.createDiv({ cls: "tpt-cc-diff-col" });
+      boxB.createDiv({ cls: "tpt-cc-field-label", text: `Thesis (${diff.toVersion})` });
+      boxB.createDiv({ cls: "tpt-cc-run-thesis", text: diff.thesisDiff.after || "(None recorded)" });
+    }
   }
 }
 

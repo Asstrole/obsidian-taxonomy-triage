@@ -168,6 +168,16 @@ function createCommandCenterViewClass(deps) {
       this.editingDraft = null;
       this.editingIsNew = false;
       this.showRubricPreview = false;
+      this.studioMode = "distill"; // "distill" | "scaffold" | "critique" | "neoteric"
+      this.studioTier = ""; // "" -> inherit defaultHighCognitionTier; "bulk" | "frontier"
+      this.studioBusy = false;
+      this.studioDistillPreview = null;
+      this.studioScaffoldState = null;
+      this.studioEditingBlankKey = "";
+      this.studioCritiqueResult = null;
+      this.studioAppliedCritiqueIds = new Set();
+      this.studioNeotericResult = null;
+      this.studioForkedNeotericIds = new Set();
       this.showSavePackBar = false;
       this.showSavePaletteBar = false;
       this.shareTargetKey = "workspace"; // "workspace" | "pack:<id>" | "obj:<id>"
@@ -507,6 +517,7 @@ function createCommandCenterViewClass(deps) {
           version: "1.0",
           objective: "",
           contextBrief: "",
+          boundaryCriteria: "",
           lensEntries: [],
           sources: [],
           enabled: true,
@@ -515,6 +526,14 @@ function createCommandCenterViewClass(deps) {
           enabledInConstellation: true,
         });
       }
+      this.studioDistillPreview = null;
+      this.studioScaffoldState = null;
+      this.studioEditingBlankKey = "";
+      this.studioCritiqueResult = null;
+      this.studioAppliedCritiqueIds = new Set();
+      this.studioNeotericResult = null;
+      this.studioForkedNeotericIds = new Set();
+      this.studioBusy = false;
       this.showRubricPreview = false;
       this.render();
     }
@@ -856,6 +875,19 @@ function createCommandCenterViewClass(deps) {
         draft.objective = objTa.value;
       });
 
+      // Boundary & Scope Criteria (Optional)
+      const boundFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      boundFg.createDiv({ cls: "tpt-cc-field-label", text: "Boundary & Scope Criteria (Optional)" });
+      const boundTa = boundFg.createEl("textarea", {
+        cls: "tpt-cc-textarea",
+        placeholder: "Inclusion / exclusion criteria clarifying what evidence qualifies vs. stays out of scope…",
+      });
+      boundTa.value = draft.boundaryCriteria || "";
+      boundTa.rows = 2;
+      boundTa.addEventListener("input", () => {
+        draft.boundaryCriteria = boundTa.value;
+      });
+
       // Structured Analytical Lenses Editor (add / edit / delete / ↑↓ reorder)
       const lensFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
       const lensHead = lensFg.createDiv({ cls: "tpt-cc-field-head" });
@@ -985,6 +1017,9 @@ function createCommandCenterViewClass(deps) {
         }
       });
 
+      // Authoring Studio 2.0 AI Workbench (Distill · Scaffold · Critique · Neoteric + Dual-Tier Switcher)
+      this.renderAuthoringStudio2Workbench(scroll, draft);
+
       // Primed Framework Brief textarea
       const briefFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
       briefFg.createDiv({ cls: "tpt-cc-field-label", text: "Primed Framework Brief (Optional)" });
@@ -1063,6 +1098,535 @@ function createCommandCenterViewClass(deps) {
 
       const saveBtn = rightF.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Objective" });
       saveBtn.addEventListener("click", () => this.saveEditingObjective());
+    }
+
+    getEffectiveStudioTier() {
+      if (this.studioTier === "bulk" || this.studioTier === "frontier") return this.studioTier;
+      const info = this.plugin.getFrontierTierInfo();
+      return info.defaultHighCognitionTier || "bulk";
+    }
+
+    estimateStudioModeTokens(draft, mode) {
+      const srcLen = (Array.isArray(draft?.sources) ? draft.sources : []).reduce(
+        (acc, s) => acc + Math.min(4800, String(s?.excerpt || s?.title || "").length),
+        0
+      );
+      const draftLen =
+        String(draft?.name || "").length +
+        String(draft?.objective || "").length +
+        String(draft?.contextBrief || "").length +
+        String(draft?.boundaryCriteria || "").length +
+        (Array.isArray(draft?.lensEntries) ? draft.lensEntries.length * 90 : 0);
+      const baseOverhead = mode === "critique" ? 650 : mode === "neoteric" ? 720 : 520;
+      return Math.max(150, Math.round((srcLen + draftLen) / 4) + baseOverhead);
+    }
+
+    renderAuthoringStudio2Workbench(scroll, draft) {
+      const tierInfo = this.plugin.getFrontierTierInfo();
+      const activeTier = this.getEffectiveStudioTier();
+      const estTokens = this.estimateStudioModeTokens(draft, this.studioMode);
+
+      const wb = scroll.createDiv({ cls: "tpt-cc-studio2-box" });
+      const wbHead = wb.createDiv({ cls: "tpt-cc-field-head" });
+      const titleGroup = wbHead.createDiv({ cls: "tpt-cc-title-line" });
+      titleGroup.createSpan({ cls: "tpt-cc-item-name", text: "🧬 Authoring Studio 2.0" });
+      titleGroup.createSpan({ cls: "tpt-cc-item-id", text: `~${estTokens.toLocaleString()} tok` });
+
+      // Live Dual-Tier Escalation Pill
+      const tierPill = wbHead.createDiv({ cls: "tpt-cc-tier-pill" });
+      const stdBtn = tierPill.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "bulk" ? " is-active is-bulk" : ""}`,
+        text: "⚡ Standard",
+      });
+      setObsTip(stdBtn, `Use fast Standard bulk model (${tierInfo.bulk.provider} · ${tierInfo.bulk.model})`);
+      stdBtn.addEventListener("click", () => {
+        this.studioTier = "bulk";
+        this.render();
+      });
+
+      const frBtn = tierPill.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "frontier" ? " is-active is-frontier" : ""}`,
+        text: tierInfo.frontierConfigured ? "🧠 Frontier" : "🧠 Frontier*",
+      });
+      setObsTip(
+        frBtn,
+        tierInfo.frontierConfigured
+          ? `Escalate to Frontier reasoning model (${tierInfo.frontier.provider} · ${tierInfo.frontier.model})`
+          : "Frontier tier unconfigured in Settings — falls back gracefully to Standard model"
+      );
+      frBtn.addEventListener("click", () => {
+        this.studioTier = "frontier";
+        this.render();
+      });
+
+      // 4 Mode Tabs
+      const modes = [
+        { id: "distill", label: "🧪 Distill" },
+        { id: "scaffold", label: "🧩 Scaffold" },
+        { id: "critique", label: "🩺 Critique" },
+        { id: "neoteric", label: "⚡ Neoteric" },
+      ];
+      const modeBar = wb.createDiv({ cls: "tpt-cc-mode-tabs" });
+      for (const m of modes) {
+        const mb = modeBar.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mode-tab${this.studioMode === m.id ? " is-active" : ""}`,
+          text: m.label,
+        });
+        mb.addEventListener("click", () => {
+          this.studioMode = m.id;
+          this.render();
+        });
+      }
+
+      const body = wb.createDiv({ cls: "tpt-cc-studio2-body" });
+      if (this.studioMode === "distill") {
+        this.renderStudio2DistillMode(body, draft, activeTier);
+      } else if (this.studioMode === "scaffold") {
+        this.renderStudio2ScaffoldMode(body, draft, activeTier);
+      } else if (this.studioMode === "critique") {
+        this.renderStudio2CritiqueMode(body, draft, activeTier);
+      } else {
+        this.renderStudio2NeotericMode(body, draft, activeTier, tierInfo);
+      }
+    }
+
+    renderStudio2DistillMode(body, draft, activeTier) {
+      const srcCount = (draft.sources || []).length;
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: `Distills ${srcCount} attached source${srcCount === 1 ? "" : "s"} (up to 8 Vault notes / Zotero items) into structured Title, Research Question, Lenses, Boundary Criteria & Framework Brief.`,
+      });
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy ? "Distilling Objective…" : "🧪 Distill Full Objective",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringDistill(draft, { tier: activeTier });
+          this.studioDistillPreview = result;
+          new Notice(`🧪 Distilled Objective preview (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Objective distill failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const prev = this.studioDistillPreview;
+      if (prev) {
+        const card = body.createDiv({ cls: "tpt-cc-studio2-card" });
+        card.createDiv({ cls: "tpt-cc-item-name", text: prev.title || "(Untitled)" });
+        if (prev.researchQuestion) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Inquiry: ${prev.researchQuestion}` });
+        }
+        if (prev.boundaryCriteria) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Boundary: ${prev.boundaryCriteria}` });
+        }
+        if (prev.lenses && prev.lenses.length) {
+          const lWrap = card.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const l of prev.lenses) {
+            lWrap.createSpan({
+              cls: "tpt-cc-badge",
+              text: l.slotHint ? `${l.name} [S${l.slotHint}]` : l.name,
+            });
+          }
+        }
+        if (prev.contextBrief) {
+          card.createDiv({ cls: "tpt-cc-muted", text: prev.contextBrief.slice(0, 260) + (prev.contextBrief.length > 260 ? "…" : "") });
+        }
+
+        const applyRow = card.createDiv({ cls: "tpt-cc-btn-row" });
+        const applyDraftBtn = applyRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-cta",
+          text: "✅ Apply to Draft",
+        });
+        applyDraftBtn.addEventListener("click", () => {
+          if (prev.title) draft.name = prev.title;
+          if (prev.researchQuestion) draft.objective = prev.researchQuestion;
+          if (prev.contextBrief) draft.contextBrief = prev.contextBrief;
+          if (prev.boundaryCriteria) draft.boundaryCriteria = prev.boundaryCriteria;
+          if (Array.isArray(prev.lenses) && prev.lenses.length) {
+            draft.lensEntries = prev.lenses.map((l) => ({ name: l.name, description: l.description || "" }));
+            draft.lenses = draft.lensEntries.map((l) => l.name);
+          }
+          new Notice("Populated draft fields — review and click Save Objective.");
+          this.render();
+        });
+
+        const applySaveBtn = applyRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+          text: "💾 Apply & Save",
+        });
+        applySaveBtn.addEventListener("click", async () => {
+          if (prev.title) draft.name = prev.title;
+          if (prev.researchQuestion) draft.objective = prev.researchQuestion;
+          if (prev.contextBrief) draft.contextBrief = prev.contextBrief;
+          if (prev.boundaryCriteria) draft.boundaryCriteria = prev.boundaryCriteria;
+          if (Array.isArray(prev.lenses) && prev.lenses.length) {
+            draft.lensEntries = prev.lenses.map((l) => ({ name: l.name, description: l.description || "" }));
+            draft.lenses = draft.lensEntries.map((l) => l.name);
+          }
+          await this.saveEditingObjective();
+        });
+      }
+    }
+
+    renderStudio2ScaffoldMode(body, draft, activeTier) {
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Click any chip to cycle grounded source options · Double-click a chip to type your own wording · Click 📌 to lock phrases before re-rolling unlocked blanks.",
+      });
+
+      const getPinnedMap = () => {
+        const map = {};
+        if (this.studioScaffoldState && this.studioScaffoldState.pinnedSlots) {
+          for (const [k, isLocked] of Object.entries(this.studioScaffoldState.pinnedSlots)) {
+            if (isLocked && this.studioScaffoldState.selected && this.studioScaffoldState.selected[k]) {
+              map[k] = this.studioScaffoldState.selected[k];
+            }
+          }
+        }
+        return map;
+      };
+
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const genBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy
+          ? "Building Scaffold…"
+          : this.studioScaffoldState
+          ? "🎲 Re-roll Unlocked Blanks"
+          : "🧩 Build Fill-in-Blank Scaffold",
+      });
+      genBtn.disabled = this.studioBusy;
+      genBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const pinnedSlots = getPinnedMap();
+          const { result, cfg } = await this.plugin.runAuthoringScaffold(draft, {
+            tier: activeTier,
+            pinnedSlots,
+          });
+          this.studioScaffoldState = result;
+          this.studioEditingBlankKey = "";
+          const pinCount = Object.keys(pinnedSlots).length;
+          new Notice(
+            pinCount > 0
+              ? `🎲 Re-rolled unlocked blanks while preserving ${pinCount} pinned slot${pinCount === 1 ? "" : "s"} (${cfg.model}).`
+              : `🧩 Built grounded fill-in-the-blank scaffold (${cfg.model}).`
+          );
+        } catch (e) {
+          new Notice(`Scaffold generation failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const sc = this.studioScaffoldState;
+      if (!sc) return;
+
+      const lockBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-cta",
+        text: "💾 Lock into Objective",
+      });
+      lockBtn.addEventListener("click", () => {
+        const assembled = CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected);
+        draft.objective = assembled;
+        if (sc.selected && sc.selected.boundary && !draft.boundaryCriteria) {
+          draft.boundaryCriteria = `Scoped to: ${sc.selected.boundary}`;
+        }
+        if (Array.isArray(sc.suggestedLenses) && sc.suggestedLenses.length && !(draft.lensEntries || []).filter((l) => l.name).length) {
+          draft.lensEntries = sc.suggestedLenses.map((l) => ({ name: l.name, description: l.description || "" }));
+          draft.lenses = draft.lensEntries.map((l) => l.name);
+        }
+        new Notice("💾 Locked scaffold wording into Research Objective draft.");
+        this.render();
+      });
+
+      const slotToChipKey = {
+        construct: "constructs",
+        mechanism: "mechanisms",
+        outcome: "outcomes",
+        boundary: "boundaries",
+      };
+
+      // Interactive Scaffold Sentence Box
+      const sentBox = body.createDiv({ cls: "tpt-cc-scaffold-sentence" });
+      for (const seg of sc.templateSegments || []) {
+        if (seg.type !== "blank") {
+          sentBox.createSpan({ text: seg.value || "" });
+          continue;
+        }
+        const sk = seg.slotKey || "construct";
+        const ck = slotToChipKey[sk] || "constructs";
+        const opts = Array.isArray(sc.chips?.[ck]) ? sc.chips[ck] : [];
+        const curVal = String(sc.selected?.[sk] || opts[0] || seg.label || sk);
+        const isPinned = Boolean(sc.pinnedSlots?.[sk]);
+
+        const chipWrap = sentBox.createSpan({
+          cls: `tpt-cc-blank-wrap${isPinned ? " is-pinned" : ""}`,
+        });
+
+        if (this.studioEditingBlankKey === sk) {
+          const inp = chipWrap.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-blank-input",
+            value: curVal,
+          });
+          const commitEdit = () => {
+            const val = String(inp.value || "").trim();
+            if (val) {
+              sc.selected[sk] = val;
+              if (!opts.some((o) => o.toLowerCase() === val.toLowerCase())) {
+                if (!Array.isArray(sc.chips[ck])) sc.chips[ck] = [];
+                sc.chips[ck].unshift(val);
+              }
+              sc.pinnedSlots[sk] = true; // Auto-pin custom scholar phrasing
+            }
+            this.studioEditingBlankKey = "";
+            this.render();
+          };
+          inp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              commitEdit();
+            } else if (ev.key === "Escape") {
+              this.studioEditingBlankKey = "";
+              this.render();
+            }
+          });
+          inp.addEventListener("blur", commitEdit);
+          setTimeout(() => {
+            inp.focus();
+            inp.select();
+          }, 10);
+        } else {
+          const chipBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-blank-chip${isPinned ? " is-pinned" : ""}`,
+            text: `[${seg.label || sk.toUpperCase()}: ${curVal} ↻]`,
+          });
+          setObsTip(
+            chipBtn,
+            `Click to cycle (${opts.length} options) · Double-click to type a custom phrase`
+          );
+          chipBtn.addEventListener("click", () => {
+            if (!opts.length) return;
+            const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+            const nextVal = opts[(curIdx + 1) % opts.length];
+            sc.selected[sk] = nextVal;
+            this.render();
+          });
+          chipBtn.addEventListener("dblclick", (ev) => {
+            ev.preventDefault();
+            this.studioEditingBlankKey = sk;
+            this.render();
+          });
+
+          const pinBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-pin-btn${isPinned ? " is-pinned" : ""}`,
+            text: isPinned ? "📌" : "○",
+          });
+          setObsTip(
+            pinBtn,
+            isPinned
+              ? `Pinned verbatim — click to unlock ${seg.label || sk} for re-rolling`
+              : `Pin ${seg.label || sk} verbatim so Re-roll only regenerates unlocked blanks`
+          );
+          pinBtn.addEventListener("click", () => {
+            sc.pinnedSlots[sk] = !isPinned;
+            this.render();
+          });
+        }
+      }
+
+      const previewLine = CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected);
+      body.createDiv({ cls: "tpt-cc-studio2-preview", text: `Preview: ${previewLine}` });
+    }
+
+    renderStudio2CritiqueMode(body, draft, activeTier) {
+      body.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Audits your Objective against attached sources, sibling armed Objectives, and corpus saturation — each finding includes a 1-click + Apply patch that bumps minor version (v1.0 → v1.1).",
+      });
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: this.studioBusy ? "Running Diagnostic Critique…" : "🩺 Run Diagnostic Critique",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringCritique(draft, { tier: activeTier });
+          this.studioCritiqueResult = result;
+          this.studioAppliedCritiqueIds = new Set();
+          new Notice(`🩺 Diagnostic Critique ready (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Diagnostic Critique failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const crit = this.studioCritiqueResult;
+      if (!crit) return;
+
+      const sections = [
+        { key: "unaddressedConstructs", label: "🕳️ Unaddressed Source Constructs" },
+        { key: "ambiguities", label: "⚖️ Jingle-Jangle & Ambiguities" },
+        { key: "collisions", label: "🔀 Lens / Sibling Collisions" },
+        { key: "clarifications", label: "✨ Concrete Clarifications" },
+      ];
+      let totalItems = 0;
+      for (const sec of sections) {
+        const items = Array.isArray(crit[sec.key]) ? crit[sec.key] : [];
+        if (!items.length) continue;
+        totalItems += items.length;
+        const secWrap = body.createDiv({ cls: "tpt-cc-crit-section" });
+        secWrap.createDiv({ cls: "tpt-cc-field-label", text: `${sec.label} (${items.length})` });
+        for (const it of items) {
+          const card = secWrap.createDiv({ cls: "tpt-cc-studio2-card" });
+          const head = card.createDiv({ cls: "tpt-cc-field-head" });
+          const tl = head.createDiv({ cls: "tpt-cc-title-line" });
+          tl.createSpan({
+            cls: `tpt-cc-badge${it.severity === "high" ? " tpt-cc-badge-warn" : ""}`,
+            text: it.severity.toUpperCase(),
+          });
+          tl.createSpan({ cls: "tpt-cc-item-name", text: it.title });
+
+          const applied = this.studioAppliedCritiqueIds.has(it.id);
+          const applyBtn = head.createEl("button", {
+            type: "button",
+            cls: `tpt-cc-mini-btn${applied ? " tpt-cc-btn-ok" : " tpt-cc-btn-cta"}`,
+            text: applied ? "✓ Applied" : it.patch?.label || "+ Apply to Objective",
+          });
+          applyBtn.disabled = applied;
+          applyBtn.addEventListener("click", () => {
+            const patched = CommandCenterCore.applyObjectiveCritiquePatch(draft, it.patch);
+            Object.assign(draft, patched);
+            this.studioAppliedCritiqueIds.add(it.id);
+            new Notice(`Applied patch — Objective bumped to v${draft.version}.`);
+            this.render();
+          });
+
+          if (it.rationale) card.createDiv({ cls: "tpt-cc-item-desc", text: it.rationale });
+          if (it.sourceCitation) card.createDiv({ cls: "tpt-cc-muted", text: `Source: ${it.sourceCitation}` });
+        }
+      }
+      if (totalItems === 0) {
+        body.createDiv({ cls: "tpt-cc-muted", text: "No issues flagged — Objective is cleanly grounded." });
+      }
+    }
+
+    renderStudio2NeotericMode(body, draft, activeTier, tierInfo) {
+      if (activeTier !== "frontier") {
+        const rec = body.createDiv({ cls: "tpt-cc-frontier-rec" });
+        rec.createSpan({
+          text: tierInfo.frontierConfigured
+            ? `💡 Recommended: switch to 🧠 Frontier (${tierInfo.frontier.model}) for deeper contrarian & cross-disciplinary avenues.`
+            : "💡 Tip: configure an optional 🧠 Frontier model in Settings for deepest Neoteric synthesis (Standard works fine too).",
+        });
+        if (tierInfo.frontierConfigured) {
+          const swBtn = rec.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-frontier",
+            text: "Use 🧠 Frontier",
+          });
+          swBtn.addEventListener("click", () => {
+            this.studioTier = "frontier";
+            this.render();
+          });
+        }
+      }
+
+      const actRow = body.createDiv({ cls: "tpt-cc-btn-row" });
+      const runBtn = actRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-frontier",
+        text: this.studioBusy ? "Synthesizing Neoteric Avenues…" : "⚡ Generate Neoteric Avenues",
+      });
+      runBtn.disabled = this.studioBusy;
+      runBtn.addEventListener("click", async () => {
+        this.studioBusy = true;
+        this.render();
+        try {
+          const { result, cfg } = await this.plugin.runAuthoringNeoteric(draft, { tier: activeTier });
+          this.studioNeotericResult = result;
+          this.studioForkedNeotericIds = new Set();
+          new Notice(`⚡ Generated ${(result.avenues || []).length} Neoteric avenue(s) (${cfg.tierLabel}: ${cfg.model}).`);
+        } catch (e) {
+          new Notice(`Neoteric Spark failed: ${e.message}`);
+        } finally {
+          this.studioBusy = false;
+          this.render();
+        }
+      });
+
+      const neo = this.studioNeotericResult;
+      if (!neo || !Array.isArray(neo.avenues) || !neo.avenues.length) return;
+
+      for (const av of neo.avenues) {
+        const card = body.createDiv({ cls: "tpt-cc-studio2-card" });
+        const head = card.createDiv({ cls: "tpt-cc-field-head" });
+        head.createSpan({ cls: "tpt-cc-item-name", text: `⚡ ${av.title}` });
+        const isForked = this.studioForkedNeotericIds.has(av.id);
+        const forkBtn = head.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mini-btn${isForked ? " tpt-cc-btn-ok" : " tpt-cc-btn-frontier"}`,
+          text: isForked ? "✓ Forked to Objectives" : "🧬 Fork as Experimental Objective",
+        });
+        forkBtn.disabled = isForked;
+        forkBtn.addEventListener("click", async () => {
+          forkBtn.disabled = true;
+          try {
+            await this.plugin.saveForkedNeotericObjective(av, draft);
+            this.studioForkedNeotericIds.add(av.id);
+            this.render();
+          } catch (e) {
+            new Notice(`Fork failed: ${e.message}`);
+            forkBtn.disabled = false;
+          }
+        });
+
+        if (av.conventionalAssumption) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Conventional Assumption: ${av.conventionalAssumption}` });
+        }
+        if (av.neotericInversion) {
+          card.createDiv({ cls: "tpt-cc-item-desc", text: `Neoteric Inversion: ${av.neotericInversion}` });
+        }
+        if (av.groundingCitations && av.groundingCitations.length) {
+          const cRow = card.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const cit of av.groundingCitations) {
+            cRow.createSpan({ cls: "tpt-cc-badge", text: cit });
+          }
+        }
+        if (av.experimentalLenses && av.experimentalLenses.length) {
+          card.createDiv({
+            cls: "tpt-cc-muted",
+            text: `Experimental Lenses: ${av.experimentalLenses.map((l) => l.name).join(" · ")}`,
+          });
+        }
+      }
     }
 
     async saveEditingObjective() {
@@ -2495,6 +3059,20 @@ function createCommandCenterViewClass(deps) {
           setObsTip(rrBtn, "Open Batch Triage pre-targeted for regeneration / re-synthesis");
           rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(primaryAsset));
 
+          const mdAssetInRun = run.assets.find((a) => a.ext === ".md");
+          if (mdAssetInRun) {
+            const histBtn = actRow.createEl("button", {
+              cls: "tpt-cc-mini-btn",
+              text: mdAssetInRun.runCount > 0 ? `🕰️ ${mdAssetInRun.latestRunVersion || `v${mdAssetInRun.runCount}`}` : "🕰️ History",
+            });
+            setObsTip(histBtn, "Open Run History Timeline, Side-by-Side Diff & Surgical Pass-2 Re-Synthesize");
+            histBtn.addEventListener("click", () =>
+              this.plugin.openRunHistoryDiffModal(mdAssetInRun.path, {
+                onUpdated: () => this.refreshDataAndRender({ rescanVault: true }),
+              })
+            );
+          }
+
           if (isExpanded) {
             for (const child of run.assets) {
               this.renderFlatAssetRow(tbody, child, { isSubrow: true, showLinkedCol: true });
@@ -2534,6 +3112,13 @@ function createCommandCenterViewClass(deps) {
       if (isSubrow) tl.createSpan({ cls: "tpt-cc-sub-indent", text: "↳" });
       tl.createSpan({ cls: "tpt-cc-item-name", text: asset.fileName || asset.title });
       if (asset.ext) tl.createSpan({ cls: "tpt-cc-item-id", text: asset.ext });
+      if (asset.runCount > 0) {
+        const verPill = tl.createSpan({
+          cls: `tpt-cc-badge${asset.latestRunTier === "frontier" ? " tpt-cc-badge-frontier" : " tpt-cc-badge-accent"}`,
+          text: `🕰️ ${asset.latestRunVersion || `v${asset.runCount}`} (${asset.runCount})`,
+        });
+        setObsTip(verPill, `${asset.runCount} immutable tpt-run-v1 provenance record(s)`);
+      }
       if (asset.isSuperseded) {
         const sup = tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: "● Superseded" });
         setObsTip(sup, "An updated run of this same output exists — safe candidate to Archive or Trash");
@@ -2578,6 +3163,16 @@ function createCommandCenterViewClass(deps) {
         const rrBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄" });
         setObsTip(rrBtn, "Re-Run / Re-Synthesize in Batch Triage");
         rrBtn.addEventListener("click", () => this.plugin.rerunBatchForAsset(asset));
+      }
+
+      if (asset.ext === ".md") {
+        const histBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "🕰️" });
+        setObsTip(histBtn, "Run History, Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesize");
+        histBtn.addEventListener("click", () =>
+          this.plugin.openRunHistoryDiffModal(asset.path, {
+            onUpdated: () => this.refreshDataAndRender({ rescanVault: true }),
+          })
+        );
       }
     }
   }

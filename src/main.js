@@ -30,6 +30,7 @@ const SECRET_IDS = {
   gemini: "taxonomy-pdf-triage-gemini",
   anthropic: "taxonomy-pdf-triage-anthropic",
   openai: "taxonomy-pdf-triage-openai",
+  frontier: "taxonomy-pdf-triage-frontier",
   zotero: "taxonomy-pdf-triage-zotero",
 };
 
@@ -90,6 +91,14 @@ const DEFAULT_SETTINGS = {
   workspaceSnapshots: [],
   savedPalettes: [],
   activeStudyPackId: "",
+  // v1.15.0 Dual-Tier Frontier Reasoning Model & Run Provenance Ledger
+  frontierEnabled: false,
+  frontierProvider: "gemini",
+  frontierModel: "",
+  frontierApiKey: "",
+  frontierBaseUrl: "",
+  defaultHighCognitionTier: "bulk", // "bulk" | "frontier"
+  runLedger: {},
   // Markdown AI Semantic Highlighting ("Zing" + Batch .md Triage)
   mdHighlightStyle: "layered", // "layered" | "highlight" | "text" | "underline"
   mdHighlightDensity: "balanced", // "sparse" | "balanced" | "thorough"
@@ -4089,6 +4098,22 @@ class BatchTriageModal extends Modal {
               await this.plugin.hydrateNoteFrontmatter(summaryNoteFile, mRow);
             } catch (_) {}
           }
+          if (summaryNoteFile instanceof TFile) {
+            try {
+              await this.plugin.recordRunLedgerForFile(summaryNoteFile, {
+                plan,
+                synthesis,
+                taxonomy,
+                cfg,
+                modelTier: cfg.tier || "bulk",
+                activeProfiles,
+                readingTier: tier,
+                audit,
+                pass2Only: isResynth,
+                outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+              });
+            } catch (_) {}
+          }
           reportItems.push(pdfReportItem);
         } catch (err) {
           if (this.cancelled || /cancelled/i.test(err?.message || "")) {
@@ -4729,6 +4754,158 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           } finally {
             b.setDisabled(false);
             b.setButtonText("Test connection");
+          }
+        })
+      );
+
+    // ── Dual-Tier Frontier Reasoning Model (Collapsible, Optional) ─────────
+    const frontierDetails = containerEl.createEl("details", { cls: "tpt-frontier-details" });
+    if (this.plugin.settings.frontierEnabled) frontierDetails.open = true;
+    const frontierSum = frontierDetails.createEl("summary", {
+      cls: "tpt-frontier-summary",
+      text: `🧠 Frontier Reasoning Model (Dual-Tier Escalation) — ${
+        this.plugin.settings.frontierEnabled && this.plugin.settings.frontierModel
+          ? `${this.plugin.settings.frontierProvider || this.plugin.settings.provider} · ${this.plugin.settings.frontierModel}`
+          : "Optional (Standard model used by default)"
+      }`,
+    });
+    setObsTip(
+      frontierSum,
+      "Keep a fast, inexpensive model for bulk Pass 1 PDF scanning and escalate on demand to a frontier reasoning model for Diagnostic Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis."
+    );
+    const fBody = frontierDetails.createDiv({ cls: "tpt-frontier-body" });
+
+    new Setting(fBody)
+      .setName("Enable Frontier reasoning tier")
+      .setDesc("Unlocks live ⚡ Standard | 🧠 Frontier escalation pills in Authoring Studio 2.0 and Surgical Pass-2 Re-Synthesis. Automatically falls back to your Standard model if unconfigured.")
+      .addToggle((tg) =>
+        tg.setValue(Boolean(this.plugin.settings.frontierEnabled)).onChange(async (v) => {
+          this.plugin.settings.frontierEnabled = v;
+          await this.plugin.saveSettings();
+          this.display();
+        })
+      );
+
+    new Setting(fBody)
+      .setName("Frontier provider")
+      .setDesc("Same provider as Standard inherits your primary API key automatically when Frontier API key is left blank.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("gemini", "Google Gemini API")
+          .addOption("anthropic", "Anthropic Claude API")
+          .addOption("openai", "OpenAI-compatible / Local Ollama / OpenRouter / Groq")
+          .setValue(this.plugin.settings.frontierProvider || this.plugin.settings.provider || "gemini")
+          .onChange(async (v) => {
+            this.plugin.settings.frontierProvider = v;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    const fProv = this.plugin.settings.frontierProvider || this.plugin.settings.provider || "gemini";
+    new Setting(fBody)
+      .setName("Frontier model ID")
+      .setDesc("e.g., gemini-3.5-pro, claude-opus-4-6, o3, or a larger local Ollama model.")
+      .addText((t) =>
+        t
+          .setPlaceholder(
+            fProv === "anthropic"
+              ? "claude-opus-4-6"
+              : fProv === "openai"
+              ? "o3 or qwen2.5:32b"
+              : "gemini-3.5-pro"
+          )
+          .setValue(this.plugin.settings.frontierModel || "")
+          .onChange(async (v) => {
+            this.plugin.settings.frontierModel = v.trim();
+            await this.plugin.saveSettings();
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("↻ Fetch models").onClick(async () => {
+          b.setDisabled(true);
+          try {
+            const list = await this.plugin.fetchLiveModelsForTier("frontier");
+            if (!list.length) {
+              new Notice("No compatible models returned by Frontier endpoint.");
+            } else {
+              new SimpleItemPickerModal(
+                this.app,
+                list.map((m) => ({ id: m.id, label: m.label === m.id ? m.id : `${m.id} — ${m.label}` })),
+                "Select a Frontier reasoning model…",
+                async (chosen) => {
+                  this.plugin.settings.frontierModel = chosen.id;
+                  this.plugin.settings.frontierEnabled = true;
+                  await this.plugin.saveSettings();
+                  this.display();
+                  new Notice(`Selected Frontier model: ${chosen.id}`);
+                }
+              ).open();
+            }
+          } catch (e) {
+            new Notice(`Fetch Frontier models failed: ${e.message}`);
+          } finally {
+            b.setDisabled(false);
+          }
+        })
+      );
+
+    new Setting(fBody)
+      .setName("Frontier API key (optional when matching primary provider)")
+      .setDesc("Stored in Obsidian secretStorage when available. Leave blank to inherit your primary key for the same provider.")
+      .addText((t) => {
+        t.inputEl.type = "password";
+        t.setPlaceholder("Leave blank to inherit primary provider key")
+          .setValue(this.plugin.getSecret(SECRET_IDS.frontier, "frontierApiKey"))
+          .onChange(async (v) => {
+            await this.plugin.setSecret(SECRET_IDS.frontier, "frontierApiKey", v.trim());
+          });
+      });
+
+    if (fProv === "openai") {
+      new Setting(fBody)
+        .setName("Frontier Base URL (optional when matching primary)")
+        .setDesc("Example: https://api.openai.com/v1, https://openrouter.ai/api/v1, or http://localhost:11434/v1")
+        .addText((t) =>
+          t
+            .setPlaceholder(this.plugin.settings.openaiBaseURL || "http://localhost:11434/v1")
+            .setValue(this.plugin.settings.frontierBaseUrl || "")
+            .onChange(async (v) => {
+              this.plugin.settings.frontierBaseUrl = v.trim();
+              await this.plugin.saveSettings();
+            })
+        );
+    }
+
+    new Setting(fBody)
+      .setName("Default tier for high-cognition actions")
+      .setDesc("Choose whether Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis default to ⚡ Standard or 🧠 Frontier.")
+      .addDropdown((dd) =>
+        dd
+          .addOption("bulk", "⚡ Standard (Fast Bulk Model)")
+          .addOption("frontier", "🧠 Frontier (Reasoning Escalation)")
+          .setValue(this.plugin.settings.defaultHighCognitionTier || "bulk")
+          .onChange(async (v) => {
+            this.plugin.settings.defaultHighCognitionTier = v === "frontier" ? "frontier" : "bulk";
+            await this.plugin.saveSettings();
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("Test Frontier").onClick(async () => {
+          b.setDisabled(true);
+          b.setButtonText("Testing…");
+          try {
+            const info = await this.plugin.testConnectionForTier("frontier");
+            new Notice(
+              info.fallbackUsed
+                ? `Frontier fallback active (${info.fallbackReason}) — verified Standard model ${info.model}.`
+                : `🧠 Frontier connection succeeded (${info.provider} · ${info.model}).`
+            );
+          } catch (e) {
+            new Notice(`Frontier test failed: ${e.message}`);
+          } finally {
+            b.setDisabled(false);
+            b.setButtonText("Test Frontier");
           }
         })
       );
@@ -5660,6 +5837,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           return;
         }
         this.openBatchTriageModal([md], `📝 Triage Note: ${md.basename}`, { modeHint: "inline-only" });
+      },
+    });
+
+    this.addCommand({
+      id: "open-run-history-active-note",
+      name: "🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesize (Active Note)…",
+      callback: () => {
+        const md = this.getActiveMarkdownFile();
+        if (!md) {
+          new Notice("Open a triaged Markdown note first.");
+          return;
+        }
+        this.openRunHistoryDiffModal(md);
       },
     });
 
@@ -7112,29 +7302,39 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return res;
   }
 
-  getLlmConfig() {
-    const provider = this.settings.provider || "gemini";
-    if (provider === "gemini") {
-      return {
-        provider: "gemini",
-        apiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
-        model: this.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL,
-      };
-    }
-    if (provider === "anthropic") {
-      return {
-        provider: "anthropic",
-        apiKey: this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"),
-        model: this.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL,
-      };
-    }
-    return {
-      provider: "openai",
-      baseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
-      apiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
-      model: this.settings.openaiModel || "qwen2.5:7b",
-      jsonMode: !!this.settings.openaiJsonMode,
+  getTierLlmConfig(requestedTier = "bulk") {
+    const rawSettings = {
+      provider: this.settings.provider || "gemini",
+      geminiModel: this.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL,
+      geminiApiKey: this.getSecret(SECRET_IDS.gemini, "geminiApiKey"),
+      anthropicModel: this.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL,
+      anthropicApiKey: this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey"),
+      openaiBaseURL: this.settings.openaiBaseURL || "http://localhost:11434/v1",
+      openaiModel: this.settings.openaiModel || "qwen2.5:7b",
+      openaiApiKey: this.getSecret(SECRET_IDS.openai, "openaiApiKey"),
+      openaiJsonMode: !!this.settings.openaiJsonMode,
+      frontierEnabled: Boolean(this.settings.frontierEnabled),
+      frontierProvider: this.settings.frontierProvider || this.settings.provider || "gemini",
+      frontierModel: String(this.settings.frontierModel || "").trim(),
+      frontierApiKey: this.getSecret(SECRET_IDS.frontier, "frontierApiKey"),
+      frontierBaseUrl: String(this.settings.frontierBaseUrl || "").trim(),
     };
+    return CommandCenterCore.resolveModelTierConfig(rawSettings, requestedTier);
+  }
+
+  getFrontierTierInfo() {
+    const bulk = this.getTierLlmConfig("bulk");
+    const frontier = this.getTierLlmConfig("frontier");
+    return {
+      bulk,
+      frontier,
+      frontierConfigured: Boolean(frontier.isEscalated && !frontier.fallbackUsed),
+      defaultHighCognitionTier: this.settings.defaultHighCognitionTier === "frontier" && frontier.isEscalated ? "frontier" : "bulk",
+    };
+  }
+
+  getLlmConfig(requestedTier = "bulk") {
+    return this.getTierLlmConfig(requestedTier);
   }
 
   ensureLlmReady(cfg) {
@@ -7144,18 +7344,44 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (cfg.provider === "anthropic" && !cfg.apiKey) {
       throw new Error("Set your Anthropic API key in Taxonomy PDF Triage settings first.");
     }
-    if (cfg.provider === "openai" && !cfg.baseURL) {
+    if (cfg.provider === "openai" && !cfg.baseURL && !cfg.baseUrl) {
       throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
     }
   }
 
   async fetchLiveModels() {
-    const cfg = this.getLlmConfig();
+    const cfg = this.getLlmConfig("bulk");
+    return TriageCore.listProviderModels(cfg, httpObsidian);
+  }
+
+  async fetchLiveModelsForTier(tier = "frontier") {
+    const fProv = this.settings.frontierProvider || this.settings.provider || "gemini";
+    const resolved = this.getTierLlmConfig(tier);
+    const cfg = {
+      provider: fProv,
+      apiKey:
+        this.getSecret(SECRET_IDS.frontier, "frontierApiKey") ||
+        (fProv === "gemini"
+          ? this.getSecret(SECRET_IDS.gemini, "geminiApiKey")
+          : fProv === "anthropic"
+          ? this.getSecret(SECRET_IDS.anthropic, "anthropicApiKey")
+          : this.getSecret(SECRET_IDS.openai, "openaiApiKey")),
+      baseURL:
+        String(this.settings.frontierBaseUrl || "").trim() ||
+        resolved.baseURL ||
+        this.settings.openaiBaseURL ||
+        "http://localhost:11434/v1",
+      model: String(this.settings.frontierModel || resolved.model || "").trim(),
+    };
     return TriageCore.listProviderModels(cfg, httpObsidian);
   }
 
   async testConnection() {
-    const cfg = this.getLlmConfig();
+    return this.testConnectionForTier("bulk");
+  }
+
+  async testConnectionForTier(tier = "bulk") {
+    const cfg = this.getTierLlmConfig(tier);
     this.ensureLlmReady(cfg);
     const tinyPrompt = {
       system: "Return valid JSON only.",
@@ -7167,6 +7393,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       },
     };
     await TriageCore.callLLM(cfg, tinyPrompt, httpObsidian);
+    return cfg;
   }
 
   // ── Target Resolution (Vault PDFs + ZotFlow + ZotLit) ─────────────────────
@@ -7703,9 +7930,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const offline = VisualBookCore.extractMarkdownHighlightsForOfflineBook(rawContent, taxonomy, {
         fallbackLinkUrl: `[[${mdFile.path}]]`,
       });
+      const offlineGroups = Array.isArray(offline) ? offline : offline?.groups || [];
       const reusedHl = [];
       let idx = 1;
-      for (const grp of offline.groups || []) {
+      for (const grp of offlineGroups) {
         for (const q of grp.quotes || []) {
           reusedHl.push({
             id: `m${idx++}`,
@@ -7870,6 +8098,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       await this.app.vault.process(mdFile, (cur) => TriageCore.upsertSummaryBlock(cur, mdSummary));
       wroteSummary = true;
+      try {
+        const mdTier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: plan.audit, taxonomy });
+        await this.recordRunLedgerForFile(mdFile, {
+          plan,
+          synthesis,
+          taxonomy,
+          cfg,
+          modelTier: cfg.tier || "bulk",
+          activeProfiles,
+          readingTier: mdTier,
+          audit: plan.audit,
+          pass2Only: isResynth,
+          summaryBlock: mdSummary,
+          outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+        });
+      } catch (_) {}
     }
 
     const bySlot = {};
@@ -8418,7 +8662,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
 
           if (action !== "visual-book-only") {
-            await this.emitVaultSummary({
+            const writtenFile = await this.emitVaultSummary({
               pdfFile,
               activeNote,
               plan,
@@ -8432,6 +8676,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+            if (writtenFile instanceof TFile) {
+              try {
+                const tier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: finalAudit, taxonomy });
+                await this.recordRunLedgerForFile(writtenFile, {
+                  plan,
+                  synthesis,
+                  taxonomy,
+                  cfg,
+                  modelTier: cfg.tier || "bulk",
+                  activeProfiles,
+                  readingTier: tier,
+                  audit: finalAudit,
+                  pass2Only: false,
+                  outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+                });
+              } catch (_) {}
+            }
           }
           if (exportAdvisorBriefHtml) {
             try {
@@ -8831,7 +9092,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           }
 
           if (action !== "visual-book-only") {
-            await this.emitZoteroSummary({
+            const writtenZFile = await this.emitZoteroSummary({
               zCtx,
               attKey,
               libPrefix,
@@ -8850,6 +9111,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               audit: finalAudit,
               visualLinks,
             });
+            if (writtenZFile instanceof TFile) {
+              try {
+                const tier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit: finalAudit, taxonomy });
+                await this.recordRunLedgerForFile(writtenZFile, {
+                  plan,
+                  synthesis,
+                  taxonomy,
+                  cfg,
+                  modelTier: cfg.tier || "bulk",
+                  activeProfiles,
+                  readingTier: tier,
+                  audit: finalAudit,
+                  pass2Only: false,
+                  outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+                });
+              } catch (_) {}
+            }
             if (action === "apply" && canPushHighlights) {
               new Notice(`Applied ${createdCount} AI highlight(s) to Zotero (${dupSkipped} already present).`);
             }
@@ -9235,7 +9513,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const companionPath = folder ? `${folder}/${baseName}.md` : `${baseName}.md`;
     const zPrefix = libPrefix.startsWith("groups/") ? libPrefix : "library";
 
-    await this.writeSummaryToDestination({
+    return this.writeSummaryToDestination({
       destination,
       activeNote,
       companionPath,
@@ -10861,6 +11139,18 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         archivedCount++;
         if (!includeArchived) continue;
       }
+      const ledgerArr = this.settings.runLedger && Array.isArray(this.settings.runLedger[pathNorm])
+        ? this.settings.runLedger[pathNorm]
+        : [];
+      if (ledgerArr.length > 0) {
+        classified.runCount = ledgerArr.length;
+        classified.latestRunVersion = ledgerArr[ledgerArr.length - 1].version || `v${ledgerArr.length}`;
+        classified.latestRunTier = ledgerArr[ledgerArr.length - 1].modelTier || "bulk";
+      } else {
+        classified.runCount = 0;
+        classified.latestRunVersion = "";
+        classified.latestRunTier = "";
+      }
       rawAssets.push(classified);
     }
 
@@ -11494,6 +11784,893 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (chosen && chosen.file && typeof onChoose === "function") onChoose(chosen.file);
       }
     ).open();
+  }
+
+  // ── v1.15.0 Run Provenance Ledger (`tpt-run-v1`) & Surgical Pass-2 Re-Synthesis ──
+
+  computePaletteHash(taxonomy) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : CommandCenterCore.DEFAULT_SLOTS)
+      .map((s) => ({ num: String(s.num), hex: String(s.hex || "").toUpperCase(), label: String(s.label || "") }));
+    return CommandCenterCore.fnv1aHash(JSON.stringify(slots));
+  }
+
+  extractLensHitsFromSynthesis(synthesis) {
+    const out = [];
+    const seen = new Set();
+    const push = (name) => {
+      const s = String(name || "").trim();
+      if (!s || seen.has(s.toLowerCase())) return;
+      seen.add(s.toLowerCase());
+      out.push(s);
+    };
+    const blocks = Array.isArray(synthesis?.projectConnectionsList)
+      ? synthesis.projectConnectionsList
+      : synthesis?.projectConnections
+      ? [synthesis.projectConnections]
+      : [];
+    for (const blk of blocks) {
+      for (const it of Array.isArray(blk?.items) ? blk.items : []) {
+        if (it && it.lens) push(it.lens);
+      }
+    }
+    return out;
+  }
+
+  mergeRunHistories(indexRuns, noteRuns) {
+    const map = new Map();
+    const order = [];
+    const pushAll = (arr) => {
+      for (const r of Array.isArray(arr) ? arr : []) {
+        if (!r || typeof r !== "object") continue;
+        const norm = CommandCenterCore.createRunLedgerEntry(r);
+        if (!map.has(norm.runId)) {
+          map.set(norm.runId, norm);
+          order.push(norm.runId);
+        } else {
+          // Prefer entry with richer summarySnapshot
+          const prev = map.get(norm.runId);
+          if (!prev.summarySnapshot && norm.summarySnapshot) map.set(norm.runId, norm);
+        }
+      }
+    };
+    pushAll(noteRuns);
+    pushAll(indexRuns);
+    return order
+      .map((id) => map.get(id))
+      .sort((a, b) => {
+        const va = parseInt(String(a.version || "v0").replace(/^v/i, ""), 10) || 0;
+        const vb = parseInt(String(b.version || "v0").replace(/^v/i, ""), 10) || 0;
+        return va - vb || String(a.timestampISO || "").localeCompare(String(b.timestampISO || ""));
+      });
+  }
+
+  async getRunHistoryForFile(fileOrPath) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : typeof fileOrPath === "string"
+        ? this.app.vault.getAbstractFileByPath(fileOrPath)
+        : fileOrPath && fileOrPath.path
+        ? this.app.vault.getAbstractFileByPath(fileOrPath.path)
+        : null;
+    const key = file ? normalizePath(file.path) : normalizePath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    const indexRuns =
+      this.settings.runLedger && key && Array.isArray(this.settings.runLedger[key])
+        ? this.settings.runLedger[key]
+        : [];
+    let noteRuns = [];
+    if (file instanceof TFile && this.app?.vault?.cachedRead) {
+      try {
+        const content = await this.app.vault.cachedRead(file);
+        noteRuns = CommandCenterCore.parseRunLedgerBlock(content);
+      } catch (_) {}
+    }
+    return this.mergeRunHistories(indexRuns, noteRuns);
+  }
+
+  async recordRunLedgerForFile(
+    noteFile,
+    {
+      plan = null,
+      synthesis = null,
+      taxonomy = null,
+      cfg = null,
+      modelTier = "bulk",
+      activeProfiles = [],
+      readingTier = "",
+      audit = null,
+      pass2Only = false,
+      outputAssets = [],
+      summaryBlock = "",
+      restoredFromRunId = "",
+    } = {}
+  ) {
+    if (!(noteFile instanceof TFile)) return null;
+    const pathKey = normalizePath(noteFile.path);
+    const tax = taxonomy || this.resolveActiveTaxonomy();
+    const resolvedCfg = cfg || this.getLlmConfig(modelTier);
+    const existing = await this.getRunHistoryForFile(noteFile);
+
+    let capturedBlock = String(summaryBlock || "").trim();
+    if (!capturedBlock && this.app?.vault?.cachedRead) {
+      try {
+        const curText = await this.app.vault.cachedRead(noteFile);
+        const startIdx = curText.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->");
+        const endIdx = curText.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_END -->");
+        if (startIdx !== -1 && endIdx > startIdx) {
+          capturedBlock = curText.slice(startIdx, endIdx + "<!-- TAXONOMY_TRIAGE_SUMMARY_END -->".length);
+        }
+      } catch (_) {}
+    }
+
+    const bySlot = (plan && plan.stats && plan.stats.bySlot) || (audit && audit.bySlot) || {};
+    if (!Object.keys(bySlot).length && plan && Array.isArray(plan.highlights)) {
+      for (const h of plan.highlights) {
+        if (h && h.slot != null) {
+          const k = String(h.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    }
+
+    const entryInput = {
+      provider: resolvedCfg.provider || "",
+      model: resolvedCfg.model || "",
+      modelTier: resolvedCfg.tier || modelTier || "bulk",
+      paletteHash: this.computePaletteHash(tax),
+      objectiveSnapshots: (Array.isArray(activeProfiles) ? activeProfiles : []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        version: p.version || "1.0",
+        color: p.color,
+      })),
+      pass1Verified: Array.isArray(plan?.highlights) ? plan.highlights.length : Number(audit?.verified || 0),
+      pass1Dropped: Array.isArray(plan?.skipped) ? plan.skipped.length : Number(audit?.skipped || 0),
+      bySlot,
+      readingTier: readingTier || "",
+      thesis: String(synthesis?.thesis || "").trim(),
+      lensHits: this.extractLensHitsFromSynthesis(synthesis),
+      auditHealth: audit ? audit.summaryBadge || audit.status || "" : "",
+      outputAssets,
+      pass2Only: Boolean(pass2Only),
+      restoredFromRunId: restoredFromRunId || undefined,
+      summarySnapshot:
+        capturedBlock || synthesis?.thesis
+          ? {
+              thesis: String(synthesis?.thesis || "").trim(),
+              summaryBlock: capturedBlock,
+              projectConnectionsList: Array.isArray(synthesis?.projectConnectionsList)
+                ? synthesis.projectConnectionsList
+                : [],
+            }
+          : undefined,
+    };
+
+    const nextRuns = CommandCenterCore.appendRunLedgerEntry(existing, entryInput);
+    const latestEntry = nextRuns[nextRuns.length - 1];
+
+    // Upsert compact ledger comment into the note (outside SUMMARY_START/END so summary upserts preserve it!)
+    if (this.app?.vault?.process) {
+      await this.app.vault.process(noteFile, (cur) => CommandCenterCore.upsertRunLedgerBlock(cur, nextRuns));
+    }
+
+    // Store in compact plugin index (capped at 250 papers)
+    if (!this.settings.runLedger || typeof this.settings.runLedger !== "object") {
+      this.settings.runLedger = {};
+    }
+    this.settings.runLedger[pathKey] = nextRuns;
+    const keys = Object.keys(this.settings.runLedger);
+    if (keys.length > 250) {
+      for (const oldKey of keys.slice(0, keys.length - 250)) {
+        delete this.settings.runLedger[oldKey];
+      }
+    }
+    await this.saveSettings();
+    return latestEntry;
+  }
+
+  async estimatePass2SavingsForFile(fileOrPath) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      return CommandCenterCore.estimatePass2TokenSavings(0, 0);
+    }
+    const content = await this.app.vault.cachedRead(file);
+    const taxonomy = this.resolveActiveTaxonomy();
+    const groupsRaw = VisualBookCore.extractMarkdownHighlightsForOfflineBook(content, taxonomy, {
+      fallbackLinkUrl: `[[${file.path}]]`,
+    });
+    const groups = Array.isArray(groupsRaw) ? groupsRaw : groupsRaw?.groups || [];
+    let quotesChars = 0;
+    let quoteCount = 0;
+    for (const g of groups) {
+      for (const q of g.quotes || []) {
+        quotesChars += String(q.text || "").length + String(q.reason || "").length;
+        quoteCount++;
+      }
+    }
+    // Estimate original full-PDF Pass 1 text size conservatively (~42k chars typical 15-page PDF or 6× quote text)
+    const estPass1Chars = Math.max(content.length * 2, quotesChars * 7, quoteCount > 0 ? 36000 : 0);
+    const est = CommandCenterCore.estimatePass2TokenSavings(estPass1Chars, quotesChars);
+    return Object.assign({}, est, { quoteCount });
+  }
+
+  async runSurgicalPass2Resynthesis(
+    fileOrPath,
+    { tier = "bulk", regenerateVisuals = false, activeProfileIds = null } = {}
+  ) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      throw new Error("Target triaged note not found in vault.");
+    }
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    if (cfg.fallbackUsed) {
+      new Notice(`⚡ ${cfg.fallbackReason}`);
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    const rawContent = await this.app.vault.read(file);
+    const fmCache = this.app.metadataCache?.getFileCache?.(file)?.frontmatter || {};
+    const sourcePdfRaw = String(fmCache["source-pdf"] || "").trim();
+    const pdfMatch = /\[\[([^\]]+?)\]\]/.exec(sourcePdfRaw);
+    const linkedPdfPath = pdfMatch ? pdfMatch[1].split("|")[0].trim() : "";
+    const linkedPdfFile = linkedPdfPath ? this.app.vault.getAbstractFileByPath(linkedPdfPath) : null;
+
+    const groupsRaw = VisualBookCore.extractMarkdownHighlightsForOfflineBook(rawContent, taxonomy, {
+      fallbackLinkUrl: linkedPdfPath ? `[[${linkedPdfPath}]]` : `[[${file.path}]]`,
+    });
+    const groups = Array.isArray(groupsRaw) ? groupsRaw : groupsRaw?.groups || [];
+    const highlights = [];
+    const bySlot = {};
+    let idx = 0;
+    for (const g of groups) {
+      const slotNum = String(g.slot?.num || "1");
+      if (!/^[1-9]$/.test(slotNum)) continue;
+      for (const q of g.quotes || []) {
+        const pageNum = Math.max(1, parseInt(String(q.pageLabel || "1").replace(/[^\d]/g, ""), 10) || 1);
+        idx++;
+        highlights.push({
+          id: `reuse_${idx}`,
+          slot: slotNum,
+          pageIndex: pageNum - 1,
+          pageLabel: q.pageLabel || String(pageNum),
+          text: q.text,
+          reason: q.reason || "",
+          rects: [],
+          sortIndex: "",
+        });
+        bySlot[slotNum] = (bySlot[slotNum] || 0) + 1;
+      }
+    }
+    if (!highlights.length) {
+      throw new Error("No existing verified Pass 1 highlights found in this note to re-synthesize.");
+    }
+
+    const maxPage = highlights.reduce((m, h) => Math.max(m, (h.pageIndex || 0) + 1), 0);
+    const plan = {
+      pagesScanned: maxPage,
+      chunks: 0,
+      highlights,
+      skipped: [],
+      takeaways: [],
+      reusedExisting: true,
+      stats: { verified: highlights.length, skipped: 0, bySlot, droppedTakeaways: 0, autoHealedChunks: 0 },
+    };
+
+    const activeProfiles = Array.isArray(activeProfileIds)
+      ? this.getActiveResearchProfiles(activeProfileIds)
+      : this.getActiveResearchProfiles();
+    const includeSlots = (taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num));
+    const docTitle = file.basename.replace(/\s*AI Taxonomy Summary$/i, "").trim() || file.basename;
+
+    const synthesis = await this.runOptionalSynthesis({
+      cfg,
+      title: docTitle,
+      plan,
+      taxonomy,
+      includeSlots,
+      activeProfiles,
+      quiet: true,
+    });
+    const audit = TriageCore.auditTriagePlan(plan, { taxonomy, synthesis, activeProfiles });
+    plan.audit = audit;
+    const readingTier = TriageCore.computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy });
+
+    this.syncBodyCssVars(
+      synthesis.projectConnectionsList?.length ? synthesis.projectConnectionsList : activeProfiles
+    );
+
+    const linkFor = (h) => {
+      if (linkedPdfFile instanceof TFile && this.app.fileManager?.generateMarkdownLink) {
+        return this.app.fileManager.generateMarkdownLink(
+          linkedPdfFile,
+          file.path,
+          `#page=${h.pageIndex + 1}`,
+          `p. ${h.pageLabel}`
+        );
+      }
+      return linkedPdfPath
+        ? `[[${linkedPdfPath}#page=${h.pageIndex + 1}|p. ${h.pageLabel}]]`
+        : `[[${file.path}|p. ${h.pageLabel || "Note"}]]`;
+    };
+
+    let visualLinks = [];
+    if (regenerateVisuals) {
+      const noteMeta = this.extractMetadataFromNote(file, docTitle);
+      const vbInput = VisualBookCore.buildVisualBookFromPlan({
+        plan,
+        taxonomy,
+        title: noteMeta.title || docTitle,
+        subtitle: noteMeta.subtitle || file.path,
+        citekey: noteMeta.citekey,
+        citation: noteMeta.citation,
+        sourceNotePath: file.path,
+        pdfPath: linkedPdfPath || "",
+        zoteroParentKey: noteMeta.zoteroKey || "",
+        zoteroLibPath: "library",
+        thesis: synthesis.thesis,
+        modelLabel: `${cfg.provider} (${cfg.model})`,
+        dateISO: new Date().toISOString().slice(0, 10),
+        diagram: this.settings.visualBookGenerateDiagram !== false ? synthesis.diagram : null,
+        projectConnections: synthesis.projectConnections,
+        projectConnectionsList: synthesis.projectConnectionsList,
+        taxonomyKeySlots: taxonomy.slots,
+        objectiveBriefs: activeProfiles,
+        includeTaxonomyKey: Boolean(this.settings.visualBookIncludeTaxonomyKey),
+        includeObjectiveBrief: Boolean(this.settings.visualBookIncludeObjectiveBrief),
+        includeSlots,
+        linkFor,
+      });
+      const vbRes = await this.generateAndSaveVisualBook({
+        vbInput,
+        layout: this.settings.visualBookLayout || "bento",
+        theme: this.settings.visualBookTheme || "auto",
+        includeTaxonomyKey: Boolean(this.settings.visualBookIncludeTaxonomyKey),
+        includeObjectiveBrief: Boolean(this.settings.visualBookIncludeObjectiveBrief),
+        sourceNote: file,
+        zCtx: null,
+        titleMeta: noteMeta,
+        generateExcalidraw: true,
+        generatePdf: Boolean(this.settings.visualBookAlsoExportPdf),
+        openAfter: false,
+        quiet: true,
+        nonInteractive: true,
+      });
+      visualLinks = vbRes?.visualLinks || [];
+    }
+
+    const mdSummary = TriageCore.formatObsidianSummary(plan, taxonomy, {
+      title: docTitle,
+      provider: cfg.provider,
+      model: cfg.model,
+      includeSlots,
+      projectConnections: synthesis.projectConnections,
+      projectConnectionsList: synthesis.projectConnectionsList,
+      activeProfiles,
+      audit,
+      includeTaxonomyKey: this.settings.noteIncludeTaxonomyKey || "off",
+      includeObjectiveBrief: this.settings.noteIncludeObjectiveBrief || "off",
+      visualLinks,
+      linkFor,
+    });
+
+    await this.app.vault.process(file, (cur) => {
+      const next = TriageCore.upsertSummaryBlock(cur, mdSummary);
+      if (next !== null) return next;
+      return cur ? `${cur.replace(/\s+$/, "")}\n\n${mdSummary}\n` : `${mdSummary}\n`;
+    });
+
+    if (this.settings.hydrateFrontmatter !== false) {
+      try {
+        const mRow = TriageCore.extractLiteratureMatrixRow(
+          {
+            title: docTitle,
+            verified: highlights.length,
+            bySlot,
+            audit,
+            tier: readingTier,
+            plan,
+            synthesis,
+          },
+          { taxonomy, activeProfiles }
+        );
+        await this.hydrateNoteFrontmatter(file, mRow);
+      } catch (_) {}
+    }
+
+    const entry = await this.recordRunLedgerForFile(file, {
+      plan,
+      synthesis,
+      taxonomy,
+      cfg,
+      modelTier: cfg.tier || tier,
+      activeProfiles,
+      readingTier,
+      audit,
+      pass2Only: true,
+      summaryBlock: mdSummary,
+      outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+    });
+    const runs = await this.getRunHistoryForFile(file);
+    const tokenSavings = await this.estimatePass2SavingsForFile(file);
+    return { entry, runs, synthesis, plan, tokenSavings, cfg };
+  }
+
+  async restoreRunSnapshotForFile(fileOrPath, runId) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) throw new Error("Target note not found in vault.");
+    const runs = await this.getRunHistoryForFile(file);
+    const target = runs.find((r) => r.runId === runId);
+    if (!target) throw new Error(`Historical run not found: ${runId}`);
+
+    const block = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    if (block) {
+      await this.app.vault.process(file, (cur) => {
+        const next = TriageCore.upsertSummaryBlock(cur, block);
+        return next !== null ? next : `${cur.replace(/\s+$/, "")}\n\n${block}\n`;
+      });
+    } else if (target.thesis) {
+      // Restore thesis into frontmatter cleanly if full summary block was trimmed
+      await this.app.vault.process(file, (cur) =>
+        TriageCore.upsertFrontmatterProperties(cur, {
+          tpt_thesis: target.thesis,
+          tpt_reading_tier: target.readingTier || "",
+        })
+      );
+    }
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    const restoredEntry = await this.recordRunLedgerForFile(file, {
+      plan: {
+        highlights: new Array(target.pass1Verified || 0),
+        skipped: new Array(target.pass1Dropped || 0),
+        stats: { bySlot: target.bySlot || {} },
+      },
+      synthesis: {
+        thesis: target.thesis || "",
+        projectConnectionsList: target.summarySnapshot?.projectConnectionsList || [],
+      },
+      taxonomy,
+      cfg: { provider: target.provider, model: target.model, tier: target.modelTier },
+      modelTier: target.modelTier || "bulk",
+      activeProfiles: target.objectiveSnapshots || [],
+      readingTier: target.readingTier || "",
+      audit: { summaryBadge: target.auditHealth || "", bySlot: target.bySlot || {}, verified: target.pass1Verified || 0 },
+      pass2Only: true,
+      summaryBlock: block,
+      restoredFromRunId: target.runId,
+    });
+    const nextRuns = await this.getRunHistoryForFile(file);
+    return { restoredEntry, runs: nextRuns, restoredFrom: target };
+  }
+
+  openRunHistoryDiffModal(fileOrPath, { onUpdated = null } = {}) {
+    const file =
+      fileOrPath instanceof TFile
+        ? fileOrPath
+        : this.app.vault.getAbstractFileByPath(String((fileOrPath && fileOrPath.path) || fileOrPath || ""));
+    if (!(file instanceof TFile)) {
+      new Notice("No vault Markdown note found for Run History.");
+      return;
+    }
+    new RunHistoryDiffModal(this.app, this, file, { onUpdated }).open();
+  }
+
+  // ── v1.15.0 Authoring Studio 2.0 (Distill · Scaffold · Critique · Neoteric) ──
+
+  async collectAuthoringSources(draft, { maxSources = 8 } = {}) {
+    const out = [];
+    const list = Array.isArray(draft?.sources) ? draft.sources.slice(0, maxSources) : [];
+    for (const src of list) {
+      if (!src) continue;
+      let text = String(src.excerpt || "").trim();
+      if (src.kind === "obsidian-note" && src.path) {
+        const f = this.app.vault.getAbstractFileByPath(src.path);
+        if (f instanceof TFile) {
+          try {
+            const full = await this.app.vault.cachedRead(f);
+            text = String(full || "").replace(/^---[\s\S]*?---\s*/, "").trim();
+          } catch (_) {}
+        }
+      }
+      out.push({
+        title: src.title || src.path || src.key || "Reference Source",
+        citekey: src.citekey || "",
+        text: text.slice(0, 5200),
+      });
+    }
+    return out;
+  }
+
+  async collectCorpusInsightsForAuthoring(draft) {
+    const allProfs = CommandCenterCore.normalizeCommandCenterObjectives(this.settings.researchProfiles);
+    const siblingObjectives = allProfs.filter((p) => !p.archived && p.id !== draft?.id);
+    const corpusStats = { totalPapers: 0, totalPassages: 0, underSaturatedLenses: [] };
+    const slot7Gaps = [];
+    const constellationBridges = [];
+
+    try {
+      const assets = Array.isArray(this._lastVaultResearchAssets) ? this._lastVaultResearchAssets : [];
+      const scanned = await this.scanVaultCorpusForSaturation();
+      const papers = Array.isArray(scanned) ? scanned : [];
+      corpusStats.totalPapers = papers.length;
+      corpusStats.totalPassages = papers.reduce((a, p) => a + Number(p.verified || p.totalHighlights || 0), 0);
+      if (draft) {
+        const sat = CommandCenterCore.computeObjectiveSaturation(draft, papers);
+        if (Array.isArray(sat?.uncoveredLenses)) {
+          corpusStats.underSaturatedLenses = sat.uncoveredLenses.slice(0, 8);
+        }
+      }
+      for (const p of papers.slice(0, 20)) {
+        const gapsArr = Array.isArray(p.openGaps) ? p.openGaps : Array.isArray(p.gaps) ? p.gaps : [];
+        for (const g of gapsArr) {
+          const clean = String(g || "").trim();
+          if (clean && slot7Gaps.length < 10) slot7Gaps.push(`${p.title || p.citekey || "Paper"}: ${clean}`);
+        }
+      }
+      for (const a of assets.filter((x) => x.category === "constellation").slice(0, 3)) {
+        const f = this.app.vault.getAbstractFileByPath(a.path);
+        if (f instanceof TFile) {
+          const txt = await this.app.vault.cachedRead(f);
+          const lines = txt.split(/\r?\n/).filter((ln) => /bridge|clash|tension|swanson|contradict/i.test(ln)).slice(0, 4);
+          for (const ln of lines) {
+            if (constellationBridges.length < 8) constellationBridges.push(ln.replace(/^[-*#>\s]+/, "").trim().slice(0, 220));
+          }
+        }
+      }
+    } catch (_) {}
+
+    return { siblingObjectives, corpusStats, slot7Gaps, constellationBridges };
+  }
+
+  async runAuthoringDistill(draft, { tier = "bulk", language = "English" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFullObjectiveDistillPrompt(sources, {
+      existingObjective: draft,
+      language,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseFullObjectiveDistillResponse(raw, {
+      fallbackName: draft?.name || "Distilled Research Objective",
+    });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringScaffold(draft, { tier = "bulk", pinnedSlots = {} } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFillInBlankScaffoldPrompt(sources, {
+      existingObjective: draft,
+      pinnedSlots,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseFillInBlankScaffoldResponse(raw, { pinnedSlots });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringCritique(draft, { tier = "bulk" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const { siblingObjectives, corpusStats } = await this.collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildObjectiveCritiquePrompt(draft, sources, {
+      siblingObjectives,
+      corpusStats,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseObjectiveCritiqueResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async runAuthoringNeoteric(draft, { tier = "frontier" } = {}) {
+    const cfg = this.getTierLlmConfig(tier);
+    this.ensureLlmReady(cfg);
+    const sources = await this.collectAuthoringSources(draft);
+    const { slot7Gaps, constellationBridges } = await this.collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildNeotericAvenuesPrompt(draft, sources, {
+      slot7Gaps,
+      constellationBridges,
+    });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpObsidian);
+    const parsed = CommandCenterCore.parseNeotericAvenuesResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async saveForkedNeotericObjective(avenue, baseObjective) {
+    const forked = CommandCenterCore.forkNeotericAsObjective(avenue, baseObjective);
+    const objFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
+    await this.ensureFolder(objFolder);
+    const fileStem = forked.fileName.replace(/\.md$/i, "");
+    const file = await this.writeVaultMarkdownFile(objFolder, fileStem, forked.markdown, { openAfter: false });
+
+    const normProfile = CommandCenterCore.normalizeCommandCenterObjective(forked, 0);
+    normProfile.lastSavedHash = CommandCenterCore.computeObjectiveContentHash(normProfile);
+    const list = CommandCenterCore.normalizeCommandCenterObjectives(this.settings.researchProfiles);
+    list.unshift(normProfile);
+    this.settings.researchProfiles = list;
+    await this.saveSettings();
+    new Notice(`🧬 Forked experimental objective to ${file.path}`);
+    return { profile: normProfile, file, forked };
+  }
+}
+
+class RunHistoryDiffModal extends Modal {
+  constructor(app, plugin, noteFile, { onUpdated = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.noteFile = noteFile;
+    this.onUpdated = onUpdated;
+    this.runs = [];
+    this.diffAId = "";
+    this.diffBId = "";
+    this.selectedTier = plugin.getFrontierTierInfo().defaultHighCognitionTier;
+    this.regenVisuals = false;
+    this.busy = false;
+    this.tokenSavings = null;
+  }
+
+  async onOpen() {
+    this.modalEl?.addClass?.("tpt-cc-run-modal");
+    this.runs = await this.plugin.getRunHistoryForFile(this.noteFile);
+    this.tokenSavings = await this.plugin.estimatePass2SavingsForFile(this.noteFile);
+    if (this.runs.length >= 2) {
+      this.diffAId = this.runs[this.runs.length - 2].runId;
+      this.diffBId = this.runs[this.runs.length - 1].runId;
+    } else if (this.runs.length === 1) {
+      this.diffAId = this.runs[0].runId;
+      this.diffBId = this.runs[0].runId;
+    }
+    this.render();
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+
+    const head = contentEl.createDiv({ cls: "tpt-cc-run-head" });
+    head.createEl("h2", { text: `🕰️ Run History & Surgical Pass-2 Re-Synthesis` });
+    head.createDiv({ cls: "tpt-cc-muted", text: `${this.noteFile.basename} (${this.noteFile.path})` });
+
+    // Surgical Pass-2 Re-Synthesize Action Bar
+    const tierInfo = this.plugin.getFrontierTierInfo();
+    const actionBox = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-run-resynth-bar" });
+    const topRow = actionBox.createDiv({ cls: "tpt-cc-field-head" });
+    const leftInfo = topRow.createDiv();
+    leftInfo.createDiv({ cls: "tpt-cc-item-name", text: "🔄 1-Click Surgical Pass-2 Re-Synthesize" });
+    const estText = this.tokenSavings && this.tokenSavings.quoteCount > 0
+      ? `Reuses ${this.tokenSavings.quoteCount} verified Pass-1 quote${this.tokenSavings.quoteCount === 1 ? "" : "s"} (zero PDF re-extraction · ${this.tokenSavings.label} · ~${this.tokenSavings.pass2Tokens} tok)`
+      : "Reuses existing verified highlights in note (zero PDF re-extraction)";
+    leftInfo.createDiv({ cls: "tpt-cc-muted", text: estText });
+
+    const tierPill = topRow.createDiv({ cls: "tpt-cc-tier-pill" });
+    const stdBtn = tierPill.createEl("button", {
+      type: "button",
+      cls: `tpt-cc-tier-btn${this.selectedTier === "bulk" ? " is-active is-bulk" : ""}`,
+      text: `⚡ Standard (${tierInfo.bulk.model})`,
+    });
+    stdBtn.addEventListener("click", () => {
+      this.selectedTier = "bulk";
+      this.render();
+    });
+    const frBtn = tierPill.createEl("button", {
+      type: "button",
+      cls: `tpt-cc-tier-btn${this.selectedTier === "frontier" ? " is-active is-frontier" : ""}`,
+      text: tierInfo.frontierConfigured ? `🧠 Frontier (${tierInfo.frontier.model})` : "🧠 Frontier (Fallback)",
+    });
+    setObsTip(
+      frBtn,
+      tierInfo.frontierConfigured
+        ? `Escalate Pass-2 synthesis to ${tierInfo.frontier.provider} · ${tierInfo.frontier.model}`
+        : "Frontier tier not configured in Settings — will fall back gracefully to Standard model"
+    );
+    frBtn.addEventListener("click", () => {
+      this.selectedTier = "frontier";
+      this.render();
+    });
+
+    const ctlRow = actionBox.createDiv({ cls: "tpt-cc-btn-row tpt-cc-run-ctl-row" });
+    const visLbl = ctlRow.createEl("label", { cls: "tpt-cc-inline-chk" });
+    const visCb = visLbl.createEl("input", { type: "checkbox" });
+    visCb.checked = this.regenVisuals;
+    visCb.addEventListener("change", () => {
+      this.regenVisuals = visCb.checked;
+    });
+    visLbl.createSpan({ text: "Also regenerate Visual Book" });
+
+    const runBtn = ctlRow.createEl("button", {
+      type: "button",
+      cls: "mod-cta tpt-cc-mini-btn",
+      text: this.busy ? "Synthesizing Pass 2…" : "🔄 Surgical Pass-2 Re-Synthesize",
+    });
+    runBtn.disabled = this.busy;
+    runBtn.addEventListener("click", async () => {
+      this.busy = true;
+      this.render();
+      try {
+        const res = await this.plugin.runSurgicalPass2Resynthesis(this.noteFile, {
+          tier: this.selectedTier,
+          regenerateVisuals: this.regenVisuals,
+        });
+        this.runs = res.runs;
+        if (this.runs.length >= 2) {
+          this.diffAId = this.runs[this.runs.length - 2].runId;
+          this.diffBId = this.runs[this.runs.length - 1].runId;
+        } else if (this.runs.length === 1) {
+          this.diffAId = this.runs[0].runId;
+          this.diffBId = this.runs[0].runId;
+        }
+        new Notice(`🔄 Surgical Pass-2 Re-Synthesis saved (${res.entry.version} · ${res.cfg.model}).`);
+        if (typeof this.onUpdated === "function") this.onUpdated();
+      } catch (e) {
+        new Notice(`Surgical Re-Synthesis failed: ${e.message}`);
+      } finally {
+        this.busy = false;
+        this.render();
+      }
+    });
+
+    // Version Timeline
+    contentEl.createEl("h3", { cls: "tpt-cc-subhead", text: `Version Timeline (${this.runs.length} recorded run${this.runs.length === 1 ? "" : "s"})` });
+    if (!this.runs.length) {
+      contentEl.createDiv({
+        cls: "tpt-cc-empty",
+        text: "No tpt-run-v1 entries recorded on this note yet. Click “🔄 Surgical Pass-2 Re-Synthesize” above to create v1 cleanly from its existing verified highlights.",
+      });
+      return;
+    }
+
+    const timeline = contentEl.createDiv({ cls: "tpt-cc-run-timeline" });
+    for (const run of [...this.runs].reverse()) {
+      const card = timeline.createDiv({ cls: "tpt-cc-run-card" });
+      const row = card.createDiv({ cls: "tpt-cc-field-head" });
+      const left = row.createDiv({ cls: "tpt-cc-title-line" });
+      left.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-accent", text: run.version });
+      left.createSpan({
+        cls: `tpt-cc-badge ${run.modelTier === "frontier" ? "tpt-cc-badge-frontier" : ""}`,
+        text: run.modelTier === "frontier" ? `🧠 ${run.model || "Frontier"}` : `⚡ ${run.model || "Standard"}`,
+      });
+      if (run.pass2Only) left.createSpan({ cls: "tpt-cc-badge", text: "Pass-2 Only" });
+      if (run.restoredFromRunId) left.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: "↩ Restored" });
+      if (run.readingTier) left.createSpan({ cls: "tpt-cc-badge", text: run.readingTier });
+      left.createSpan({ cls: "tpt-cc-muted", text: String(run.timestampISO || "").replace("T", " ").slice(0, 16) });
+
+      const acts = row.createDiv({ cls: "tpt-cc-btn-row" });
+      const btnA = acts.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-mini-btn${this.diffAId === run.runId ? " tpt-cc-btn-cta" : ""}`,
+        text: "Set A",
+      });
+      btnA.addEventListener("click", () => {
+        this.diffAId = run.runId;
+        this.render();
+      });
+      const btnB = acts.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-mini-btn${this.diffBId === run.runId ? " tpt-cc-btn-accent" : ""}`,
+        text: "Set B",
+      });
+      btnB.addEventListener("click", () => {
+        this.diffBId = run.runId;
+        this.render();
+      });
+      const restoreBtn = acts.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "↩ Restore Snapshot",
+      });
+      setObsTip(restoreBtn, "Restore this run's synthesis summary safely as a new immutable version without deleting newer runs");
+      restoreBtn.disabled = this.busy;
+      restoreBtn.addEventListener("click", async () => {
+        this.busy = true;
+        this.render();
+        try {
+          const res = await this.plugin.restoreRunSnapshotForFile(this.noteFile, run.runId);
+          this.runs = res.runs;
+          this.diffAId = run.runId;
+          this.diffBId = res.restoredEntry.runId;
+          new Notice(`↩ Restored ${run.version} cleanly as immutable ${res.restoredEntry.version}.`);
+          if (typeof this.onUpdated === "function") this.onUpdated();
+        } catch (e) {
+          new Notice(`Restore failed: ${e.message}`);
+        } finally {
+          this.busy = false;
+          this.render();
+        }
+      });
+
+      const meta = card.createDiv({ cls: "tpt-cc-item-desc" });
+      const objs = (run.objectiveSnapshots || []).map((o) => `${o.name} v${o.version}`).join(", ") || "No objectives";
+      meta.setText(`${run.pass1Verified} verified · ${run.pass1Dropped} dropped · Objectives: ${objs}`);
+      if (run.thesis) {
+        card.createDiv({ cls: "tpt-cc-run-thesis", text: run.thesis });
+      }
+    }
+
+    // Side-by-Side Diff Panel
+    const runA = this.runs.find((r) => r.runId === this.diffAId) || this.runs[0];
+    const runB = this.runs.find((r) => r.runId === this.diffBId) || this.runs[this.runs.length - 1];
+    if (runA && runB) {
+      const diff = CommandCenterCore.diffTriageRuns(runA, runB);
+      const taxonomy = this.plugin.resolveActiveTaxonomy();
+      const slotByNum = new Map((taxonomy.slots || []).map((s) => [String(s.num), s]));
+
+      contentEl.createEl("h3", {
+        cls: "tpt-cc-subhead",
+        text: `Side-by-Side Diff (${diff.fromVersion} → ${diff.toVersion})`,
+      });
+      const diffBox = contentEl.createDiv({ cls: "tpt-cc-diff-panel" });
+
+      const kpiRow = diffBox.createDiv({ cls: "tpt-cc-btn-row" });
+      const vSign = diff.verifiedDelta > 0 ? `+${diff.verifiedDelta}` : String(diff.verifiedDelta);
+      kpiRow.createSpan({ cls: "tpt-cc-badge", text: `Verified: ${vSign}` });
+      const dSign = diff.droppedDelta > 0 ? `+${diff.droppedDelta}` : String(diff.droppedDelta);
+      kpiRow.createSpan({ cls: "tpt-cc-badge", text: `Dropped: ${dSign}` });
+      kpiRow.createSpan({
+        cls: `tpt-cc-badge${diff.tierChanged.changed ? " tpt-cc-badge-accent" : ""}`,
+        text: diff.tierChanged.changed
+          ? `Tier: ${diff.tierChanged.before || "—"} → ${diff.tierChanged.after || "—"}`
+          : `Tier: ${diff.tierChanged.after || "Unchanged"}`,
+      });
+      kpiRow.createSpan({
+        cls: `tpt-cc-badge${diff.modelChanged.changed ? " tpt-cc-badge-frontier" : ""}`,
+        text: diff.modelChanged.changed
+          ? `Model: ${diff.modelChanged.before} → ${diff.modelChanged.after}`
+          : `Model: ${diff.modelChanged.after}`,
+      });
+
+      if (diff.slotDeltas.length) {
+        const slotRow = diffBox.createDiv({ cls: "tpt-cc-slot-delta-row" });
+        for (const sd of diff.slotDeltas) {
+          const sl = slotByNum.get(sd.slot);
+          const chip = slotRow.createSpan({ cls: "tpt-cc-slot-delta-chip" });
+          const dot = chip.createSpan({
+            cls: `tpt-cc-dot${CommandCenterCore.isNearWhiteHex(sl?.hex || "#888888") ? " is-white" : ""}`,
+            text: "●",
+          });
+          setCssVar(dot, "--tpt-cc-dot-color", sl?.hex || "#888888");
+          const deltaTxt = sd.delta > 0 ? ` (+${sd.delta})` : sd.delta < 0 ? ` (${sd.delta})` : "";
+          chip.createSpan({ text: `S${sd.slot}: ${sd.before}→${sd.after}${deltaTxt}` });
+        }
+      }
+
+      if (diff.addedLenses.length || diff.removedLenses.length) {
+        const lRow = diffBox.createDiv({ cls: "tpt-cc-btn-row" });
+        for (const al of diff.addedLenses) {
+          lRow.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: `+ Lens: ${al}` });
+        }
+        for (const rl of diff.removedLenses) {
+          lRow.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-warn", text: `− Lens: ${rl}` });
+        }
+      }
+
+      if (diff.objectiveChanges.hasChanges) {
+        const oParts = [];
+        for (const a of diff.objectiveChanges.added) oParts.push(`+ ${a.name} v${a.version}`);
+        for (const b of diff.objectiveChanges.versionBumped) oParts.push(`↑ ${b.name} v${b.beforeVersion}→v${b.afterVersion}`);
+        for (const r of diff.objectiveChanges.removed) oParts.push(`− ${r.name}`);
+        diffBox.createDiv({ cls: "tpt-cc-item-desc", text: `Objectives: ${oParts.join(" · ")}` });
+      }
+
+      const thesisGrid = diffBox.createDiv({ cls: "tpt-cc-diff-grid" });
+      const boxA = thesisGrid.createDiv({ cls: "tpt-cc-diff-col" });
+      boxA.createDiv({ cls: "tpt-cc-field-label", text: `Thesis (${diff.fromVersion})` });
+      boxA.createDiv({ cls: "tpt-cc-run-thesis", text: diff.thesisDiff.before || "(None recorded)" });
+      const boxB = thesisGrid.createDiv({ cls: "tpt-cc-diff-col" });
+      boxB.createDiv({ cls: "tpt-cc-field-label", text: `Thesis (${diff.toVersion})` });
+      boxB.createDiv({ cls: "tpt-cc-run-thesis", text: diff.thesisDiff.after || "(None recorded)" });
+    }
   }
 }
 

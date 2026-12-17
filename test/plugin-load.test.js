@@ -505,6 +505,81 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       );
       assert.ok(analyticsSvgFile && analyticsSvgFile.path.endsWith(".svg") && analyticsSvgFile._content.includes("<svg "));
 
+      // v1.15.0: Run History command, Dual-Tier config, Immutable Ledger record/restore & Neoteric experimental fork
+      assert.ok(
+        plugin._commands.some((c) => c.id === "open-run-history-active-note"),
+        "Registers open-run-history-active-note command"
+      );
+      const bulkTierCfg = plugin.getTierLlmConfig("bulk");
+      assert.equal(bulkTierCfg.tier, "bulk");
+      const unconfFrontier = plugin.getTierLlmConfig("frontier");
+      assert.equal(unconfFrontier.fallbackUsed, true);
+      plugin.settings.frontierEnabled = true;
+      plugin.settings.frontierProvider = "gemini";
+      plugin.settings.frontierModel = "gemini-3.5-pro";
+      plugin.settings.geminiApiKey = "mock-key";
+      const confFrontier = plugin.getTierLlmConfig("frontier");
+      assert.equal(confFrontier.isEscalated, true);
+      assert.equal(confFrontier.model, "gemini-3.5-pro");
+
+      // Record v1 -> v2 -> immutable restored v3 on a vault Markdown note
+      const ledgerFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Papers/Demo AI Taxonomy Summary.md",
+        name: "Demo AI Taxonomy Summary.md",
+        basename: "Demo AI Taxonomy Summary",
+        extension: "md",
+        _content: "---\ntags: [ai-first-pass]\n---\n\n<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n> [!info] Summary v1\n<!-- TAXONOMY_TRIAGE_SUMMARY_END -->\n",
+      });
+      createdTexts.set(ledgerFile.path, ledgerFile);
+      const prevRead = mockApp.vault.cachedRead;
+      const prevProc = mockApp.vault.process;
+      mockApp.vault.cachedRead = async (f) => (f === ledgerFile ? ledgerFile._content : prevRead ? prevRead(f) : "");
+      mockApp.vault.process = async (f, fn) => {
+        if (f === ledgerFile) {
+          ledgerFile._content = fn(ledgerFile._content);
+          return ledgerFile._content;
+        }
+        return prevProc ? prevProc(f, fn) : "";
+      };
+      const e1 = await plugin.recordRunLedgerForFile(ledgerFile, {
+        plan: { highlights: [{ slot: "1" }, { slot: "4" }], skipped: [] },
+        synthesis: { thesis: "Initial v1 thesis." },
+        cfg: bulkTierCfg,
+        modelTier: "bulk",
+        summaryBlock: "<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n> [!info] Summary v1\n<!-- TAXONOMY_TRIAGE_SUMMARY_END -->",
+      });
+      assert.equal(e1.version, "v1");
+      assert.ok(ledgerFile._content.includes("TPT_RUN_LEDGER_V1"));
+      const e2 = await plugin.recordRunLedgerForFile(ledgerFile, {
+        plan: { highlights: [{ slot: "1" }, { slot: "4" }, { slot: "7" }], skipped: [] },
+        synthesis: { thesis: "Frontier v2 thesis." },
+        cfg: confFrontier,
+        modelTier: "frontier",
+        pass2Only: true,
+        summaryBlock: "<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n> [!info] Summary v2\n<!-- TAXONOMY_TRIAGE_SUMMARY_END -->",
+      });
+      assert.equal(e2.version, "v2");
+      const rest = await plugin.restoreRunSnapshotForFile(ledgerFile, e1.runId);
+      assert.equal(rest.restoredEntry.version, "v3");
+      assert.equal(rest.restoredEntry.restoredFromRunId, e1.runId);
+      assert.equal(rest.runs.length, 3, "Rollback appends v3 immutably without deleting v2");
+      assert.ok(ledgerFile._content.includes("Summary v1"), "Summary block restored cleanly");
+
+      // Neoteric experimental objective fork writes reloadable Markdown into objectivesFolder
+      const forkSave = await plugin.saveForkedNeotericObjective(
+        {
+          id: "neo_test",
+          title: "Stewardship Retention Metric",
+          conventionalAssumption: "Planting counts suffice.",
+          neotericInversion: "Measure multi-year maintenance durability.",
+          groundingCitations: ["patel2025"],
+          experimentalLenses: [{ name: "Maintenance", description: "Year 3 survival" }],
+        },
+        { id: "obj_1", name: "Canopy", version: "1.0", studyTag: "Ch2" }
+      );
+      assert.ok(forkSave.file && forkSave.file.path.startsWith("_Research_Objectives/"));
+      assert.ok(forkSave.file._content.includes("experimental_fork: true"));
+
       removedProps.length = 0;
       plugin.onunload();
       assert.equal(reg.getPlugin("taxonomy-pdf-triage"), null, "unregistered cleanly from __researcherSuiteRegistry on onunload");

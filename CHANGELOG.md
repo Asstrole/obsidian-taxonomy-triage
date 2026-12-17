@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.15.0 · 2026-12-17
+
+- **🎛️ Researcher Suite Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
+  - **Immutable Run Provenance Ledger (`tpt-run-v1`), Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesis:**
+    - Added canonical pure-JS ledger helpers (`createRunLedgerEntry`, `appendRunLedgerEntry`, `serializeRunLedgerBlock`, `parseRunLedgerBlock`, `upsertRunLedgerBlock`, `diffTriageRuns`, `estimatePass2TokenSavings`) in `command-center-core.js` (`cmp -s` byte-identical with Zotero Triage `v1.15.0`).
+    - Persists immutable `<!-- TPT_RUN_LEDGER_V1 {...} -->` provenance blocks cleanly outside `SUMMARY_START/END` across single Vault PDF, Zotero PDF, Markdown, and Batch triage runs, mirrored in the plugin `runLedger` index.
+    - Added **`RunHistoryDiffModal`** (triggered from Tab 6 Asset rows/study runs via `🕰️ History` or Command Palette `🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesize (Active Note)…`) displaying the full version timeline (`v1 → v2 → v3`), interactive 2-version `diffTriageRuns` comparison (`+N/-M` verified passages, per-slot circular-dot deltas, tier/model/objective version shifts, added/removed lenses, side-by-side thesis diff), **`🔄 Surgical Pass-2 Re-Synthesize`** (reusing verified Pass-1 quotes with zero PDF re-extraction and live `%` token-savings estimate), and 1-click **`↩ Restore Snapshot`** rollback appending an immutable restored `vN+1` record without deleting newer history.
+  - **Research Objective Authoring Studio 2.0 (4 Grounded Modes inside Tab 1):**
+    - **`🧪 Distill Full Objective`:** Distills 1–8 attached Vault notes / Zotero items into structured Title, Research Question, operationalized Lenses (with taxonomy slot hints), Boundary Criteria, and Primed Framework Brief with preview & 1-click apply.
+    - **`🧩 Fill-in-the-Blank Scaffold`:** Renders interactive clickable `[CHIP ↻]` elements cycling through grounded source options, **📌 Pin/Lock toggles on every chip**, **double-click inline custom phrase editing** (auto-pinning researcher wording), **`🎲 Re-roll Unlocked Blanks`** honoring pinned slots verbatim, and **`💾 Lock into Objective`**.
+    - **`🩺 Diagnostic Critique`:** Evaluates the current Objective against attached sources, sibling armed Objectives, and corpus saturation across 4 diagnostic arrays (*Unaddressed Constructs*, *Ambiguities*, *Collisions*, *Clarifications*), each offering a 1-click **`+ Apply to Objective`** patch that immutably updates the draft and auto-bumps minor version (`v1.0 → v1.1`).
+    - **`⚡ Neoteric Spark`:** Surfaces 3–5 grounded contrarian/novel research avenues grounded in attached sources, Slot 7 Knowledge Gaps, and Constellation bridges, with verbatim citations and **`🧬 Fork as Experimental Objective`** saving a reloadable `research-objective-v1` Markdown document directly into `objectivesFolder`.
+  - **Dual-Tier Model Escalation (`bulkModel` vs. `frontierModel`):**
+    - Added `resolveModelTierConfig(settings, requestedTier)` supporting fast/inexpensive bulk Pass-1 triage (`⚡ Standard`) alongside an optional collapsible **🧠 Frontier Reasoning Model** Settings section (`frontierEnabled`, `frontierProvider`, `frontierModel`, `frontierApiKey` via `secretStorage` inheriting same-provider primary key when blank, `frontierBaseUrl`, `defaultHighCognitionTier`) with automatic graceful fallback (`fallbackUsed: true`) and live **`⚡ Standard` | `🧠 Frontier`** escalation pills with pre-flight token estimates across Authoring Studio 2.0 and Surgical Pass-2 Re-Synthesis.
+
 ## 1.14.0 · 2026-12-17
 
 - **🗂️ Researcher Suite Command Center — Tab 6: `Assets & Stats` (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**

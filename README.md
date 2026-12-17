@@ -1,11 +1,11 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.13.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.15.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 > - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center & Research Assets Analytics Hub (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.14.0`).
+> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (Run History, Authoring Studio 2.0, Dual-Tier Escalation) & Research Assets Analytics Hub (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.15.0`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), honoring Command Center Track A arming and `window.__researcherSuiteRegistry`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
@@ -20,6 +20,21 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
 ![Unlockable Atelier Collector Visual Book Themes](docs/atelier-themes-gallery.svg)
+
+---
+
+## What's New in `v1.15.0` (Command Center V2 Foundation: Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Escalation)
+
+- **🕰️ Immutable Run Provenance Ledger (`tpt-run-v1`), Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesis:**
+  - Every single-paper and batch triage run appends a compact `<!-- TPT_RUN_LEDGER_V1 {...} -->` history record (model, tier, palette hash, objective versions, slot counts, reading tier, thesis, lens hits, audit health) cleanly to the note and plugin index.
+  - Open **`🕰️ Run History & Diff`** from any Tab 6 Asset row/study run (or Command Palette **`🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesize (Active Note)…`**) to compare any two versions side-by-side (`diffTriageRuns`), trigger **1-click Surgical Pass-2 Re-Synthesis** reusing existing verified Pass-1 highlights with zero PDF re-extraction (showing estimated `%` token savings), or **`↩ Restore Snapshot`** immutably without deleting newer runs.
+- **🧬 Research Objective Authoring Studio 2.0 (4 Grounded Modes inside Tab 1):**
+  - **`🧪 Distill Full Objective`:** Synthesize 1–8 attached Vault notes / Zotero items into structured Title, Research Question, Lenses (with slot hints), Boundary Criteria & Framework Brief.
+  - **`🧩 Fill-in-the-Blank Scaffold`:** Interactive clickable `[CHIP ↻]` cycling options, **📌 Pin/Lock** on every chip, **double-click inline custom phrase editing**, **`🎲 Re-roll Unlocked Blanks`** keeping pinned wording verbatim, and **`💾 Lock into Objective`**.
+  - **`🩺 Diagnostic Critique`:** Audits your draft against attached sources, sibling armed Objectives, and corpus saturation with 1-click **`+ Apply to Objective`** patches that auto-bump minor version (`v1.0 → v1.1`).
+  - **`⚡ Neoteric Spark`:** Generates 3–5 grounded contrarian/novel research avenues with verbatim citations and **`🧬 Fork as Experimental Objective`** saving directly into `_Research_Objectives/`.
+- **🧠 Dual-Tier Model Escalation (`bulkModel` vs. `frontierModel`):**
+  - Keep a fast, inexpensive model for bulk Pass-1 PDF scanning while optionally configuring a **🧠 Frontier Reasoning Model** in Settings (inheriting same-provider credentials when blank and falling back cleanly to Standard if unconfigured) with live **`⚡ Standard` | `🧠 Frontier`** toggle pills and pre-flight token estimates across Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis.
 
 ---
 
