@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0 · 2026-12-17
+
+- **👥 Shared Group Library Engine & Pure-JS Inter-Rater Reliability (`κ`) Workbench (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
+  - **Canonical Pure-JS Collaboration & IRR Core (`command-center-core.js`, `cmp -s` byte-identical with Zotero Triage `v1.16.0`):**
+    - Added `evaluateLibraryCapabilities`, `buildZoteroItemUri`, coder-identity helpers (`normalizeCoderId`, `formatCoderTag`, `formatCoderPrefix`, `extractCoderIdFromAnnotation`, `shouldClearAnnotationInGroup`, `partitionClearTargets`), and `#group-methodology-pin` serialization/parsing/drift/merge helpers.
+    - Added zero-dependency **Inter-Rater Reliability (`κ`) Engine** (`computeInterRaterReliability`, `landisKochLabel`, `extractDisagreementQueue`, `buildAdjudicationRecord`, `applyAdjudications`, `summarizeAdjudicationProgress`, `buildApaIrrParagraph`, `renderIrrConfusionMatrixSVG`) supporting exact **Cohen's `κ` (2 coders)** and **Fleiss' `κ` (3+ coders)** overall and per taxonomy slot (verified against Fleiss 1971 14-rater textbook table `κ = 0.2099`).
+    - Added multi-coder bundle/XML parsers (`buildCodedUnitsFromCodings`, `buildIrrCodingBundle`, `parseRefiQdaCodingsXML`, `parseIrrCodingInput`, `extractCodingsFromMarkdownNote`) and coder-identity attribution in REFI-QDA `.qdpx` exports (`triage-core.js`).
+  - **Obsidian Command Center `🛰️ Cockpit · 👥 Team & IRR` Panel (`src/command-center-view.js`, `src/main.js`):**
+    - Added optional **Coder ID (Team & IRR)** setting (`coderId`) stamping REFI-QDA exports and shareable `.json` coding bundles.
+    - Added Vault `#coder-*` note scanner, pure-JS `.json`/`.qdpx`/`.qde` teammate bundle importer, live **Cohen's / Fleiss' `κ` KPIs + per-slot `κ` bars + Dark/Light Confusion Matrix SVG** (safe `DOMParser`, zero `innerHTML`), interactive **Disagreement Adjudication Queue** with **`✅ Lock Consensus`** persistence, **`📋 Copy APA 7 IRR Paragraph`**, **`⬇️ Export IRR Confusion Matrix (.svg)`**, and **`📝 Save Adjudication Log Note`**.
+
 ## 1.15.1 · 2026-12-17
 
 - **🛡️ Post-Audit Hardening (`command-center-core.js`, `command-center-view.js`, `src/main.js`):**
