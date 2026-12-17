@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.1 · 2026-12-17
+
+- **🛡️ Post-Audit Hardening (`command-center-core.js`, `command-center-view.js`, `src/main.js`):**
+  - **Scaffold Chip Double-Click & Mobile Edit Fix:** Debounced single-click chip cycling (`220 ms`, cancelled on `dblclick`) so double-click inline custom editing fires reliably without DOM-node teardown races, and added a 1-click `✎` edit button beside `📌` on every chip (unlocking effortless mobile & desktop editing).
+  - **Safe Run Snapshot Serialization & Restore:** Replaced mid-stream `summaryBlock` slicing with `isCompleteSummaryBlock` + clean omission (`summaryBlockOmitted: true`) so `↩ Restore Snapshot` never writes truncated `SUMMARY_START/END` delimiters or recursive nested `TPT_RUN_LEDGER_V1` comments; exported `stripHeavyRunSnapshotsForIndex` for lean index parity.
+  - **Zotero Deep-Link Preservation on Surgical Pass-2:** Preserved original `zotero://open-pdf/...` `linkUrl` anchors on reused Pass-1 highlights during `runSurgicalPass2Resynthesis` on Zotero-backed Obsidian notes.
+
 ## 1.15.0 · 2026-12-17
 
 - **🎛️ Researcher Suite Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**

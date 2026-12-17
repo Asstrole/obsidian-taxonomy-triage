@@ -1423,17 +1423,41 @@ function createCommandCenterViewClass(deps) {
           });
           setObsTip(
             chipBtn,
-            `Click to cycle (${opts.length} options) · Double-click to type a custom phrase`
+            `Click to cycle (${opts.length} options) · Double-click or click ✎ to type a custom phrase`
           );
+          let clickTimer = null;
           chipBtn.addEventListener("click", () => {
             if (!opts.length) return;
-            const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
-            const nextVal = opts[(curIdx + 1) % opts.length];
-            sc.selected[sk] = nextVal;
-            this.render();
+            if (clickTimer) clearTimeout(clickTimer);
+            clickTimer = setTimeout(() => {
+              clickTimer = null;
+              const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+              const nextVal = opts[(curIdx + 1) % opts.length];
+              sc.selected[sk] = nextVal;
+              this.render();
+            }, 220);
           });
           chipBtn.addEventListener("dblclick", (ev) => {
             ev.preventDefault();
+            if (clickTimer) {
+              clearTimeout(clickTimer);
+              clickTimer = null;
+            }
+            this.studioEditingBlankKey = sk;
+            this.render();
+          });
+
+          const editBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-pin-btn",
+            text: "✎",
+          });
+          setObsTip(editBtn, `Type your own custom wording for ${seg.label || sk} (auto-pins verbatim)`);
+          editBtn.addEventListener("click", () => {
+            if (clickTimer) {
+              clearTimeout(clickTimer);
+              clickTimer = null;
+            }
             this.studioEditingBlankKey = sk;
             this.render();
           });

@@ -6786,6 +6786,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           pageLabel: q.pageLabel || String(pageNum),
           text: q.text,
           reason: q.reason || "",
+          linkUrl: String(q.linkUrl || "").trim(),
           rects: [],
           sortIndex: "",
         });
@@ -12042,6 +12043,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           pageLabel: q.pageLabel || String(pageNum),
           text: q.text,
           reason: q.reason || "",
+          linkUrl: String(q.linkUrl || "").trim(),
           rects: [],
           sortIndex: "",
         });
@@ -12087,6 +12089,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     );
 
     const linkFor = (h) => {
+      if (h && typeof h.linkUrl === "string" && /^zotero:\/\//i.test(h.linkUrl)) {
+        return `[p. ${h.pageLabel || h.pageIndex + 1}](${h.linkUrl})`;
+      }
       if (linkedPdfFile instanceof TFile && this.app.fileManager?.generateMarkdownLink) {
         return this.app.fileManager.generateMarkdownLink(
           linkedPdfFile,
@@ -12212,14 +12217,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const target = runs.find((r) => r.runId === runId);
     if (!target) throw new Error(`Historical run not found: ${runId}`);
 
-    const block = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const rawBlock = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const block = CommandCenterCore.isCompleteSummaryBlock(rawBlock) ? rawBlock : "";
     if (block) {
       await this.app.vault.process(file, (cur) => {
         const next = TriageCore.upsertSummaryBlock(cur, block);
         return next !== null ? next : `${cur.replace(/\s+$/, "")}\n\n${block}\n`;
       });
     } else if (target.thesis) {
-      // Restore thesis into frontmatter cleanly if full summary block was trimmed
+      // Restore thesis into frontmatter cleanly if full summary block was omitted/oversized
       await this.app.vault.process(file, (cur) =>
         TriageCore.upsertFrontmatterProperties(cur, {
           tpt_thesis: target.thesis,

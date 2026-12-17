@@ -19763,10 +19763,45 @@ const ResearcherCommandCenterCore = (() => {
     return out.slice(0, 16);
   }
 
+  function isCompleteSummaryBlock(block) {
+    const trimmed = String(block || "").trim();
+    if (!trimmed) return false;
+    // Reject dangling unclosed HTML tag or HTML comment caused by mid-stream slicing
+    if (/<[^>]*$/.test(trimmed)) return false;
+    const lastOpenComment = trimmed.lastIndexOf("<!--");
+    if (lastOpenComment !== -1 && trimmed.indexOf("-->", lastOpenComment) === -1) return false;
+    // Obsidian summary block must contain intact START and END delimiters
+    const startIdx = trimmed.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->");
+    if (startIdx !== -1) {
+      const endIdx = trimmed.indexOf("<!-- TAXONOMY_TRIAGE_SUMMARY_END -->", startIdx);
+      return endIdx > startIdx;
+    }
+    // Zotero HTML note wrapper must close its root <div> cleanly
+    if (/^<div\b/i.test(trimmed) || trimmed.includes("<h1>📊 AI Taxonomy Summary")) {
+      return /<\/div>\s*$/i.test(trimmed);
+    }
+    return true;
+  }
+
   function normalizeSummarySnapshot(raw, maxBlockChars = 16000) {
     if (!raw || typeof raw !== "object") return null;
     const thesis = String(raw.thesis || "").trim().slice(0, 1200);
-    const summaryBlock = String(raw.summaryBlock || "").trim().slice(0, maxBlockChars);
+    // Strip any nested ledger comment so snapshots never grow recursively
+    const rawBlock = String(raw.summaryBlock || "")
+      .replace(/<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g, "")
+      .trim();
+    let summaryBlock = "";
+    let summaryBlockOmitted = Boolean(raw.summaryBlockOmitted);
+    if (rawBlock) {
+      if (rawBlock.length <= maxBlockChars && isCompleteSummaryBlock(rawBlock)) {
+        summaryBlock = rawBlock;
+        summaryBlockOmitted = false;
+      } else {
+        // Never slice Markdown delimiters or HTML mid-tag; omit cleanly instead
+        summaryBlock = "";
+        summaryBlockOmitted = true;
+      }
+    }
     const projectConnectionsList = Array.isArray(raw.projectConnectionsList)
       ? raw.projectConnectionsList
           .filter((b) => b && typeof b === "object")
@@ -19784,12 +19819,32 @@ const ResearcherCommandCenterCore = (() => {
               : [],
           }))
       : [];
-    if (!thesis && !summaryBlock && !projectConnectionsList.length) return null;
+    if (!thesis && !summaryBlock && !summaryBlockOmitted && !projectConnectionsList.length) return null;
     const snap = {};
     if (thesis) snap.thesis = thesis;
     if (summaryBlock) snap.summaryBlock = summaryBlock;
+    if (summaryBlockOmitted) snap.summaryBlockOmitted = true;
     if (projectConnectionsList.length) snap.projectConnectionsList = projectConnectionsList;
     return snap;
+  }
+
+  function stripHeavyRunSnapshotsForIndex(runsOrMap) {
+    const stripRun = (r) => {
+      if (!r || typeof r !== "object") return r;
+      const copy = cloneDeep(r);
+      if (copy.summarySnapshot && copy.summarySnapshot.summaryBlock) {
+        delete copy.summarySnapshot.summaryBlock;
+        copy.summarySnapshot.summaryBlockOmitted = true;
+      }
+      return copy;
+    };
+    if (Array.isArray(runsOrMap)) return runsOrMap.map(stripRun);
+    if (!runsOrMap || typeof runsOrMap !== "object") return {};
+    const out = {};
+    for (const [k, v] of Object.entries(runsOrMap)) {
+      out[k] = Array.isArray(v) ? v.map(stripRun) : v;
+    }
+    return out;
   }
 
   function createRunLedgerEntry(raw = {}) {
@@ -19885,8 +19940,13 @@ const ResearcherCommandCenterCore = (() => {
     const cap = Number.isFinite(Number(maxEntries)) && Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : MAX_RUN_LEDGER_ENTRIES;
     const trimmed = (list.length > cap ? list.slice(list.length - cap) : list).map((r) => {
       const copy = cloneDeep(r);
-      if (copy.summarySnapshot && copy.summarySnapshot.summaryBlock && copy.summarySnapshot.summaryBlock.length > maxSummaryBlockChars) {
-        copy.summarySnapshot.summaryBlock = copy.summarySnapshot.summaryBlock.slice(0, maxSummaryBlockChars);
+      if (copy.summarySnapshot && copy.summarySnapshot.summaryBlock) {
+        const blk = String(copy.summarySnapshot.summaryBlock);
+        if (blk.length > maxSummaryBlockChars || !isCompleteSummaryBlock(blk)) {
+          // Never slice Markdown delimiters or HTML mid-tag; omit cleanly while keeping thesis & connections
+          delete copy.summarySnapshot.summaryBlock;
+          copy.summarySnapshot.summaryBlockOmitted = true;
+        }
       }
       return copy;
     });
@@ -21222,6 +21282,8 @@ const ResearcherCommandCenterCore = (() => {
     createSuiteRegistryAdapter,
     createRunLedgerEntry,
     appendRunLedgerEntry,
+    isCompleteSummaryBlock,
+    stripHeavyRunSnapshotsForIndex,
     serializeRunLedgerBlock,
     parseRunLedgerBlock,
     upsertRunLedgerBlock,
@@ -22675,17 +22737,41 @@ function createCommandCenterViewClass(deps) {
           });
           setObsTip(
             chipBtn,
-            `Click to cycle (${opts.length} options) · Double-click to type a custom phrase`
+            `Click to cycle (${opts.length} options) · Double-click or click ✎ to type a custom phrase`
           );
+          let clickTimer = null;
           chipBtn.addEventListener("click", () => {
             if (!opts.length) return;
-            const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
-            const nextVal = opts[(curIdx + 1) % opts.length];
-            sc.selected[sk] = nextVal;
-            this.render();
+            if (clickTimer) clearTimeout(clickTimer);
+            clickTimer = setTimeout(() => {
+              clickTimer = null;
+              const curIdx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+              const nextVal = opts[(curIdx + 1) % opts.length];
+              sc.selected[sk] = nextVal;
+              this.render();
+            }, 220);
           });
           chipBtn.addEventListener("dblclick", (ev) => {
             ev.preventDefault();
+            if (clickTimer) {
+              clearTimeout(clickTimer);
+              clickTimer = null;
+            }
+            this.studioEditingBlankKey = sk;
+            this.render();
+          });
+
+          const editBtn = chipWrap.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-pin-btn",
+            text: "✎",
+          });
+          setObsTip(editBtn, `Type your own custom wording for ${seg.label || sk} (auto-pins verbatim)`);
+          editBtn.addEventListener("click", () => {
+            if (clickTimer) {
+              clearTimeout(clickTimer);
+              clickTimer = null;
+            }
             this.studioEditingBlankKey = sk;
             this.render();
           });
@@ -31227,6 +31313,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           pageLabel: q.pageLabel || String(pageNum),
           text: q.text,
           reason: q.reason || "",
+          linkUrl: String(q.linkUrl || "").trim(),
           rects: [],
           sortIndex: "",
         });
@@ -36483,6 +36570,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           pageLabel: q.pageLabel || String(pageNum),
           text: q.text,
           reason: q.reason || "",
+          linkUrl: String(q.linkUrl || "").trim(),
           rects: [],
           sortIndex: "",
         });
@@ -36528,6 +36616,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     );
 
     const linkFor = (h) => {
+      if (h && typeof h.linkUrl === "string" && /^zotero:\/\//i.test(h.linkUrl)) {
+        return `[p. ${h.pageLabel || h.pageIndex + 1}](${h.linkUrl})`;
+      }
       if (linkedPdfFile instanceof TFile && this.app.fileManager?.generateMarkdownLink) {
         return this.app.fileManager.generateMarkdownLink(
           linkedPdfFile,
@@ -36653,14 +36744,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const target = runs.find((r) => r.runId === runId);
     if (!target) throw new Error(`Historical run not found: ${runId}`);
 
-    const block = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const rawBlock = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const block = CommandCenterCore.isCompleteSummaryBlock(rawBlock) ? rawBlock : "";
     if (block) {
       await this.app.vault.process(file, (cur) => {
         const next = TriageCore.upsertSummaryBlock(cur, block);
         return next !== null ? next : `${cur.replace(/\s+$/, "")}\n\n${block}\n`;
       });
     } else if (target.thesis) {
-      // Restore thesis into frontmatter cleanly if full summary block was trimmed
+      // Restore thesis into frontmatter cleanly if full summary block was omitted/oversized
       await this.app.vault.process(file, (cur) =>
         TriageCore.upsertFrontmatterProperties(cur, {
           tpt_thesis: target.thesis,
