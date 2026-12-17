@@ -16147,6 +16147,8 @@ const ResearcherCommandCenterCore = (() => {
     const objective = String(raw.objective || "").trim();
     const contextBrief = String(raw.contextBrief || "").trim();
     const boundaryCriteria = String(raw.boundaryCriteria || "").trim();
+    const linkedFolder = String(raw.linkedFolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+    const linkedCollection = String(raw.linkedCollection || "").trim();
     const sources = normalizeSources(raw.sources);
     const lensEntries = parseLensEntries(
       Array.isArray(raw.lensEntries) && raw.lensEntries.length ? raw.lensEntries : raw.lenses
@@ -16172,6 +16174,8 @@ const ResearcherCommandCenterCore = (() => {
       lenses,
     };
     if (boundaryCriteria) out.boundaryCriteria = boundaryCriteria;
+    if (linkedFolder) out.linkedFolder = linkedFolder;
+    if (linkedCollection) out.linkedCollection = linkedCollection;
     return out;
   }
 
@@ -19584,6 +19588,33 @@ const ResearcherCommandCenterCore = (() => {
           return [...out.values()];
         };
       }
+      if (typeof existing.getEgoNeighbors !== "function") {
+        existing.getEgoNeighbors = function (keyOrPath, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.getEgoNeighbors === "function") {
+              try {
+                const res = p.getEgoNeighbors(keyOrPath, opts);
+                if (Array.isArray(res) && res.length) return res;
+              } catch (_) {}
+            }
+          }
+          return [];
+        };
+      }
+      if (typeof existing.focusPaper !== "function") {
+        existing.focusPaper = function (keyOrPath, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.focusPaper === "function") {
+              try {
+                return p.focusPaper(keyOrPath, opts);
+              } catch (_) {}
+            }
+          }
+          return false;
+        };
+      }
       return existing;
     }
 
@@ -19600,7 +19631,7 @@ const ResearcherCommandCenterCore = (() => {
     };
 
     const registry = {
-      version: "1.1",
+      version: "1.2",
       registerPlugin(descriptor) {
         if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
           throw new Error("Suite plugin descriptor requires a non-empty id");
@@ -19615,6 +19646,8 @@ const ResearcherCommandCenterCore = (() => {
           getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
           applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
           getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+          getEgoNeighbors: typeof descriptor.getEgoNeighbors === "function" ? descriptor.getEgoNeighbors : null,
+          focusPaper: typeof descriptor.focusPaper === "function" ? descriptor.focusPaper : null,
           assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
           getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
           registeredAt: nowIsoString(),
@@ -19682,6 +19715,29 @@ const ResearcherCommandCenterCore = (() => {
         if (typeof listener !== "function") return () => {};
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+
+      getEgoNeighbors(keyOrPath, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.getEgoNeighbors === "function") {
+            try {
+              const res = p.getEgoNeighbors(keyOrPath, opts);
+              if (Array.isArray(res) && res.length) return res;
+            } catch (_) {}
+          }
+        }
+        return [];
+      },
+
+      focusPaper(keyOrPath, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.focusPaper === "function") {
+            try {
+              return p.focusPaper(keyOrPath, opts);
+            } catch (_) {}
+          }
+        }
+        return false;
       },
 
       async broadcastPalette(slots, opts = {}) {
@@ -25610,6 +25666,904 @@ const ResearcherCommandCenterCore = (() => {
     };
   }
 
+  // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
+
+  const RADAR_EDGE_STYLES = {
+    "swanson-abc": { edgeType: "Swanson Bridge", kind: "swanson-abc", color: "#38BDF8", dashed: false, priority: 5 },
+    contradicts: { edgeType: "Dialectical Clash", kind: "contradicts", color: "#FB7185", dashed: true, priority: 6 },
+    friction: { edgeType: "Dialectical Clash", kind: "friction", color: "#FB7185", dashed: true, priority: 5 },
+    "gap-resolved": { edgeType: "Gap → Finding", kind: "gap-resolved", color: "#34D399", dashed: false, priority: 4 },
+    "gap-partial": { edgeType: "Gap → Finding", kind: "gap-partial", color: "#34D399", dashed: false, priority: 4 },
+    "method-twin": { edgeType: "Method Twin", kind: "method-twin", color: "#A78BFA", dashed: false, priority: 3 },
+    converges: { edgeType: "Method Twin", kind: "converges", color: "#A78BFA", dashed: false, priority: 3 },
+    "shared-lens": { edgeType: "Shared Lens", kind: "shared-lens", color: "#38BDF8", dashed: false, priority: 2 },
+    "taxonomy-twin": { edgeType: "Taxonomy Twin", kind: "taxonomy-twin", color: "#A78BFA", dashed: false, priority: 1 },
+    "direct-citation": { edgeType: "Citation Link", kind: "direct-citation", color: "#FBBF24", dashed: false, priority: 2 },
+  };
+
+  function normalizeRadarEdgeKind(rawKind, rawEdgeType = "") {
+    const k = String(rawKind || "").trim().toLowerCase();
+    const t = String(rawEdgeType || "").trim().toLowerCase();
+    const probe = k || t;
+    if (RADAR_EDGE_STYLES[probe]) return RADAR_EDGE_STYLES[probe];
+    if (/clash|contradict|friction|conflict/i.test(probe)) return RADAR_EDGE_STYLES.contradicts;
+    if (/swanson|bridge|a-b-c/i.test(probe)) return RADAR_EDGE_STYLES["swanson-abc"];
+    if (/gap/i.test(probe)) return RADAR_EDGE_STYLES["gap-resolved"];
+    if (/method|converg/i.test(probe)) return RADAR_EDGE_STYLES["method-twin"];
+    if (/cite|citation/i.test(probe)) return RADAR_EDGE_STYLES["direct-citation"];
+    if (/taxonomy|slot/i.test(probe)) return RADAR_EDGE_STYLES["taxonomy-twin"];
+    return RADAR_EDGE_STYLES["shared-lens"];
+  }
+
+  function normalizeRadarSlotCounts(rawSlotCounts, highlights = null) {
+    const counts = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if (Array.isArray(rawSlotCounts)) {
+      for (let i = 0; i < 9; i++) {
+        counts[i] = Math.max(0, Math.round(safeNum(rawSlotCounts[i], 0)));
+      }
+    } else if (rawSlotCounts && typeof rawSlotCounts === "object") {
+      for (let i = 0; i < 9; i++) {
+        const key = String(i + 1);
+        const val = rawSlotCounts[key] !== undefined ? rawSlotCounts[key] : rawSlotCounts[i + 1];
+        counts[i] = Math.max(0, Math.round(safeNum(val, 0)));
+      }
+    }
+    const sum = counts.reduce((a, b) => a + b, 0);
+    if (sum === 0 && Array.isArray(highlights) && highlights.length) {
+      for (const h of highlights) {
+        const sn = Number(h && (h.slot || h.slotNum || h.categorySlot));
+        if (Number.isFinite(sn) && sn >= 1 && sn <= 9) {
+          counts[sn - 1] += 1;
+        }
+      }
+    }
+    return counts;
+  }
+
+  function normalizeRadarTier(rawTier) {
+    const s = String(rawTier || "").trim();
+    if (!s) return { tierKey: "", readingTier: "" };
+    if (/tier[\s_-]*1|full[\s_-]*read|🔥/i.test(s)) {
+      return { tierKey: "tier1", readingTier: "🔥 Tier 1 · Full Read" };
+    }
+    if (/tier[\s_-]*2|target/i.test(s)) {
+      return { tierKey: "tier2", readingTier: "⚡ Tier 2 · Targeted" };
+    }
+    if (/tier[\s_-]*3|archive|background|skip|💤/i.test(s)) {
+      return { tierKey: "tier3", readingTier: "💤 Tier 3 · Archive" };
+    }
+    return { tierKey: "custom", readingTier: s };
+  }
+
+  function formatCompactRadarDate(isoStr) {
+    const s = String(isoStr || "").trim();
+    if (!s) return "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (!m) return s.slice(0, 12);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const mo = Math.max(1, Math.min(12, Number(m[2]) || 1));
+    const dy = Number(m[3]) || 1;
+    return `${months[mo - 1]} ${dy}`;
+  }
+
+  function normalizeRadarIdentityTokens(doc) {
+    const out = new Set();
+    if (!doc || typeof doc !== "object") return out;
+    const add = (val) => {
+      const s = String(val || "").trim().toLowerCase();
+      if (!s) return;
+      out.add(s);
+      const noAt = s.replace(/^@+/, "");
+      if (noAt) out.add(noAt);
+      const base = noAt.replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+      if (base) out.add(base);
+    };
+    add(doc.id);
+    add(doc.sourceId);
+    add(doc.key);
+    add(doc.itemKey);
+    add(doc.zoteroItemKey);
+    add(doc.citekey);
+    add(doc.path);
+    add(doc.notePath);
+    if (doc.path && String(doc.path).includes("/")) {
+      add(String(doc.path).slice(String(doc.path).lastIndexOf("/") + 1));
+    }
+    if (doc.title) {
+      const normTitle = String(doc.title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (normTitle.length >= 6) out.add(`title:${normTitle}`);
+    }
+    return out;
+  }
+
+  function tokenizeRadarText(text) {
+    const tokens = new Set();
+    const raw = String(text || "").toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) || [];
+    for (const w of raw) {
+      if (!STOP_WORDS.has(w)) tokens.add(w);
+    }
+    return tokens;
+  }
+
+  function extractDocQuoteStrings(doc) {
+    const out = [];
+    if (!doc || typeof doc !== "object") return out;
+    if (Array.isArray(doc.highlights)) {
+      for (const h of doc.highlights) {
+        if (!h) continue;
+        const txt = typeof h === "string" ? h : String(h.text || h.quote || h.verbatimQuote || "").trim();
+        if (!txt) continue;
+        const pg = typeof h === "object" && h.pageLabel ? String(h.pageLabel).trim() : "";
+        const slot = typeof h === "object" ? String(h.slot || h.slotNum || "") : "";
+        out.push({ text: txt, page: pg, slot });
+      }
+    }
+    if (Array.isArray(doc.quotes)) {
+      for (const q of doc.quotes) {
+        if (!q) continue;
+        const txt = typeof q === "string" ? q : String(q.text || q.quote || q.verbatimQuote || "").trim();
+        if (!txt) continue;
+        const pg = typeof q === "object" && (q.page || q.pageLabel) ? String(q.page || q.pageLabel).trim() : "";
+        const slot = typeof q === "object" ? String(q.slot || q.slotNum || "") : "";
+        out.push({ text: txt, page: pg, slot });
+      }
+    }
+    return out;
+  }
+
+  function formatRadarQuoteSnippet(quote, pageLabel = "", maxLen = 165) {
+    const clean = String(quote || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const clipped = clipSvgLabel(clean, maxLen);
+    const pg = String(pageLabel || "").trim();
+    if (!pg) return clipped;
+    if (/\bp{1,2}\.?\s*[0-9ivxlcdm]+/i.test(clipped)) return clipped;
+    return `${clipped} (p. ${pg})`;
+  }
+
+  function formatCompactRadarLabel(citekey, title, path = "") {
+    const ck = String(citekey || "").replace(/^@+/, "").trim();
+    if (ck) {
+      if (ck.length <= 15) return `@${ck}`;
+      const ayM = /^([A-Za-z][A-Za-z0-9_-]{1,10}(?:19|20)\d{2}(?:[a-z](?![a-z]))?)/.exec(ck);
+      if (ayM) return `@${ayM[1]}`;
+      return `@${clipSvgLabel(ck, 15)}`;
+    }
+    const rawTitle = String(title || "").trim();
+    if (rawTitle) {
+      const cleaned = rawTitle.replace(/\s*[-—–]\s*AI Taxonomy Summary$/i, "").trim();
+      return clipSvgLabel(cleaned || rawTitle, 16);
+    }
+    const p = String(path || "").trim();
+    if (p) {
+      const base = p.split("/").pop().replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+      return clipSvgLabel(base, 16);
+    }
+    return "Paper";
+  }
+
+  function cosineSlotVector(a, b) {
+    let dot = 0;
+    let magA = 0;
+    let magB = 0;
+    for (let i = 0; i < 9; i++) {
+      const va = safeNum(a[i], 0);
+      const vb = safeNum(b[i], 0);
+      dot += va * vb;
+      magA += va * va;
+      magB += vb * vb;
+    }
+    if (magA <= 0 || magB <= 0) return 0;
+    return dot / (Math.sqrt(magA) * Math.sqrt(magB));
+  }
+
+  function computePaperRadarSnapshot(
+    activeDoc,
+    {
+      corpusItems = [],
+      constellationEdges = [],
+      activeObjectives = [],
+      taxonomy = null,
+      runHistory = null,
+      maxNeighbors = 5,
+    } = {}
+  ) {
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const limit = Math.max(1, Math.min(5, Math.round(safeNum(maxNeighbors, 5))));
+
+    if (!activeDoc || typeof activeDoc !== "object") {
+      return {
+        isTriaged: false,
+        id: "",
+        key: "",
+        itemKey: "",
+        path: "",
+        title: "",
+        citekey: "",
+        displayLabel: "No Active Paper",
+        fileKind: "",
+        readingTier: "",
+        tierKey: "",
+        latestRunVersion: "",
+        latestRunDate: "",
+        latestRunModel: "",
+        latestRunBadge: "",
+        runCount: 0,
+        verifiedCount: 0,
+        slotCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        slotTotal: 0,
+        slotBreakdown: slotsArr.map((s) => ({
+          num: String(s.num),
+          name: s.name,
+          hex: s.hex,
+          label: s.label,
+          count: 0,
+          pct: 0,
+        })),
+        dominantSlot: null,
+        objectiveAlignments: [],
+        egoNeighbors: [],
+        neighborSource: "none",
+        constellationEdgeCount: 0,
+        zoteroUri: "",
+        zoteroItemKey: "",
+        zoteroGroupID: null,
+        visualBookPath: "",
+        sourcePdfPath: "",
+      };
+    }
+
+    const runsRaw = Array.isArray(runHistory)
+      ? runHistory
+      : Array.isArray(activeDoc.runHistory)
+      ? activeDoc.runHistory
+      : [];
+    const runs = runsRaw.filter((r) => r && typeof r === "object");
+    const latestRun = runs.length ? runs[runs.length - 1] : null;
+
+    const slotCounts = normalizeRadarSlotCounts(
+      activeDoc.slotCounts || (latestRun && latestRun.bySlot) || null,
+      activeDoc.highlights || activeDoc.quotes || null
+    );
+    const slotTotal = slotCounts.reduce((a, b) => a + b, 0);
+
+    const tierInfo = normalizeRadarTier(activeDoc.readingTier || (latestRun && latestRun.readingTier) || "");
+    const rawVer = String(
+      activeDoc.latestRunVersion ||
+        (latestRun && latestRun.version) ||
+        (runs.length ? `v${runs.length}` : "")
+    ).trim();
+    const latestRunVersion = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : "";
+    const latestRunDate = String(
+      activeDoc.latestRunDate || (latestRun && latestRun.timestampISO) || ""
+    ).trim();
+    const latestRunModel = String(
+      activeDoc.latestRunModel || (latestRun && latestRun.model) || ""
+    ).trim();
+    const compactDate = formatCompactRadarDate(latestRunDate);
+    const latestRunBadge =
+      latestRunVersion && compactDate
+        ? `${latestRunVersion} · ${compactDate}`
+        : latestRunVersion || (compactDate ? `v1 · ${compactDate}` : "");
+
+    const explicitVerified = safeNum(activeDoc.verifiedCount, NaN);
+    const runVerified = latestRun ? safeNum(latestRun.pass1Verified, NaN) : NaN;
+    const verifiedCount = Number.isFinite(explicitVerified) && explicitVerified > 0
+      ? Math.round(explicitVerified)
+      : Number.isFinite(runVerified) && runVerified > 0
+      ? Math.round(runVerified)
+      : slotTotal;
+
+    const runCount = Math.max(
+      runs.length,
+      Math.round(safeNum(activeDoc.runCount, 0)),
+      latestRunVersion ? 1 : 0
+    );
+
+    const isTriaged = Boolean(
+      activeDoc.isTriaged === true ||
+        tierInfo.readingTier ||
+        verifiedCount > 0 ||
+        slotTotal > 0 ||
+        runCount > 0
+    );
+
+    const slotBreakdown = slotsArr.map((s, idx) => {
+      const count = slotCounts[idx] || 0;
+      const pct = slotTotal > 0 ? Math.round((count / slotTotal) * 1000) / 10 : 0;
+      return {
+        num: String(s.num),
+        name: s.name,
+        hex: s.hex,
+        label: s.label,
+        count,
+        pct,
+      };
+    });
+    let dominantSlot = null;
+    for (const sb of slotBreakdown) {
+      if (sb.count > 0 && (!dominantSlot || sb.count > dominantSlot.count)) {
+        dominantSlot = sb;
+      }
+    }
+
+    // Objective Alignments
+    const normObjectives = normalizeCommandCenterObjectives(activeObjectives).filter((o) => !o.archived);
+    const docExplicitLenses = new Set(
+      [
+        ...(Array.isArray(activeDoc.lenses) ? activeDoc.lenses : []),
+        ...(Array.isArray(activeDoc.matchedLenses) ? activeDoc.matchedLenses : []),
+        ...(Array.isArray(activeDoc.lensHits) ? activeDoc.lensHits : []),
+        ...(latestRun && Array.isArray(latestRun.lensHits) ? latestRun.lensHits : []),
+      ]
+        .map((x) => String(x || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const docQuotes = extractDocQuoteStrings(activeDoc);
+    const docCorpusBlob = [
+      String(activeDoc.title || ""),
+      String(activeDoc.text || ""),
+      String(activeDoc.summary || ""),
+      ...(Array.isArray(activeDoc.tags) ? activeDoc.tags.map((t) => String(t || "")) : []),
+      ...docQuotes.map((q) => q.text),
+      ...[...docExplicitLenses],
+    ]
+      .join(" ")
+      .toLowerCase();
+    const docTokens = tokenizeRadarText(docCorpusBlob);
+
+    const objectiveAlignments = [];
+    for (const obj of normObjectives) {
+      const lenses = Array.isArray(obj.lensEntries) ? obj.lensEntries : [];
+      const matchedLenses = [];
+      let lensScoreSum = 0;
+
+      for (const lens of lenses) {
+        const lName = String(lens.name || "").trim();
+        if (!lName) continue;
+        const lLow = lName.toLowerCase();
+        const exactHit =
+          docExplicitLenses.has(lLow) ||
+          [...docExplicitLenses].some((dl) => dl.includes(lLow) || lLow.includes(dl)) ||
+          docCorpusBlob.includes(lLow);
+        if (exactHit) {
+          matchedLenses.push(lName);
+          lensScoreSum += 1;
+          continue;
+        }
+        const kw = tokenizeRadarText(`${lName} ${lens.description || ""}`);
+        if (kw.size > 0) {
+          let hits = 0;
+          for (const tok of kw) {
+            if (docTokens.has(tok)) hits += 1;
+          }
+          const ratio = hits / Math.min(kw.size, 5);
+          if (hits >= 2 || ratio >= 0.45) {
+            matchedLenses.push(lName);
+            lensScoreSum += Math.min(1, 0.55 + ratio * 0.45);
+          }
+        }
+      }
+
+      let scorePct = 0;
+      if (lenses.length > 0) {
+        scorePct = Math.round(Math.min(100, (lensScoreSum / lenses.length) * 100));
+      } else {
+        const objKw = tokenizeRadarText(`${obj.name} ${obj.objective || ""} ${obj.studyTag || ""}`);
+        if (objKw.size > 0) {
+          let hits = 0;
+          for (const tok of objKw) {
+            if (docTokens.has(tok)) hits += 1;
+          }
+          if (hits >= 2) {
+            scorePct = Math.round(Math.min(100, (hits / Math.min(objKw.size, 6)) * 100));
+          }
+        }
+      }
+
+      const tagMatch =
+        obj.studyTag &&
+        Array.isArray(activeDoc.tags) &&
+        activeDoc.tags.some((t) => String(t || "").toLowerCase().includes(obj.studyTag.toLowerCase()));
+      if (tagMatch && scorePct < 55) scorePct = 55;
+
+      if (scorePct > 0 || matchedLenses.length > 0) {
+        objectiveAlignments.push({
+          id: obj.id,
+          name: obj.name,
+          color: obj.color || DEFAULT_OBJECTIVE_COLOR,
+          scorePct: Math.max(15, Math.min(100, scorePct)),
+          matchedLenses,
+          totalLenses: lenses.length,
+        });
+      }
+    }
+    objectiveAlignments.sort(
+      (a, b) =>
+        b.scorePct - a.scorePct ||
+        b.matchedLenses.length - a.matchedLenses.length ||
+        a.name.localeCompare(b.name)
+    );
+
+    // Ego-Constellation Neighbors
+    const selfTokens = normalizeRadarIdentityTokens(activeDoc);
+    const matchesSelf = (candObj) => {
+      if (!candObj) return false;
+      if (typeof candObj === "string") {
+        const low = candObj.trim().toLowerCase().replace(/^@+/, "");
+        return Boolean(low && (selfTokens.has(low) || selfTokens.has(`@${low}`)));
+      }
+      const cToks = normalizeRadarIdentityTokens(candObj);
+      for (const t of cToks) {
+        if (selfTokens.has(t)) return true;
+      }
+      return false;
+    };
+
+    const neighborByKey = new Map();
+    const putNeighbor = (nb) => {
+      if (!nb) return;
+      const dedupeKey = String(
+        nb.itemKey ||
+          nb.path ||
+          (nb.citekey ? nb.citekey.toLowerCase().replace(/^@+/, "") : "") ||
+          nb.id ||
+          nb.title ||
+          nb.label
+      )
+        .trim()
+        .toLowerCase();
+      if (!dedupeKey) return;
+      const prev = neighborByKey.get(dedupeKey);
+      if (
+        !prev ||
+        (nb.source === "constellation" && prev.source !== "constellation") ||
+        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)))
+      ) {
+        neighborByKey.set(dedupeKey, nb);
+      }
+    };
+
+    // Priority 1: Live Constellation edges (pre-oriented OR raw discoveryEdges)
+    const rawEdges = Array.isArray(constellationEdges) ? constellationEdges : [];
+    for (const e of rawEdges) {
+      if (!e || typeof e !== "object") continue;
+      const style = normalizeRadarEdgeKind(e.kind || e.edgeKind, e.edgeType || e.title);
+
+      const isOriented =
+        e.neighborKey !== undefined ||
+        e.neighborCitekey !== undefined ||
+        e.quoteNeighbor !== undefined ||
+        (e.sourceA === undefined && e.sourceB === undefined && (e.citekey || e.title || e.path || e.itemKey || e.key));
+
+      if (isOriented) {
+        const cand = {
+          id: String(e.id || e.neighborId || e.itemKey || e.path || e.citekey || "").trim(),
+          key: String(e.key || e.neighborKey || e.itemKey || e.citekey || "").trim(),
+          itemKey: String(e.itemKey || e.zoteroItemKey || "").trim(),
+          path: String(e.path || e.notePath || "").trim(),
+          citekey: String(e.citekey || e.neighborCitekey || "").replace(/^@+/, "").trim(),
+          title: String(e.title || e.neighborTitle || "").trim(),
+        };
+        if (matchesSelf(cand)) continue;
+        const label = formatCompactRadarLabel(cand.citekey, cand.title, cand.path);
+        const pageA = String(e.pageActive || e.pageA || "").trim();
+        const pageB = String(e.pageNeighbor || e.pageB || "").trim();
+        const qA = formatRadarQuoteSnippet(e.quoteActive || e.quoteA || e.summary || "", pageA);
+        const qB = formatRadarQuoteSnippet(e.quoteNeighbor || e.quoteB || e.summary || "", pageB);
+        putNeighbor({
+          id: cand.id || label,
+          key: cand.key || cand.citekey || cand.path,
+          itemKey: cand.itemKey,
+          path: cand.path,
+          citekey: cand.citekey,
+          title: cand.title || label,
+          label,
+          edgeType: String(e.edgeType || style.edgeType),
+          kind: style.kind,
+          color: validHex(e.color, style.color),
+          dashed: e.dashed !== undefined ? Boolean(e.dashed) : style.dashed,
+          score: Math.round(safeNum(e.score, 0.85) * 1000) / 1000,
+          source: "constellation",
+          quoteActive: qA || String(e.summary || style.edgeType),
+          quoteNeighbor: qB || String(e.summary || style.edgeType),
+          pageActive: pageA,
+          pageNeighbor: pageB,
+          summary: String(e.summary || "").trim(),
+          pivot: String(e.pivot || e.pivotB || "").trim(),
+          sharedLenses: Array.isArray(e.sharedLenses) ? e.sharedLenses.slice() : [],
+          _priority: style.priority,
+        });
+        continue;
+      }
+
+      const sideA = {
+        id: e.sourceA,
+        sourceId: e.sourceA,
+        citekey: e.sourceACitekey || e.citekeyA,
+        title: e.sourceATitle || e.titleA,
+        path: e.sourceAPath || e.pathA,
+        itemKey: e.sourceAItemKey || e.itemKeyA,
+      };
+      const sideB = {
+        id: e.sourceB,
+        sourceId: e.sourceB,
+        citekey: e.sourceBCitekey || e.citekeyB,
+        title: e.sourceBTitle || e.titleB,
+        path: e.sourceBPath || e.pathB,
+        itemKey: e.sourceBItemKey || e.itemKeyB,
+      };
+      const aIsSelf = matchesSelf(sideA);
+      const bIsSelf = matchesSelf(sideB);
+      if (!aIsSelf && !bIsSelf) continue;
+      if (aIsSelf && bIsSelf) continue;
+      const other = aIsSelf ? sideB : sideA;
+      const pageA = String(aIsSelf ? e.pageA || e.pageActive || "" : e.pageB || e.pageActive || "").trim();
+      const pageB = String(aIsSelf ? e.pageB || e.pageNeighbor || "" : e.pageA || e.pageNeighbor || "").trim();
+      const rawQA = aIsSelf ? e.quoteA || e.quoteActive || "" : e.quoteB || e.quoteActive || "";
+      const rawQB = aIsSelf ? e.quoteB || e.quoteNeighbor || "" : e.quoteA || e.quoteNeighbor || "";
+      const ck = String(other.citekey || "").replace(/^@+/, "").trim();
+      const label = formatCompactRadarLabel(ck, other.title, other.path);
+      putNeighbor({
+        id: String(other.id || other.itemKey || other.path || ck || label).trim(),
+        key: String(other.itemKey || ck || other.path || other.id || "").trim(),
+        itemKey: String(other.itemKey || "").trim(),
+        path: String(other.path || "").trim(),
+        citekey: ck,
+        title: String(other.title || label).trim(),
+        label,
+        edgeType: style.edgeType,
+        kind: style.kind,
+        color: style.color,
+        dashed: style.dashed,
+        score: Math.round(safeNum(e.score, 0.8) * 1000) / 1000,
+        source: "constellation",
+        quoteActive: formatRadarQuoteSnippet(rawQA, pageA) || String(e.summary || style.edgeType),
+        quoteNeighbor: formatRadarQuoteSnippet(rawQB, pageB) || String(e.summary || style.edgeType),
+        pageActive: pageA,
+        pageNeighbor: pageB,
+        summary: String(e.summary || "").trim(),
+        pivot: String(e.pivotB || e.pivot || "").trim(),
+        sharedLenses: [],
+        _priority: style.priority,
+      });
+    }
+
+    const constellationCount = neighborByKey.size;
+
+    // Priority 2: Graceful Standalone Fallback across corpusItems
+    if (neighborByKey.size < limit && Array.isArray(corpusItems) && corpusItems.length) {
+      const activeTags = new Set(
+        (Array.isArray(activeDoc.tags) ? activeDoc.tags : [])
+          .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
+          .filter((t) => t && !/^triage-tier|^ai-summary|^coder-/.test(t))
+      );
+      const activeLensSet = new Set(
+        [
+          ...docExplicitLenses,
+          ...objectiveAlignments.flatMap((oa) => oa.matchedLenses.map((l) => l.toLowerCase())),
+        ].filter(Boolean)
+      );
+
+      const fallbackCandidates = [];
+      for (const item of corpusItems) {
+        if (!item || typeof item !== "object") continue;
+        if (matchesSelf(item)) continue;
+        const itemSlots = normalizeRadarSlotCounts(item.slotCounts, item.highlights || item.quotes);
+        const itemQuotes = extractDocQuoteStrings(item);
+        const itemLenses = new Set(
+          [
+            ...(Array.isArray(item.lenses) ? item.lenses : []),
+            ...(Array.isArray(item.matchedLenses) ? item.matchedLenses : []),
+            ...(Array.isArray(item.lensHits) ? item.lensHits : []),
+          ]
+            .map((x) => String(x || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const itemTags = new Set(
+          (Array.isArray(item.tags) ? item.tags : [])
+            .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
+            .filter((t) => t && !/^triage-tier|^ai-summary|^coder-/.test(t))
+        );
+        const itemTokens = tokenizeRadarText(
+          `${item.title || ""} ${item.text || ""} ${itemQuotes.map((q) => q.text).join(" ")} ${[...itemLenses, ...itemTags].join(" ")}`
+        );
+
+        const sharedLenses = [...activeLensSet].filter((l) => itemLenses.has(l));
+        const sharedTags = [...activeTags].filter((t) => itemTags.has(t));
+        let sharedTokCount = 0;
+        const sharedToks = [];
+        for (const tok of docTokens) {
+          if (itemTokens.has(tok)) {
+            sharedTokCount += 1;
+            if (sharedToks.length < 4) sharedToks.push(tok);
+          }
+        }
+        const unionTok = Math.max(1, docTokens.size + itemTokens.size - sharedTokCount);
+        const tokJaccard = sharedTokCount / unionTok;
+        const lensSim =
+          activeLensSet.size && itemLenses.size
+            ? sharedLenses.length / Math.max(1, Math.min(activeLensSet.size, itemLenses.size))
+            : 0;
+        const tagSim =
+          activeTags.size && itemTags.size
+            ? sharedTags.length / Math.max(1, Math.min(activeTags.size, itemTags.size))
+            : 0;
+        const slotCos = cosineSlotVector(slotCounts, itemSlots);
+
+        const combined = lensSim * 0.42 + slotCos * 0.28 + Math.max(tagSim, tokJaccard) * 0.30;
+        if (combined < 0.08 && sharedLenses.length === 0 && sharedTags.length === 0 && sharedTokCount < 2) {
+          continue;
+        }
+
+        const hasGapFinding =
+          ((slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0)) ||
+            (itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0))) &&
+          (sharedLenses.length > 0 || sharedTokCount >= 2);
+        const hasMethodTwin =
+          slotCounts[5] > 0 && itemSlots[5] > 0 && (slotCounts[5] >= 2 || itemSlots[5] >= 2) && (sharedLenses.length > 0 || slotCos >= 0.45);
+        const style = hasGapFinding
+          ? RADAR_EDGE_STYLES["gap-resolved"]
+          : hasMethodTwin
+          ? RADAR_EDGE_STYLES["method-twin"]
+          : sharedLenses.length > 0 || sharedTags.length > 0
+          ? RADAR_EDGE_STYLES["shared-lens"]
+          : RADAR_EDGE_STYLES["taxonomy-twin"];
+
+        const pickQuote = (qList, preferredSlots, fallbackText) => {
+          for (const ps of preferredSlots) {
+            const found = qList.find((q) => String(q.slot) === String(ps));
+            if (found) return formatRadarQuoteSnippet(found.text, found.page);
+          }
+          if (qList.length) return formatRadarQuoteSnippet(qList[0].text, qList[0].page);
+          return fallbackText;
+        };
+
+        const overlapSummary = sharedLenses.length
+          ? `Shared lens: ${sharedLenses.slice(0, 2).join(", ")}`
+          : sharedTags.length
+          ? `Shared tags: ${sharedTags.slice(0, 3).map((t) => `#${t}`).join(", ")}`
+          : sharedToks.length
+          ? `Shared terms: ${sharedToks.join(", ")}`
+          : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
+
+        const ck = String(item.citekey || "").replace(/^@+/, "").trim();
+        const label = formatCompactRadarLabel(ck, item.title, item.path);
+        fallbackCandidates.push({
+          id: String(item.id || item.itemKey || item.path || ck || label).trim(),
+          key: String(item.itemKey || item.key || ck || item.path || "").trim(),
+          itemKey: String(item.itemKey || item.zoteroItemKey || "").trim(),
+          path: String(item.path || "").trim(),
+          citekey: ck,
+          title: String(item.title || label).trim(),
+          label,
+          edgeType: style.edgeType,
+          kind: style.kind,
+          color: style.color,
+          dashed: style.dashed,
+          score: Math.round(combined * 1000) / 1000,
+          source: "fallback",
+          quoteActive: pickQuote(docQuotes, hasGapFinding ? ["7", "4", "1"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          quoteNeighbor: pickQuote(itemQuotes, hasGapFinding ? ["4", "1", "7"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          pageActive: "",
+          pageNeighbor: "",
+          summary: overlapSummary,
+          pivot: sharedLenses[0] || sharedTags[0] || sharedToks[0] || "",
+          sharedLenses,
+          _priority: style.priority,
+        });
+      }
+
+      fallbackCandidates.sort((a, b) => b.score - a.score || b._priority - a._priority || a.label.localeCompare(b.label));
+      for (const fc of fallbackCandidates) {
+        if (neighborByKey.size >= limit) break;
+        putNeighbor(fc);
+      }
+    }
+
+    const egoNeighbors = [...neighborByKey.values()]
+      .sort((a, b) => {
+        const srcA = a.source === "constellation" ? 1 : 0;
+        const srcB = b.source === "constellation" ? 1 : 0;
+        if (srcB !== srcA) return srcB - srcA;
+        if (b._priority !== a._priority) return b._priority - a._priority;
+        if (b.score !== a.score) return b.score - a.score;
+        return a.label.localeCompare(b.label);
+      })
+      .slice(0, limit)
+      .map(({ _priority, ...clean }) => clean);
+
+    const hasConst = egoNeighbors.some((n) => n.source === "constellation");
+    const hasFall = egoNeighbors.some((n) => n.source === "fallback");
+    const neighborSource =
+      hasConst && hasFall ? "hybrid" : hasConst ? "constellation" : hasFall ? "fallback" : "none";
+
+    const cleanCitekey = String(activeDoc.citekey || "").replace(/^@+/, "").trim();
+    const title = String(activeDoc.title || cleanCitekey || activeDoc.path || "Untitled Paper").trim();
+
+    return {
+      isTriaged,
+      id: String(activeDoc.id || activeDoc.itemKey || activeDoc.path || cleanCitekey || "").trim(),
+      key: String(activeDoc.key || activeDoc.itemKey || cleanCitekey || activeDoc.path || "").trim(),
+      itemKey: String(activeDoc.itemKey || activeDoc.zoteroItemKey || "").trim(),
+      path: String(activeDoc.path || "").trim(),
+      title,
+      citekey: cleanCitekey,
+      displayLabel: formatCompactRadarLabel(cleanCitekey, title, activeDoc.path),
+      fileKind: String(activeDoc.fileKind || "").trim(),
+      readingTier: tierInfo.readingTier,
+      tierKey: tierInfo.tierKey,
+      latestRunVersion,
+      latestRunDate,
+      latestRunModel,
+      latestRunBadge,
+      runCount,
+      verifiedCount,
+      slotCounts,
+      slotTotal,
+      slotBreakdown,
+      dominantSlot,
+      objectiveAlignments,
+      egoNeighbors,
+      neighborSource,
+      constellationEdgeCount: constellationCount,
+      zoteroUri: String(activeDoc.zoteroUri || "").trim(),
+      zoteroItemKey: String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim(),
+      zoteroGroupID: activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null,
+      visualBookPath: String(activeDoc.visualBookPath || "").trim(),
+      sourcePdfPath: String(activeDoc.sourcePdfPath || "").trim(),
+    };
+  }
+
+  function renderMiniEgoConstellationSVG(
+    snapshot,
+    { width = 288, height = 186, selectedIndex = 0, theme = "dark" } = {}
+  ) {
+    const W = Math.max(220, Math.round(safeNum(width, 288)));
+    const H = Math.max(148, Math.round(safeNum(height, 186)));
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const pal = isLight
+      ? {
+          bg: "#F8FAFC",
+          border: "#CBD5E1",
+          ringGuide: "#E2E8F0",
+          text: "#0F172A",
+          muted: "#475569",
+          pillBg: "#FFFFFF",
+          pillStroke: "#CBD5E1",
+          centerAccent: "#0284C7",
+          dotStroke: "#0F172A",
+        }
+      : {
+          bg: "#05070A",
+          border: "#1E2636",
+          ringGuide: "#151D2B",
+          text: "#E6EDF7",
+          muted: "#8FA1BA",
+          pillBg: "#0B0F17",
+          pillStroke: "#1E2636",
+          centerAccent: "#38BDF8",
+          dotStroke: "#FFFFFF",
+        };
+
+    const snap = snapshot && typeof snapshot === "object" ? snapshot : computePaperRadarSnapshot(null);
+    const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors.slice(0, 5) : [];
+    const n = neighbors.length;
+    const selIdx = n > 0 ? Math.max(0, Math.min(n - 1, Math.round(safeNum(selectedIndex, 0)))) : -1;
+
+    const cx = Math.round(W / 2);
+    const cy = n === 5 ? Math.round(H * 0.515) : Math.round(H * 0.495);
+    const rawCenterColor = (snap.dominantSlot && validHex(snap.dominantSlot.hex, pal.centerAccent)) || pal.centerAccent;
+    const centerColor = isLight && isNearWhiteHex(rawCenterColor) ? pal.centerAccent : rawCenterColor;
+    const centerLabel = clipSvgLabel(snap.displayLabel || "Active Paper", 16);
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const sans = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+    const rx = Math.min(Math.round(W * 0.32), Math.max(58, cx - 50));
+    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 30));
+    const clampX = (x) => Math.max(48, Math.min(W - 48, Math.round(x)));
+    const clampY = (y) => Math.max(24, Math.min(H - 30, Math.round(y)));
+
+    let positions = [];
+    if (n === 1) {
+      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)) }];
+    } else if (n === 2) {
+      positions = [
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)) },
+      ];
+    } else if (n === 3) {
+      positions = [
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08)) },
+        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)) },
+        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)) },
+      ];
+    } else if (n === 4) {
+      positions = [
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)) },
+        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+      ];
+    } else if (n >= 5) {
+      positions = [
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.15)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)) },
+        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+      ];
+    }
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(`Mini Ego-Constellation for ${centerLabel}`)}">`,
+      `  <title>${escapeHtml(`Mini Ego-Constellation — ${centerLabel}`)}</title>`,
+      `  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(W, H) * 0.24)}" fill="none" stroke="${pal.ringGuide}" stroke-width="1" stroke-dasharray="2 3"/>`,
+      `  <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(W, H) * 0.43)}" fill="none" stroke="${pal.ringGuide}" stroke-width="1" stroke-dasharray="2 4"/>`,
+    ];
+
+    for (let i = 0; i < n; i++) {
+      const nb = neighbors[i];
+      const pos = positions[i];
+      const isSel = i === selIdx;
+      const col = validHex(nb.color, "#38BDF8");
+      const dashAttr = nb.dashed ? ` stroke-dasharray="4 3"` : "";
+      parts.push(
+        `  <line x1="${cx}" y1="${cy}" x2="${pos.x}" y2="${pos.y}" stroke="${col}" stroke-width="${isSel ? "2.4" : "1.4"}"${dashAttr} stroke-opacity="${isSel ? "0.96" : "0.62"}" data-edge-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}"/>`
+      );
+    }
+
+    const centerPillW = Math.min(W - 24, Math.max(66, Math.round(centerLabel.length * 6.0 + 16)));
+    const centerPillY = Math.min(H - 19, cy + 17);
+    parts.push(
+      `  <g class="tpt-ego-center" data-center-node="true">`,
+      `    <circle cx="${cx}" cy="${cy}" r="18" fill="${centerColor}" fill-opacity="0.18" stroke="${centerColor}" stroke-width="1.8"/>`,
+      `    <circle cx="${cx}" cy="${cy}" r="6.5" fill="${centerColor}" stroke="${pal.dotStroke}" stroke-width="1.6"/>`,
+      `    <rect x="${Math.round(cx - centerPillW / 2)}" y="${centerPillY}" width="${centerPillW}" height="15" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${pal.pillStroke}" stroke-width="0.8"/>`,
+      `    <text x="${cx}" y="${centerPillY + 10.8}" text-anchor="middle" fill="${pal.text}" font-size="9.5" font-weight="700" font-family="${mono}">${escapeHtml(centerLabel)}</text>`,
+      `  </g>`
+    );
+
+    for (let i = 0; i < n; i++) {
+      const nb = neighbors[i];
+      const pos = positions[i];
+      const isSel = i === selIdx;
+      const col = validHex(nb.color, "#38BDF8");
+      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, 16);
+      const pillW = Math.min(104, Math.max(46, Math.round(lbl.length * 5.6 + 12)));
+      const pillX = Math.max(4, Math.min(W - pillW - 4, Math.round(pos.x - pillW / 2)));
+      const pillY = Math.min(H - 18, pos.y + (isSel ? 13 : 11));
+      const aria = `${lbl} — ${nb.edgeType || "Neighbor"}`;
+
+      parts.push(
+        `  <g class="tpt-ego-node${isSel ? " is-selected" : ""}" data-neighbor-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}" role="button" tabindex="0" aria-label="${escapeXmlAttr(aria)}">`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="17" fill="transparent" data-neighbor-index="${i}"/>`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="${isSel ? "12" : "9.5"}" fill="${col}" fill-opacity="${isSel ? "0.32" : "0.18"}" stroke="${col}" stroke-width="${isSel ? "2.1" : "1.3"}" data-neighbor-index="${i}"/>`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="4.5" fill="${col}" stroke="${pal.dotStroke}" stroke-width="1.3" data-neighbor-index="${i}"/>`,
+        `    <rect x="${pillX}" y="${pillY}" width="${pillW}" height="14" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${isSel ? col : pal.pillStroke}" stroke-width="${isSel ? "1.1" : "0.7"}" data-neighbor-index="${i}"/>`,
+        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="8.9" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
+        `  </g>`
+      );
+    }
+
+    if (n === 0) {
+      parts.push(
+        `  <text x="${cx}" y="${H - 14}" text-anchor="middle" fill="${pal.muted}" font-size="9.5" font-family="${sans}">${escapeHtml("Run Constellation or triage peers to link neighbors")}</text>`
+      );
+    }
+
+    parts.push(`</svg>`);
+    return {
+      svg: parts.join("\n"),
+      width: W,
+      height: H,
+      neighborCount: n,
+      selectedIndex: selIdx,
+      theme: isLight ? "light" : "dark",
+    };
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
@@ -25749,6 +26703,11 @@ const ResearcherCommandCenterCore = (() => {
     parseRefiQdaCodingsXML,
     parseIrrCodingInput,
     extractCodingsFromMarkdownNote,
+    RADAR_EDGE_STYLES,
+    normalizeRadarEdgeKind,
+    normalizeRadarSlotCounts,
+    computePaperRadarSnapshot,
+    renderMiniEgoConstellationSVG,
   };
 });
 
@@ -26009,7 +26968,19 @@ function createCommandCenterViewClass(deps) {
       this.contentEl.empty();
     }
 
-    selectTab(tabId) {
+    selectTab(tabId, opts = null) {
+      if (opts && typeof opts === "object") {
+        if (typeof opts.folderPath === "string") {
+          this.contextFolderPath = opts.folderPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+        }
+        if (typeof opts.filterQuery === "string") {
+          this.searchQuery = opts.filterQuery;
+        }
+        if (typeof opts.notebooklmScopeKey === "string" && opts.notebooklmScopeKey.trim()) {
+          this.nlmScopeKey = opts.notebooklmScopeKey.trim();
+          this.nlmScopeCache = null;
+        }
+      }
       if (["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"].includes(tabId)) {
         this.activeTab = tabId;
         this._pendingScrollReset = true;
@@ -26169,6 +27140,17 @@ function createCommandCenterViewClass(deps) {
 
       const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
 
+      const radarBtn = headerActions.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "📡 Radar",
+      });
+      setObsTip(radarBtn, "Open Live Research Radar in the right sidebar for ambient active-note intelligence");
+      radarBtn.addEventListener("click", () => {
+        if (typeof this.plugin.activateResearchRadarView === "function") {
+          this.plugin.activateResearchRadarView();
+        }
+      });
+
       const newObjBtn = headerActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "+ New Objective",
@@ -26320,6 +27302,27 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderObjectivesTab(container, profiles) {
+      if (this.contextFolderPath) {
+        const ctxBar = container.createDiv({ cls: "tpt-cc-folder-banner" });
+        const left = ctxBar.createDiv({ cls: "tpt-cc-folder-banner-info" });
+        left.createEl("strong", { text: `📂 Target Folder: ${this.contextFolderPath}` });
+        left.createSpan({
+          cls: "tpt-cc-muted",
+          text: " — Click “▶ Queue Targeted Batch” on any Objective below or launch all armed Objectives on this folder.",
+        });
+        const right = ctxBar.createDiv({ cls: "tpt-cc-btn-row" });
+        const goFolderBtn = right.createEl("button", { cls: "tpt-cc-mini-btn mod-cta", text: "▶ Launch Batch on Folder" });
+        goFolderBtn.addEventListener("click", () => {
+          this.plugin.launchTargetedBatchForObjective(null, { folderPath: this.contextFolderPath });
+        });
+        const clearFolderBtn = right.createEl("button", { cls: "tpt-cc-mini-btn", text: "✕" });
+        setObsTip(clearFolderBtn, "Clear folder scope");
+        clearFolderBtn.addEventListener("click", () => {
+          this.contextFolderPath = "";
+          this.render();
+        });
+      }
+
       // Filter bar
       const bar = container.createDiv({ cls: "tpt-cc-filter-bar" });
       const search = bar.createEl("input", {
@@ -26545,6 +27548,18 @@ function createCommandCenterViewClass(deps) {
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
+        if (!prof.archived) {
+          const qBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Targeted Batch" });
+          const targetHint = this.contextFolderPath || prof.linkedFolder || "linked folder / vault corpus";
+          setObsTip(
+            qBtn,
+            `Launch Batch Triage pre-armed strictly with “${prof.name}” targeting ${targetHint}`
+          );
+          qBtn.addEventListener("click", () => {
+            this.plugin.launchTargetedBatchForObjective(prof, { folderPath: this.contextFolderPath || "" });
+          });
+        }
+
         const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
@@ -26641,6 +27656,19 @@ function createCommandCenterViewClass(deps) {
       bumpBtn.addEventListener("click", () => {
         draft.version = CommandCenterCore.bumpSemverMinor(draft.version || "1.0");
         verBadge.setText(`v${draft.version}`);
+      });
+
+      // Linked Vault Folder (Optional — used by ▶ Queue Targeted Batch)
+      const folderFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      folderFg.createDiv({ cls: "tpt-cc-field-label", text: "Linked Vault Folder (Optional — for Targeted Batch)" });
+      const folderInput = folderFg.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input",
+        placeholder: "e.g., Literature/Chapter_2_Climate",
+      });
+      folderInput.value = draft.linkedFolder || "";
+      folderInput.addEventListener("input", () => {
+        draft.linkedFolder = folderInput.value.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
       });
 
       // Overarching Objective Prose
@@ -30061,6 +31089,519 @@ if (typeof module === "object" && module && module.exports) {
   return module.exports;
 })();
 
+const { createResearchRadarViewClass } = (() => {
+  const module = { exports: {} };
+/* Taxonomy PDF Triage — Live Right-Sidebar Research Radar (ItemView)
+ * Ambient, zero-context-switch intelligence for the active Markdown note or PDF.
+ * Pure Obsidian + Web DOM APIs (Desktop & Mobile; DOMParser SVG import, safe workspace APIs).
+ */
+"use strict";
+
+function createResearchRadarViewClass({
+  ItemView,
+  Notice,
+  TFile,
+  TriageCore,
+  CommandCenterCore,
+  setCssVar,
+  setObsTip,
+  VIEW_TYPE_RESEARCH_RADAR,
+}) {
+  function mountSvgStringSafely(host, svgString) {
+    if (!host || !svgString || typeof DOMParser !== "function") return null;
+    try {
+      const doc = new DOMParser().parseFromString(String(svgString), "image/svg+xml");
+      const svgEl = doc && doc.documentElement;
+      if (svgEl && svgEl.nodeName && svgEl.nodeName.toLowerCase() === "svg") {
+        const ownerDoc = host.ownerDocument || document;
+        const imported = ownerDoc.importNode(svgEl, true);
+        host.appendChild(imported);
+        return imported;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  return class ResearchRadarView extends ItemView {
+    constructor(leaf, plugin) {
+      super(leaf);
+      this.plugin = plugin;
+      this.activeFile = null;
+      this.snapshot = null;
+      this.selectedNeighborIndex = 0;
+      this._debounceTimer = null;
+      this._unsubCC = null;
+      this._renderSeq = 0;
+      this._egoStageEl = null;
+      this._microCardHostEl = null;
+    }
+
+    getViewType() {
+      return VIEW_TYPE_RESEARCH_RADAR;
+    }
+
+    getDisplayText() {
+      return "Research Radar";
+    }
+
+    getIcon() {
+      return "radar";
+    }
+
+    isLightTheme() {
+      try {
+        return Boolean(document?.body?.classList?.contains("theme-light"));
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async onOpen() {
+      if (this.app?.workspace?.on) {
+        this.registerEvent(
+          this.app.workspace.on("active-leaf-change", () => {
+            this.scheduleRefresh(false);
+          })
+        );
+      }
+      if (this.app?.metadataCache?.on) {
+        this.registerEvent(
+          this.app.metadataCache.on("changed", (file) => {
+            if (file && this.activeFile && file.path === this.activeFile.path) {
+              this.scheduleRefresh(true);
+            }
+          })
+        );
+      }
+      if (this.plugin && typeof this.plugin.onCommandCenterChange === "function") {
+        this._unsubCC = this.plugin.onCommandCenterChange(() => {
+          this.scheduleRefresh(true);
+        });
+      }
+      // Warm corpus cache lazily in background if empty so standalone fallback neighbors appear quickly
+      if (
+        this.plugin &&
+        (!Array.isArray(this.plugin._lastCorpusSaturationItems) || !this.plugin._lastCorpusSaturationItems.length) &&
+        typeof this.plugin.scanVaultCorpusForSaturation === "function"
+      ) {
+        this.plugin
+          .scanVaultCorpusForSaturation()
+          .then(() => this.scheduleRefresh(true))
+          .catch(() => {});
+      }
+      await this.refresh({ force: true });
+    }
+
+    async onClose() {
+      if (this._debounceTimer) {
+        clearTimeout(this._debounceTimer);
+        this._debounceTimer = null;
+      }
+      if (typeof this._unsubCC === "function") {
+        this._unsubCC();
+        this._unsubCC = null;
+      }
+      this._egoStageEl = null;
+      this._microCardHostEl = null;
+    }
+
+    setTargetFile(file) {
+      if (file instanceof TFile) {
+        this.activeFile = file;
+        this.selectedNeighborIndex = 0;
+        this.refresh({ force: true, explicitFile: file });
+      }
+    }
+
+    scheduleRefresh(force = false) {
+      if (this._debounceTimer) clearTimeout(this._debounceTimer);
+      this._debounceTimer = setTimeout(() => {
+        this._debounceTimer = null;
+        this.refresh({ force });
+      }, 180);
+    }
+
+    resolveTargetDocumentFile(explicitFile = null) {
+      if (explicitFile instanceof TFile) return explicitFile;
+      const candidate =
+        typeof this.app?.workspace?.getActiveFile === "function"
+          ? this.app.workspace.getActiveFile()
+          : null;
+      if (candidate instanceof TFile) {
+        const ext = String(candidate.extension || "").toLowerCase();
+        if ((ext === "md" && !/\.excalidraw\.md$/i.test(candidate.path)) || ext === "pdf") {
+          return candidate;
+        }
+      }
+      // Keep last valid document file when focus moves into the right-sidebar Radar itself
+      if (this.activeFile instanceof TFile) {
+        const stillThere = this.app?.vault?.getAbstractFileByPath?.(this.activeFile.path);
+        if (stillThere instanceof TFile) return stillThere;
+      }
+      return null;
+    }
+
+    async refresh({ force = false, explicitFile = null } = {}) {
+      const seq = ++this._renderSeq;
+      const file = this.resolveTargetDocumentFile(explicitFile);
+      const prevPath = this.activeFile ? this.activeFile.path : "";
+      const nextPath = file ? file.path : "";
+      if (!force && prevPath === nextPath && this.snapshot) {
+        return;
+      }
+      if (prevPath !== nextPath) {
+        this.selectedNeighborIndex = 0;
+      }
+      this.activeFile = file;
+
+      if (!file) {
+        this.snapshot = null;
+        this.render();
+        return;
+      }
+
+      try {
+        const snap = await this.plugin.computeRadarSnapshotForFile(file, { force });
+        if (seq !== this._renderSeq) return;
+        this.snapshot = snap;
+        if (this.selectedNeighborIndex >= (snap?.egoNeighbors?.length || 0)) {
+          this.selectedNeighborIndex = 0;
+        }
+        this.render();
+      } catch (e) {
+        console.error("[Taxonomy PDF Triage · Research Radar]", e);
+      }
+    }
+
+    render() {
+      const { contentEl } = this;
+      if (!contentEl) return;
+      contentEl.empty();
+      contentEl.addClass("tpt-radar-root");
+
+      // Header strip
+      const head = contentEl.createDiv({ cls: "tpt-radar-head" });
+      const titleGrp = head.createDiv({ cls: "tpt-radar-head-title" });
+      titleGrp.createSpan({ cls: "tpt-radar-title-txt", text: "📡 Research Radar" });
+      const headActs = head.createDiv({ cls: "tpt-radar-head-acts" });
+      const refBtn = headActs.createEl("button", { cls: "tpt-radar-icon-btn", text: "↻" });
+      refBtn.type = "button";
+      setObsTip(refBtn, "Refresh Research Radar for the active note");
+      refBtn.addEventListener("click", () => this.refresh({ force: true }));
+
+      const ccTopBtn = headActs.createEl("button", { cls: "tpt-radar-icon-btn", text: "🎛️" });
+      ccTopBtn.type = "button";
+      setObsTip(ccTopBtn, "Open Researcher Suite Command Center");
+      ccTopBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
+
+      // Empty state: no Markdown or PDF active yet
+      if (!this.activeFile || !this.snapshot) {
+        const emptyCard = contentEl.createDiv({ cls: "tpt-radar-card tpt-radar-calm" });
+        emptyCard.createDiv({ cls: "tpt-radar-doc-title", text: "Ambient Paper Intelligence" });
+        emptyCard.createDiv({
+          cls: "tpt-radar-muted",
+          text: "Open any Markdown literature note or PDF in your vault to inspect its 9-color coding ribbon, armed Objective alignment, and live Ego-Constellation neighbors.",
+        });
+        const btnRow = emptyCard.createDiv({ cls: "tpt-radar-actions" });
+        const openCcBtn = btnRow.createEl("button", { cls: "tpt-radar-btn is-primary", text: "🎛️ Open Command Center" });
+        openCcBtn.type = "button";
+        openCcBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
+        return;
+      }
+
+      const snap = this.snapshot;
+      const activeFile = this.activeFile;
+      const isPdf = String(activeFile.extension || "").toLowerCase() === "pdf";
+
+      // Untriaged note / PDF calm state (zero clutter!)
+      if (!snap.isTriaged) {
+        const calmCard = contentEl.createDiv({ cls: "tpt-radar-card tpt-radar-calm" });
+        const badgeRow = calmCard.createDiv({ cls: "tpt-radar-pills" });
+        badgeRow.createSpan({ cls: "tpt-radar-badge", text: isPdf ? "📄 PDF" : "📝 Markdown" });
+        badgeRow.createSpan({ cls: "tpt-radar-badge is-muted", text: "Untriaged" });
+        if (snap.citekey) {
+          badgeRow.createSpan({ cls: "tpt-radar-badge is-mono", text: `@${snap.citekey}` });
+        }
+        calmCard.createDiv({ cls: "tpt-radar-doc-title", text: snap.title || activeFile.basename });
+        calmCard.createDiv({
+          cls: "tpt-radar-muted",
+          text: "No Taxonomy Triage passes detected on this file yet. Run a first pass to illuminate its 9-color coding ribbon, PRISMA tier, and cross-corpus neighbors.",
+        });
+        const actRow = calmCard.createDiv({ cls: "tpt-radar-actions" });
+        const triageBtn = actRow.createEl("button", { cls: "tpt-radar-btn is-primary", text: "▶ Triage This Paper" });
+        triageBtn.type = "button";
+        triageBtn.addEventListener("click", () => {
+          if (isPdf) {
+            this.plugin.openBatchTriageModal([activeFile], `🧠 Triage PDF: ${activeFile.basename}`, {
+              onSingleInteractivePreview: () => this.plugin.analyzeVaultPdf(activeFile),
+            });
+          } else {
+            this.plugin.openBatchTriageModal([activeFile], `📝 Triage Note: ${activeFile.basename}`, {
+              modeHint: "inline-only",
+            });
+          }
+        });
+        const ccBtn = actRow.createEl("button", { cls: "tpt-radar-btn", text: "🎛️ Open Command Center" });
+        ccBtn.type = "button";
+        ccBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
+        return;
+      }
+
+      // ── Triaged Document Card ─────────────────────────────────────────────
+      const card = contentEl.createDiv({ cls: "tpt-radar-card" });
+      card.createDiv({ cls: "tpt-radar-doc-title", text: snap.title || activeFile.basename });
+
+      const metaRow = card.createDiv({ cls: "tpt-radar-pills" });
+      if (snap.readingTier) {
+        const tierCls =
+          snap.tierKey === "tier1"
+            ? "is-rose"
+            : snap.tierKey === "tier2"
+            ? "is-amber"
+            : "is-emerald";
+        metaRow.createSpan({ cls: `tpt-radar-badge ${tierCls}`, text: snap.readingTier });
+      }
+      if (snap.latestRunBadge || snap.runCount > 0) {
+        const runBtn = metaRow.createEl("button", {
+          cls: "tpt-radar-badge is-violet is-clickable",
+          text: snap.latestRunBadge || `v${Math.max(1, snap.runCount)}`,
+        });
+        runBtn.type = "button";
+        setObsTip(runBtn, "Open immutable Run History timeline, diff & Surgical Pass-2 Re-Synthesis");
+        runBtn.addEventListener("click", () => {
+          const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+          if (targetMd) this.plugin.openRunHistoryDiffModal(targetMd);
+          else new Notice("Open the companion AI Taxonomy Summary note to inspect Run History.");
+        });
+      }
+      metaRow.createSpan({
+        cls: "tpt-radar-badge",
+        text: `${snap.verifiedCount} quote${snap.verifiedCount === 1 ? "" : "s"}`,
+      });
+
+      // 9-Color Coding Ribbon
+      if (snap.slotTotal > 0) {
+        const ribbon = card.createDiv({ cls: "tpt-radar-ribbon" });
+        for (const sb of snap.slotBreakdown) {
+          if (!sb.count) continue;
+          const seg = ribbon.createDiv({ cls: "tpt-radar-ribbon-seg" });
+          setCssVar(seg, "--tpt-seg-color", sb.hex);
+          setCssVar(seg, "--tpt-seg-pct", `${Math.max(3, sb.pct)}%`);
+          setObsTip(seg, `Slot ${sb.num} · ${sb.name}: ${sb.count} (${sb.pct}%)`);
+        }
+      }
+
+      // Clickable Objective Alignment Chips
+      if (snap.objectiveAlignments.length > 0) {
+        const objSec = card.createDiv({ cls: "tpt-radar-section" });
+        objSec.createDiv({ cls: "tpt-radar-kicker", text: "Armed Objective Alignment" });
+        const chipRow = objSec.createDiv({ cls: "tpt-radar-pills" });
+        for (const oa of snap.objectiveAlignments.slice(0, 5)) {
+          const chip = chipRow.createEl("button", { cls: "tpt-radar-obj-chip" });
+          chip.type = "button";
+          const dot = chip.createSpan({ cls: "tpt-radar-dot", text: "●" });
+          setCssVar(dot, "--tpt-dot-color", oa.color || "#FFD400");
+          chip.createSpan({ text: `${oa.name} (${oa.scorePct}%)` });
+          setObsTip(
+            chip,
+            oa.matchedLenses.length
+              ? `Matched lenses: ${oa.matchedLenses.join(", ")}\nClick to open in Command Center Tab 1`
+              : `Objective alignment ${oa.scorePct}% — click to open in Command Center Tab 1`
+          );
+          chip.addEventListener("click", () => {
+            this.plugin.activateCommandCenterView("objectives", { filterQuery: oa.name });
+          });
+        }
+      }
+
+      // Interactive Mini Ego-Constellation SVG
+      const egoSec = contentEl.createDiv({ cls: "tpt-radar-card" });
+      const egoHead = egoSec.createDiv({ cls: "tpt-radar-subhead" });
+      egoHead.createSpan({ cls: "tpt-radar-kicker", text: "Mini Ego-Constellation" });
+      const srcLbl =
+        snap.neighborSource === "constellation"
+          ? "🌌 Live Constellation"
+          : snap.neighborSource === "hybrid"
+          ? "🌌 Constellation + Corpus"
+          : snap.neighborSource === "fallback"
+          ? "🧭 Corpus Similarity"
+          : "Standalone";
+      egoHead.createSpan({ cls: "tpt-radar-badge is-muted", text: srcLbl });
+
+      this._egoStageEl = egoSec.createDiv({ cls: "tpt-radar-svg-wrap" });
+      this._microCardHostEl = egoSec.createDiv({ cls: "tpt-radar-micro-host" });
+      this.renderEgoInteractiveRegion(snap);
+
+      // 1-Click Suite Action Strip
+      const stripCard = contentEl.createDiv({ cls: "tpt-radar-card" });
+      stripCard.createDiv({ cls: "tpt-radar-kicker", text: "1-Click Suite Actions" });
+      const strip = stripCard.createDiv({ cls: "tpt-radar-actions" });
+
+      const btnResynth = strip.createEl("button", { cls: "tpt-radar-btn is-primary", text: "🔄 Re-Synth" });
+      btnResynth.type = "button";
+      setObsTip(btnResynth, "Surgical Pass-2 Re-Synthesis using preserved Pass-1 verified quotes");
+      btnResynth.addEventListener("click", () => {
+        const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+        if (targetMd) {
+          this.plugin.openRunHistoryDiffModal(targetMd);
+        } else if (isPdf) {
+          this.plugin.analyzeVaultPdf(activeFile);
+        } else {
+          new Notice("Run a first triage pass on this file before Pass-2 Re-Synthesis.");
+        }
+      });
+
+      const btnVb = strip.createEl("button", { cls: "tpt-radar-btn", text: "🎨 Visual Book" });
+      btnVb.type = "button";
+      setObsTip(btnVb, "Open existing Visual Book or generate an offline Excalidraw Visual Book");
+      btnVb.addEventListener("click", async () => {
+        try {
+          if (snap.visualBookPath) {
+            const vbFile = this.app.vault.getAbstractFileByPath(snap.visualBookPath);
+            if (vbFile instanceof TFile) {
+              await this.plugin.openVisualBookFile(vbFile);
+              return;
+            }
+          }
+          if (isPdf) {
+            await this.plugin.analyzeVaultPdf(activeFile, null, { forceVisualBook: true });
+          } else {
+            await this.plugin.buildOfflineVisualBook({ preferredNote: activeFile });
+          }
+        } catch (e) {
+          new Notice(`Visual Book action failed: ${e.message}`);
+        }
+      });
+
+      const btnAudit = strip.createEl("button", { cls: "tpt-radar-btn", text: "🛡️ Audit" });
+      btnAudit.type = "button";
+      setObsTip(btnAudit, "Verify verbatim citations in Citation Provenance Auditor");
+      btnAudit.addEventListener("click", () => {
+        const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+        if (targetMd) {
+          this.plugin.verifyNoteInCitationProvenanceAuditor(targetMd);
+        } else {
+          new Notice("Open a Markdown literature note to run Citation Provenance Auditor.");
+        }
+      });
+
+      const btnExpand = strip.createEl("button", { cls: "tpt-radar-btn is-violet", text: "🌌 Expand" });
+      btnExpand.type = "button";
+      setObsTip(btnExpand, "Jump straight into Taxonomy Constellation centered on this exact paper");
+      btnExpand.addEventListener("click", async () => {
+        await this.plugin.openPaperInConstellation(snap, activeFile);
+      });
+
+      const btnCockpit = strip.createEl("button", { cls: "tpt-radar-btn", text: "🎛️ Cockpit" });
+      btnCockpit.type = "button";
+      setObsTip(btnCockpit, "Open Researcher Suite Command Center");
+      btnCockpit.addEventListener("click", () => {
+        this.plugin.activateCommandCenterView("objectives");
+      });
+    }
+
+    renderEgoInteractiveRegion(snap) {
+      if (!this._egoStageEl || !this._microCardHostEl) return;
+      this._egoStageEl.empty();
+      this._microCardHostEl.empty();
+
+      const theme = this.isLightTheme() ? "light" : "dark";
+      const svgRes = CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
+        width: 288,
+        height: 186,
+        selectedIndex: this.selectedNeighborIndex,
+        theme,
+      });
+      const svgNode = mountSvgStringSafely(this._egoStageEl, svgRes.svg);
+      if (svgNode) {
+        const handleSelectEvent = (ev) => {
+          const hit = ev.target && typeof ev.target.closest === "function"
+            ? ev.target.closest("[data-neighbor-index]")
+            : null;
+          if (!hit) return;
+          const idx = Number(hit.getAttribute("data-neighbor-index"));
+          if (Number.isFinite(idx) && idx >= 0 && idx < (snap.egoNeighbors || []).length) {
+            if (idx !== this.selectedNeighborIndex) {
+              this.selectedNeighborIndex = idx;
+              this.renderEgoInteractiveRegion(snap);
+            }
+          }
+        };
+        svgNode.addEventListener("click", handleSelectEvent);
+        svgNode.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            handleSelectEvent(ev);
+          }
+        });
+      }
+
+      const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors : [];
+      if (!neighbors.length) {
+        this._microCardHostEl.createDiv({
+          cls: "tpt-radar-muted",
+          text: "Click 🌌 Expand below to map cross-corpus Swanson Bridges, Dialectical Clashes, and Gap → Finding pairs.",
+        });
+        return;
+      }
+
+      const nb = neighbors[Math.max(0, Math.min(neighbors.length - 1, this.selectedNeighborIndex))];
+      if (!nb) return;
+
+      const micro = this._microCardHostEl.createDiv({ cls: "tpt-radar-micro-card" });
+      setCssVar(micro, "--tpt-edge-color", nb.color || "#38BDF8");
+
+      const mHead = micro.createDiv({ cls: "tpt-radar-micro-head" });
+      mHead.createSpan({ cls: "tpt-radar-micro-type", text: nb.edgeType || "Neighbor" });
+      const keySpan = mHead.createSpan({ cls: "tpt-radar-micro-key", text: nb.label || nb.citekey || nb.title });
+      setCssVar(keySpan, "--tpt-edge-color", nb.color || "#38BDF8");
+
+      if (nb.quoteActive) {
+        const qA = micro.createDiv({ cls: "tpt-radar-micro-quote is-muted" });
+        qA.createEl("strong", { text: "Active: " });
+        qA.appendText(nb.quoteActive);
+      }
+      if (nb.quoteNeighbor) {
+        const qB = micro.createDiv({ cls: "tpt-radar-micro-quote" });
+        qB.createEl("strong", { text: "Neighbor: " });
+        qB.appendText(nb.quoteNeighbor);
+      }
+
+      const mFoot = micro.createDiv({ cls: "tpt-radar-micro-foot" });
+      const openNbBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm", text: "↗ Open Neighbor" });
+      openNbBtn.type = "button";
+      openNbBtn.addEventListener("click", async () => {
+        await this.plugin.openRadarNeighbor(nb);
+      });
+      if (nb.source === "constellation") {
+        const focusBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm is-violet", text: "🌌 Inspect Edge" });
+        focusBtn.type = "button";
+        focusBtn.addEventListener("click", async () => {
+          await this.plugin.openPaperInConstellation(nb, null);
+        });
+      }
+    }
+
+    resolveTargetMarkdownForAction(snap, activeFile) {
+      if (activeFile instanceof TFile && String(activeFile.extension || "").toLowerCase() === "md") {
+        return activeFile;
+      }
+      if (snap && snap.path) {
+        const f = this.app?.vault?.getAbstractFileByPath?.(snap.path);
+        if (f instanceof TFile && String(f.extension || "").toLowerCase() === "md") return f;
+      }
+      return null;
+    }
+  };
+}
+
+if (typeof module === "object" && module && module.exports) {
+  module.exports = { createResearchRadarViewClass };
+}
+
+  return module.exports;
+})();
+
 /* Taxonomy PDF Triage for Obsidian (MIT)
  *
  * Optional AI first pass that proposes taxonomy-colored highlights for PDFs,
@@ -30068,7 +31609,7 @@ if (typeof module === "object" && module && module.exports) {
  * colored visual summary callout cards, and generates native Excalidraw
  * Visual Books (.excalidraw.md). Pure Web + Obsidian APIs (Desktop & Mobile).
  */
-/* global TriageCore, VisualBookCore, CommandCenterCore, createCommandCenterViewClass */
+/* global TriageCore, VisualBookCore, CommandCenterCore, createCommandCenterViewClass, createResearchRadarViewClass */
 "use strict";
 
 const {
@@ -30076,6 +31617,7 @@ const {
   ItemView = class {},
   Notice,
   Modal,
+  Menu = null,
   PluginSettingTab,
   Setting,
   FuzzySuggestModal,
@@ -30088,6 +31630,7 @@ const {
 } = require("obsidian");
 
 const VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center";
+const VIEW_TYPE_RESEARCH_RADAR = "taxonomy-research-radar";
 
 const SECRET_IDS = {
   gemini: "taxonomy-pdf-triage-gemini",
@@ -32251,9 +33794,14 @@ class BatchTriageModal extends Modal {
     });
 
     // Multi-Color Research Objectives — Dedicated Rounded Card
-    this.selectedProfileIds = new Set(
-      profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
-    );
+    const preArmedIds = Array.isArray(this.opts.preArmedProfileIds) && this.opts.preArmedProfileIds.length
+      ? new Set(this.opts.preArmedProfileIds.map((x) => String(x || "")).filter(Boolean))
+      : null;
+    this.selectedProfileIds = preArmedIds
+      ? new Set(profiles.filter((p) => p && !p.archived && preArmedIds.has(String(p.id || ""))).map((p) => String(p.id || "")))
+      : new Set(
+          profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
+        );
     this.objCardEl = contentEl.createDiv({ cls: "tpt-batch-config tpt-objectives-card" });
     const objSub = this.objCardEl.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
     const objHead = objSub.createDiv({ cls: "tpt-batch-prog-top" });
@@ -35723,7 +37271,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     this.addSettingTab(new TaxonomyTriageSettingTab(this.app, this));
 
-    // v1.13.0–v1.14.0 Researcher Suite Command Center ItemView + Ribbon + Command + Registry
+    // v1.13.0–v1.18.0 Researcher Suite Command Center + Live Right-Sidebar Research Radar
     if (typeof this.registerView === "function" && typeof createCommandCenterViewClass === "function") {
       const CommandCenterView = createCommandCenterViewClass({
         ItemView,
@@ -35739,9 +37287,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.registerView(VIEW_TYPE_COMMAND_CENTER, (leaf) => new CommandCenterView(leaf, this));
     }
 
+    if (typeof this.registerView === "function" && typeof createResearchRadarViewClass === "function") {
+      const ResearchRadarView = createResearchRadarViewClass({
+        ItemView,
+        Notice,
+        TFile,
+        TriageCore,
+        CommandCenterCore,
+        setCssVar,
+        setObsTip,
+        VIEW_TYPE_RESEARCH_RADAR,
+      });
+      this.registerView(VIEW_TYPE_RESEARCH_RADAR, (leaf) => new ResearchRadarView(leaf, this));
+    }
+
     if (typeof this.addRibbonIcon === "function") {
       this.addRibbonIcon("sliders-horizontal", "Researcher Suite Command Center", () => {
         this.activateCommandCenterView();
+      });
+      this.addRibbonIcon("radar", "Open Research Radar (Right Sidebar)", () => {
+        this.activateResearchRadarView();
       });
     }
 
@@ -35752,11 +37317,18 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "open-research-radar",
+      name: "📡 Open Research Radar (Right Sidebar)",
+      callback: () => this.activateResearchRadarView(),
+    });
+
+    this.addCommand({
       id: "open-research-assets-hub",
       name: "🗂️ Open Research Assets & Triage Analytics",
       callback: () => this.activateCommandCenterView("assets"),
     });
 
+    this.setupStatusBarStudySwitcher();
     this.registerWithSuiteRegistry();
 
     this.addCommand({
@@ -35995,6 +37567,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           });
           menu.addItem((item) => {
             item
+              .setTitle("📡 Inspect in Research Radar")
+              .setIcon("radar")
+              .onClick(() => this.activateResearchRadarView(file));
+          });
+          menu.addItem((item) => {
+            item
               .setTitle("🗑️ Undo / Clear Triage Assets for This PDF…")
               .setIcon("trash")
               .onClick(() =>
@@ -36005,6 +37583,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
           });
         } else if (file instanceof TFile && file.extension && file.extension.toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(file.path)) {
+          if (this.isNoteTriagedFast(file)) {
+            menu.addItem((item) => {
+              item
+                .setTitle("🔄 Surgical Pass-2 Re-Synthesize")
+                .setIcon("refresh-cw")
+                .onClick(() => this.openRunHistoryDiffModal(file));
+            });
+            menu.addItem((item) => {
+              item
+                .setTitle("📡 Inspect in Research Radar")
+                .setIcon("radar")
+                .onClick(() => this.activateResearchRadarView(file));
+            });
+          }
           menu.addItem((item) => {
             item
               .setTitle("✨ AI Highlight & Triage Markdown Note…")
@@ -36027,6 +37619,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         } else if (file instanceof TFolder) {
           const folderPdfs = this.collectPdfsInFolder(file);
           const folderMds = this.collectMarkdownInFolder(file);
+          menu.addItem((item) => {
+            item
+              .setTitle("▶ Triage Folder in Command Center")
+              .setIcon("sliders-horizontal")
+              .onClick(() => this.activateCommandCenterView("objectives", { folderPath: file.path }));
+          });
+          menu.addItem((item) => {
+            item
+              .setTitle("📓 Compile Folder NotebookLM Packet")
+              .setIcon("book-open")
+              .onClick(() =>
+                this.compileFolderNotebookLMPacket(file).catch((e) => {
+                  console.error("[Taxonomy PDF Triage]", e);
+                  new Notice(`NotebookLM packet failed: ${e.message}`);
+                })
+              );
+          });
           if (folderPdfs.length > 0) {
             menu.addItem((item) => {
               item
@@ -36227,6 +37836,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       this.syncBodyCssVars();
+      this.refreshStatusBarStudySwitcher();
     });
   }
 
@@ -40814,7 +42424,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.17.0",
+        version: this.manifest?.version || "1.18.0",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -40860,6 +42470,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   notifyCommandCenterChanged(reason = "") {
+    this.refreshStatusBarStudySwitcher();
     if (!this._ccListeners) return;
     for (const fn of [...this._ccListeners]) {
       try {
@@ -40868,7 +42479,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
   }
 
-  async activateCommandCenterView(tab = null) {
+  async activateCommandCenterView(tab = null, opts = null) {
     const ws = this.app?.workspace;
     if (!ws) return null;
     const existing = typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType(VIEW_TYPE_COMMAND_CENTER) : [];
@@ -40883,10 +42494,479 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       await ws.revealLeaf(leaf);
     }
     const view = leaf?.view || null;
-    if (tab && view && typeof view.selectTab === "function") {
-      view.selectTab(tab);
+    if (view && typeof view.selectTab === "function" && (tab || opts)) {
+      view.selectTab(tab || view.activeTab || "objectives", opts);
     }
     return view;
+  }
+
+  async activateResearchRadarView(targetFile = null) {
+    const ws = this.app?.workspace;
+    if (!ws) return null;
+    const existing = typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType(VIEW_TYPE_RESEARCH_RADAR) : [];
+    let leaf = existing.length ? existing[0] : null;
+    if (!leaf) {
+      leaf =
+        typeof ws.getRightLeaf === "function"
+          ? ws.getRightLeaf(false)
+          : typeof ws.getLeaf === "function"
+          ? ws.getLeaf("split")
+          : null;
+      if (leaf && typeof leaf.setViewState === "function") {
+        await leaf.setViewState({ type: VIEW_TYPE_RESEARCH_RADAR, active: true });
+      }
+    }
+    if (leaf && typeof ws.revealLeaf === "function") {
+      await ws.revealLeaf(leaf);
+    }
+    const view = leaf?.view || null;
+    if (targetFile instanceof TFile && view && typeof view.setTargetFile === "function") {
+      view.setTargetFile(targetFile);
+    }
+    return view;
+  }
+
+  setupStatusBarStudySwitcher() {
+    if (typeof this.addStatusBarItem !== "function") return;
+    try {
+      const el = this.addStatusBarItem();
+      if (!el) return;
+      el.addClass?.("mod-clickable");
+      el.addClass?.("tpt-status-pill");
+      this._statusBarEl = el;
+      el.addEventListener?.("click", (ev) => {
+        this.openStatusBarStudyMenu(ev);
+      });
+      this.refreshStatusBarStudySwitcher();
+    } catch (_) {}
+  }
+
+  getActiveStudySummaryMeta() {
+    const profiles = CommandCenterCore.normalizeCommandCenterObjectives(this.settings?.researchProfiles || []).filter(
+      (p) => !p.archived
+    );
+    const activeTax = this.resolveActiveTaxonomy();
+    const peers = this.getSuitePalettePeers();
+    const driftInfo = CommandCenterCore.computeSuitePaletteDrift(activeTax.slots, peers);
+    const objDrift = profiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+    const totalDrift = (driftInfo.driftedCount || 0) + objDrift;
+    const allPacks = CommandCenterCore.listUnifiedPacks({
+      savedPacks: this.settings?.savedPacks || [],
+      builtinPacks:
+        typeof TriageCore.getBuiltinDisciplinePacks === "function"
+          ? TriageCore.getBuiltinDisciplinePacks()
+          : TriageCore.BUILTIN_DISCIPLINE_PACKS || [],
+    });
+    const activePack = allPacks.find((p) => p.id === this.settings?.activeStudyPackId) || null;
+    const packName = activePack ? activePack.name : "Custom";
+    return {
+      packName,
+      activePack,
+      allPacks,
+      objectiveCount: profiles.length,
+      totalDrift,
+    };
+  }
+
+  refreshStatusBarStudySwitcher() {
+    const el = this._statusBarEl;
+    if (!el) return;
+    try {
+      const meta = this.getActiveStudySummaryMeta();
+      const shortPack = meta.packName.length > 22 ? `${meta.packName.slice(0, 21)}…` : meta.packName;
+      const driftTxt = meta.totalDrift === 0 ? "0 Drift" : `${meta.totalDrift} Drift`;
+      const label = `🎛️ Study: ${shortPack} · ${meta.objectiveCount} Obj · ${driftTxt}`;
+      if (typeof el.setText === "function") el.setText(label);
+      else el.textContent = label;
+      el.toggleClass?.("is-drifted", meta.totalDrift > 0);
+      setObsTip(
+        el,
+        `Active Study: ${meta.packName} · ${meta.objectiveCount} Objective(s) · ${driftTxt}\nClick to switch Study Pack or open Command Center / Research Radar`
+      );
+    } catch (_) {}
+  }
+
+  openStatusBarStudyMenu(ev) {
+    if (typeof Menu !== "function") {
+      this.activateCommandCenterView("packs");
+      return;
+    }
+    const meta = this.getActiveStudySummaryMeta();
+    const menu = new Menu();
+    menu.addItem((item) => {
+      item
+        .setTitle("🎛️ Open Researcher Suite Command Center")
+        .setIcon("sliders-horizontal")
+        .onClick(() => this.activateCommandCenterView("objectives"));
+    });
+    menu.addItem((item) => {
+      item
+        .setTitle("📡 Open Research Radar (Right Sidebar)")
+        .setIcon("radar")
+        .onClick(() => this.activateResearchRadarView());
+    });
+    if (meta.allPacks.length) {
+      menu.addSeparator();
+      for (const pack of meta.allPacks.slice(0, 12)) {
+        const isCur = Boolean(this.settings?.activeStudyPackId && this.settings.activeStudyPackId === pack.id);
+        menu.addItem((item) => {
+          item
+            .setTitle(`${isCur ? "✓ " : ""}${pack.icon || "📦"} ${pack.name}`)
+            .onClick(async () => {
+              await this.installStudyPack(pack, "full");
+              new Notice(`📦 Armed Study Pack “${pack.name}” (previous workspace snapshotted).`);
+            });
+        });
+      }
+    }
+    if (ev && typeof menu.showAtMouseEvent === "function") {
+      menu.showAtMouseEvent(ev);
+    } else if (typeof menu.showAtPosition === "function") {
+      menu.showAtPosition({ x: (ev && ev.clientX) || 120, y: (ev && ev.clientY) || 120 });
+    } else {
+      this.activateCommandCenterView("packs");
+    }
+  }
+
+  isNoteTriagedFast(file) {
+    if (!(file instanceof TFile)) return false;
+    const ext = String(file.extension || "").toLowerCase();
+    if (ext !== "md" || /\.excalidraw\.md$/i.test(file.path)) return false;
+    const fm = this.app?.metadataCache?.getFileCache?.(file)?.frontmatter || null;
+    if (
+      fm &&
+      (fm.tpt_reading_tier ||
+        fm.tpt_verified_count !== undefined ||
+        fm.tpt_lens_alignment ||
+        fm.tpt_schema === "tpt-batch-report-v1")
+    ) {
+      return true;
+    }
+    if (/AI Taxonomy Summary$/i.test(file.basename || "")) return true;
+    const cached = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+    return cached.some((it) => it && it.path === file.path);
+  }
+
+  async computeRadarSnapshotForFile(file, { force = false } = {}) {
+    if (!(file instanceof TFile)) return CommandCenterCore.computePaperRadarSnapshot(null);
+    if (!this._radarDocCache) this._radarDocCache = new Map();
+
+    const ext = String(file.extension || "").toLowerCase();
+    let targetMd = ext === "md" ? file : null;
+    let sourcePdfPath = ext === "pdf" ? file.path : "";
+    let visualBookPath = "";
+
+    // For a PDF, try locating its companion AI Taxonomy Summary note & Visual Book cleanly
+    if (ext === "pdf") {
+      try {
+        const pdfState = this.detectPdfTriageState(file);
+        if (pdfState?.summaryFile instanceof TFile) targetMd = pdfState.summaryFile;
+        if (pdfState?.visualBookFile instanceof TFile) visualBookPath = pdfState.visualBookFile.path;
+      } catch (_) {}
+    }
+
+    const inspectFile = targetMd || file;
+    const mtime = Number(inspectFile?.stat?.mtime || 0);
+    const cacheKey = `${inspectFile.path}|${mtime}`;
+    let parsedDoc = !force ? this._radarDocCache.get(cacheKey) : null;
+
+    if (!parsedDoc) {
+      const fm = this.app?.metadataCache?.getFileCache?.(inspectFile)?.frontmatter || {};
+      const cacheTags = (this.app?.metadataCache?.getFileCache?.(inspectFile)?.tags || []).map((t) =>
+        String(t.tag || "").replace(/^#/, "")
+      );
+      const fmTags = Array.isArray(fm.tags)
+        ? fm.tags.map((t) => String(t || "").replace(/^#/, ""))
+        : typeof fm.tags === "string"
+        ? fm.tags.split(/[,\s]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)
+        : [];
+      const tags = [...new Set([...fmTags, ...cacheTags])];
+
+      let citekey = String(fm.citekey || fm.citationKey || fm["citation-key"] || "").replace(/^@+/, "").trim();
+      if (!citekey && /^@[A-Za-z0-9_:-]+/.test(inspectFile.basename || "")) {
+        citekey = inspectFile.basename.replace(/^@+/, "").split(/\s+/)[0];
+      }
+      const title = String(fm.title || inspectFile.basename || file.basename || "Untitled").trim();
+      if (!sourcePdfPath && typeof fm["source-pdf"] === "string") {
+        sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").trim();
+      }
+      if (!visualBookPath && typeof fm.tpt_visual_book === "string") {
+        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").trim();
+      }
+
+      const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+      const highlights = [];
+      let runHistory = [];
+      let contentExcerpt = "";
+      let hasSummaryMarkers = false;
+
+      if (targetMd instanceof TFile) {
+        try {
+          const content = await this.app.vault.cachedRead(targetMd);
+          contentExcerpt = content.slice(0, 6000);
+          hasSummaryMarkers =
+            content.includes("TAXONOMY_TRIAGE_SUMMARY_START") ||
+            content.includes("[!tnt-") ||
+            content.includes("data-tnt-slot=");
+
+          const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
+          let cm;
+          while ((cm = calloutRe.exec(content)) !== null) {
+            const sn = cm[1];
+            const block = cm[2] || "";
+            const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
+            if (lineMatches.length) {
+              slotCounts[sn] += lineMatches.length;
+              for (const lm of lineMatches) {
+                if (highlights.length >= 40) break;
+                const qTxt = lm[1].trim();
+                const tail = lm[2] || "";
+                const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
+                highlights.push({
+                  slot: sn,
+                  pageLabel: pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "",
+                  text: qTxt,
+                });
+              }
+            } else {
+              slotCounts[sn] += 1;
+            }
+          }
+          const inlineRe = /data-tnt-slot=["']([1-9])["'][^>]*>([^<]{8,300})</g;
+          let im;
+          while ((im = inlineRe.exec(content)) !== null) {
+            slotCounts[im[1]] += 1;
+            if (highlights.length < 40) {
+              highlights.push({ slot: im[1], pageLabel: "", text: im[2].trim() });
+            }
+          }
+          if (typeof CommandCenterCore.parseRunLedgerBlock === "function") {
+            const parsedLedger = CommandCenterCore.parseRunLedgerBlock(content);
+            if (Array.isArray(parsedLedger)) {
+              runHistory = parsedLedger;
+            } else if (parsedLedger && Array.isArray(parsedLedger.runs)) {
+              runHistory = parsedLedger.runs;
+            }
+          }
+        } catch (_) {}
+      }
+
+      const fmLenses = Array.isArray(fm.tpt_lens_alignment)
+        ? fm.tpt_lens_alignment.map((x) => String(x || "").trim()).filter(Boolean)
+        : typeof fm.tpt_lens_alignment === "string"
+        ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+        : [];
+      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
+      const readingTier = String(fm.tpt_reading_tier || "").trim();
+      const verifiedCount = Number(fm.tpt_verified_count || 0) || highlights.length;
+
+      parsedDoc = {
+        id: inspectFile.path,
+        key: citekey || zotKey || inspectFile.path,
+        itemKey: zotKey,
+        zoteroItemKey: zotKey,
+        path: inspectFile.path,
+        title,
+        citekey,
+        fileKind: ext === "pdf" ? "pdf" : "markdown",
+        readingTier,
+        verifiedCount,
+        slotCounts,
+        highlights,
+        lenses: fmLenses,
+        tags,
+        text: contentExcerpt,
+        runHistory,
+        isTriaged: Boolean(
+          readingTier ||
+            verifiedCount > 0 ||
+            Object.values(slotCounts).some((n) => n > 0) ||
+            runHistory.length > 0 ||
+            hasSummaryMarkers
+        ),
+        visualBookPath,
+        sourcePdfPath,
+      };
+      this._radarDocCache.set(cacheKey, parsedDoc);
+      if (this._radarDocCache.size > 24) {
+        const firstKey = this._radarDocCache.keys().next().value;
+        this._radarDocCache.delete(firstKey);
+      }
+    }
+
+    // Priority 1: Live Constellation edges from window.__researcherSuiteRegistry
+    let constellationEdges = [];
+    try {
+      const reg = this.getSuiteRegistry();
+      if (reg && typeof reg.getEgoNeighbors === "function") {
+        const res = reg.getEgoNeighbors({
+          path: parsedDoc.path,
+          citekey: parsedDoc.citekey,
+          itemKey: parsedDoc.itemKey,
+          title: parsedDoc.title,
+        });
+        if (Array.isArray(res)) constellationEdges = res;
+      }
+    } catch (_) {}
+
+    const taxonomy = this.resolveActiveTaxonomy();
+    const activeObjectives = CommandCenterCore.normalizeCommandCenterObjectives(
+      this.settings?.researchProfiles || []
+    );
+    const corpusItems = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+
+    return CommandCenterCore.computePaperRadarSnapshot(parsedDoc, {
+      corpusItems,
+      constellationEdges,
+      activeObjectives,
+      taxonomy,
+      runHistory: parsedDoc.runHistory,
+      maxNeighbors: 5,
+    });
+  }
+
+  async openPaperInConstellation(snapOrNeighbor, file = null) {
+    const query = {
+      path: String((snapOrNeighbor && snapOrNeighbor.path) || (file && file.path) || "").trim(),
+      citekey: String((snapOrNeighbor && snapOrNeighbor.citekey) || "").trim(),
+      itemKey: String((snapOrNeighbor && (snapOrNeighbor.itemKey || snapOrNeighbor.zoteroItemKey)) || "").trim(),
+      title: String((snapOrNeighbor && snapOrNeighbor.title) || (file && file.basename) || "").trim(),
+    };
+    const reg = this.getSuiteRegistry();
+    if (reg && typeof reg.focusPaper === "function") {
+      try {
+        const ok = await reg.focusPaper(query);
+        if (ok) return true;
+      } catch (_) {}
+    }
+    const con = this.app?.plugins?.plugins?.["taxonomy-constellation"];
+    if (con && typeof con.focusPaper === "function") {
+      return Boolean(await con.focusPaper(query));
+    }
+    return this.openAssetInConstellation({ path: query.path });
+  }
+
+  async openRadarNeighbor(nb) {
+    if (!nb || typeof nb !== "object") return false;
+    let file = null;
+    if (nb.path) {
+      const f = this.app?.vault?.getAbstractFileByPath?.(nb.path);
+      if (f instanceof TFile) file = f;
+    }
+    if (!file && nb.citekey) {
+      const map = this.buildVaultCitekeyMap();
+      const hitPath = map[String(nb.citekey).replace(/^@+/, "")] || "";
+      if (hitPath) {
+        const f = this.app?.vault?.getAbstractFileByPath?.(hitPath);
+        if (f instanceof TFile) file = f;
+      }
+    }
+    if (!file && nb.title) {
+      const norm = String(nb.title).toLowerCase().trim();
+      const allMd = this.app?.vault?.getMarkdownFiles?.() || [];
+      file = allMd.find((f) => f && f.basename.toLowerCase() === norm) || null;
+    }
+    if (file instanceof TFile) {
+      const ws = this.app?.workspace;
+      if (ws && typeof ws.getLeaf === "function") {
+        const leaf = ws.getLeaf("tab");
+        if (leaf && typeof leaf.openFile === "function") {
+          await leaf.openFile(file);
+          return true;
+        }
+      }
+    }
+    if (nb.itemKey && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(`zotero://select/library/items/${nb.itemKey}`, "_blank");
+      return true;
+    }
+    new Notice(`Could not locate vault note for ${nb.label || nb.title || "neighbor"}.`);
+    return false;
+  }
+
+  async compileFolderNotebookLMPacket(folder) {
+    if (!(folder instanceof TFolder)) return null;
+    await this.scanVaultCorpusForSaturation();
+    const scopeKey = `folder:${folder.path}`;
+    const scope = await this.collectNotebookLMScopeItems(scopeKey);
+    if (!scope.items || !scope.items.length) {
+      new Notice(`No triaged notes found in “${folder.path}” yet. Opening NotebookLM Studio…`);
+      await this.activateCommandCenterView("notebooklm", { notebooklmScopeKey: "all" });
+      return null;
+    }
+    const ledger = this.getActiveNotebookLMLedger();
+    const compiled = CommandCenterCore.compileNotebookLMStudioPacket(scope.items, this.resolveActiveTaxonomy(), {
+      scopeName: folder.name || folder.path,
+      ledger,
+      mode: "full",
+      dateISO: new Date().toISOString().slice(0, 10),
+    });
+    const saved = await this.saveNotebookLMPacketToVault(compiled);
+    new Notice(`📓 Compiled NotebookLM Packet (${scope.items.length} notes): ${saved.path}`);
+    await this.activateCommandCenterView("notebooklm", { notebooklmScopeKey: scopeKey });
+    return saved;
+  }
+
+  async launchTargetedBatchForObjective(prof = null, { folderPath = "" } = {}) {
+    const cleanFolder = String(folderPath || (prof && prof.linkedFolder) || "")
+      .replace(/\\/g, "/")
+      .replace(/^\/+|\/+$/g, "")
+      .trim();
+
+    let resolvedFolder = null;
+    if (cleanFolder) {
+      const af = this.app?.vault?.getAbstractFileByPath?.(cleanFolder);
+      if (af instanceof TFolder) resolvedFolder = af;
+    }
+    // Infer linked folder from attached framework sources if no explicit folder given
+    if (!resolvedFolder && prof && Array.isArray(prof.sources)) {
+      for (const s of prof.sources) {
+        if (!s || !s.key) continue;
+        const p = String(s.key).replace(/\\/g, "/");
+        if (p.includes("/")) {
+          const dir = p.slice(0, p.lastIndexOf("/"));
+          const af = this.app?.vault?.getAbstractFileByPath?.(dir);
+          if (af instanceof TFolder) {
+            resolvedFolder = af;
+            break;
+          }
+        }
+      }
+    }
+
+    let targets = [];
+    let scopeDesc = "Vault";
+    let modeHint = "highlights+summary";
+
+    if (resolvedFolder instanceof TFolder) {
+      scopeDesc = resolvedFolder.name || resolvedFolder.path;
+      const pdfs = this.collectPdfsInFolder(resolvedFolder);
+      if (pdfs.length) {
+        targets = pdfs;
+      } else {
+        const mds = this.collectMarkdownInFolder(resolvedFolder);
+        if (mds.length) {
+          targets = mds;
+          modeHint = "inline-only";
+        }
+      }
+    }
+
+    if (!targets.length) {
+      targets = this.collectAllVaultPdfs();
+      scopeDesc = "Vault PDFs";
+    }
+    if (!targets.length) {
+      new Notice("No PDF or Markdown files found to queue for this Objective.");
+      return null;
+    }
+
+    const objLabel = prof ? `🎯 ${prof.name}` : "🧠 Targeted Batch";
+    const title = `${objLabel} — ${scopeDesc} (${targets.length} file${targets.length === 1 ? "" : "s"})`;
+    return this.openBatchTriageModal(targets, title, {
+      modeHint,
+      preArmedProfileIds: prof && prof.id ? [prof.id] : null,
+    });
   }
 
   getCurrentBatchDefaults() {

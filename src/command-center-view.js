@@ -249,7 +249,19 @@ function createCommandCenterViewClass(deps) {
       this.contentEl.empty();
     }
 
-    selectTab(tabId) {
+    selectTab(tabId, opts = null) {
+      if (opts && typeof opts === "object") {
+        if (typeof opts.folderPath === "string") {
+          this.contextFolderPath = opts.folderPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+        }
+        if (typeof opts.filterQuery === "string") {
+          this.searchQuery = opts.filterQuery;
+        }
+        if (typeof opts.notebooklmScopeKey === "string" && opts.notebooklmScopeKey.trim()) {
+          this.nlmScopeKey = opts.notebooklmScopeKey.trim();
+          this.nlmScopeCache = null;
+        }
+      }
       if (["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"].includes(tabId)) {
         this.activeTab = tabId;
         this._pendingScrollReset = true;
@@ -409,6 +421,17 @@ function createCommandCenterViewClass(deps) {
 
       const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
 
+      const radarBtn = headerActions.createEl("button", {
+        cls: "tpt-cc-btn",
+        text: "📡 Radar",
+      });
+      setObsTip(radarBtn, "Open Live Research Radar in the right sidebar for ambient active-note intelligence");
+      radarBtn.addEventListener("click", () => {
+        if (typeof this.plugin.activateResearchRadarView === "function") {
+          this.plugin.activateResearchRadarView();
+        }
+      });
+
       const newObjBtn = headerActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "+ New Objective",
@@ -560,6 +583,27 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderObjectivesTab(container, profiles) {
+      if (this.contextFolderPath) {
+        const ctxBar = container.createDiv({ cls: "tpt-cc-folder-banner" });
+        const left = ctxBar.createDiv({ cls: "tpt-cc-folder-banner-info" });
+        left.createEl("strong", { text: `📂 Target Folder: ${this.contextFolderPath}` });
+        left.createSpan({
+          cls: "tpt-cc-muted",
+          text: " — Click “▶ Queue Targeted Batch” on any Objective below or launch all armed Objectives on this folder.",
+        });
+        const right = ctxBar.createDiv({ cls: "tpt-cc-btn-row" });
+        const goFolderBtn = right.createEl("button", { cls: "tpt-cc-mini-btn mod-cta", text: "▶ Launch Batch on Folder" });
+        goFolderBtn.addEventListener("click", () => {
+          this.plugin.launchTargetedBatchForObjective(null, { folderPath: this.contextFolderPath });
+        });
+        const clearFolderBtn = right.createEl("button", { cls: "tpt-cc-mini-btn", text: "✕" });
+        setObsTip(clearFolderBtn, "Clear folder scope");
+        clearFolderBtn.addEventListener("click", () => {
+          this.contextFolderPath = "";
+          this.render();
+        });
+      }
+
       // Filter bar
       const bar = container.createDiv({ cls: "tpt-cc-filter-bar" });
       const search = bar.createEl("input", {
@@ -785,6 +829,18 @@ function createCommandCenterViewClass(deps) {
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
+        if (!prof.archived) {
+          const qBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Targeted Batch" });
+          const targetHint = this.contextFolderPath || prof.linkedFolder || "linked folder / vault corpus";
+          setObsTip(
+            qBtn,
+            `Launch Batch Triage pre-armed strictly with “${prof.name}” targeting ${targetHint}`
+          );
+          qBtn.addEventListener("click", () => {
+            this.plugin.launchTargetedBatchForObjective(prof, { folderPath: this.contextFolderPath || "" });
+          });
+        }
+
         const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
@@ -881,6 +937,19 @@ function createCommandCenterViewClass(deps) {
       bumpBtn.addEventListener("click", () => {
         draft.version = CommandCenterCore.bumpSemverMinor(draft.version || "1.0");
         verBadge.setText(`v${draft.version}`);
+      });
+
+      // Linked Vault Folder (Optional — used by ▶ Queue Targeted Batch)
+      const folderFg = scroll.createDiv({ cls: "tpt-cc-field-group" });
+      folderFg.createDiv({ cls: "tpt-cc-field-label", text: "Linked Vault Folder (Optional — for Targeted Batch)" });
+      const folderInput = folderFg.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-input",
+        placeholder: "e.g., Literature/Chapter_2_Climate",
+      });
+      folderInput.value = draft.linkedFolder || "";
+      folderInput.addEventListener("input", () => {
+        draft.linkedFolder = folderInput.value.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
       });
 
       // Overarching Objective Prose

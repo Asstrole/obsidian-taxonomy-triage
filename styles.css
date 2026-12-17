@@ -3514,3 +3514,355 @@
 .tpt-cc-root button.tpt-cc-link-btn:hover {
   opacity: 0.85;
 }
+
+/* ── Pillar 5 (v1.18.0): Right-Sidebar Research Radar, Status Pill & Folder Banner ── */
+.tpt-status-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tpt-status-pill.is-drifted {
+  color: var(--text-warning);
+}
+
+.tpt-cc-folder-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-secondary);
+}
+
+.tpt-cc-folder-banner-info {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tpt-cc-queue-btn {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
+  font-weight: 600;
+}
+
+.tpt-radar-root {
+  padding: 10px 11px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.tpt-radar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tpt-radar-head-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-radar-title-txt {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.tpt-radar-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tpt-radar-icon-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tpt-radar-icon-btn:hover {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-radar-card {
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tpt-radar-calm {
+  gap: 9px;
+}
+
+.tpt-radar-doc-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-normal);
+  word-break: break-word;
+}
+
+.tpt-radar-muted {
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.tpt-radar-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.tpt-radar-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tpt-radar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.tpt-radar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.8px;
+  font-weight: 600;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+
+.tpt-radar-badge.is-muted {
+  color: var(--text-muted);
+}
+
+.tpt-radar-badge.is-mono {
+  font-family: var(--font-monospace);
+}
+
+.tpt-radar-badge.is-rose {
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.14);
+  color: #fb7185;
+}
+
+.tpt-radar-badge.is-amber {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.14);
+  color: #d97706;
+}
+
+.theme-dark .tpt-radar-badge.is-amber {
+  color: #fbbf24;
+}
+
+.tpt-radar-badge.is-emerald {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.14);
+  color: #059669;
+}
+
+.theme-dark .tpt-radar-badge.is-emerald {
+  color: #34d399;
+}
+
+.tpt-radar-badge.is-violet {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.15);
+  color: #7c3aed;
+}
+
+.theme-dark .tpt-radar-badge.is-violet {
+  color: #a78bfa;
+}
+
+.tpt-radar-badge.is-clickable {
+  cursor: pointer;
+}
+
+.tpt-radar-badge.is-clickable:hover {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-radar-ribbon {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.tpt-radar-ribbon-seg {
+  flex: 1 1 var(--tpt-seg-pct, 10%);
+  width: var(--tpt-seg-pct, 10%);
+  background: var(--tpt-seg-color, #38bdf8);
+  min-width: 4px;
+}
+
+.tpt-radar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-radar-obj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tpt-radar-obj-chip:hover {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-radar-dot {
+  color: var(--tpt-dot-color, #ffd400);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.tpt-radar-svg-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tpt-radar-svg-wrap svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.tpt-radar-svg-wrap .tpt-ego-node {
+  cursor: pointer;
+}
+
+.tpt-radar-micro-card {
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--tpt-edge-color, #38bdf8);
+  background: var(--background-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-radar-micro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tpt-radar-micro-type {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.tpt-radar-micro-key {
+  font-family: var(--font-monospace);
+  font-size: 10.8px;
+  font-weight: 600;
+  color: var(--tpt-edge-color, #38bdf8);
+}
+
+.tpt-radar-micro-quote {
+  font-size: 11.4px;
+  line-height: 1.42;
+  color: var(--text-normal);
+}
+
+.tpt-radar-micro-quote.is-muted {
+  color: var(--text-muted);
+}
+
+.tpt-radar-micro-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tpt-radar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tpt-radar-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tpt-radar-btn:hover {
+  border-color: var(--interactive-accent);
+}
+
+.tpt-radar-btn.is-primary {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
+}
+
+.tpt-radar-btn.is-violet {
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #7c3aed;
+}
+
+.theme-dark .tpt-radar-btn.is-violet {
+  color: #a78bfa;
+}
+
+.tpt-radar-btn.is-sm {
+  padding: 3px 7px;
+  font-size: 11px;
+}

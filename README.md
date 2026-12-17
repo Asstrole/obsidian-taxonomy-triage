@@ -1,12 +1,12 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.17.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.18.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 > - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal (`v1.11.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio, Group Libraries & IRR `κ`, Handyman's Workbench) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.17.0`).
-> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), honoring Command Center Track A arming and `window.__researcherSuiteRegistry`.
+> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (Native Zotero 7 Item Pane `📡 Taxonomy Radar`, 8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio, Group Libraries & IRR `κ`, Handyman's Workbench) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) inside Zotero 7 Desktop (`v1.18.0`).
+> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, live Research Radar `getEgoNeighbors` / `focusPaper` registry bridge, and 5-Zone Panoramic Murals (`v1.3.0`).
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
@@ -22,6 +22,18 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 ![Unlockable Atelier Collector Visual Book Themes](docs/atelier-themes-gallery.svg)
 
 ---
+
+## What's New in `v1.18.0` (Live Right-Sidebar `📡 Research Radar`, Status Bar Switcher & Direct Context Instantiation)
+
+- **📡 Live Right-Sidebar `Research Radar` (`ItemView`, `isDesktopOnly: false`):**
+  - Open in the right sidebar via Command Palette (`📡 Open Research Radar (Right Sidebar)`), left ribbon (`radar`), or Command Center header (`📡 Radar`). Tracks your active Markdown note or PDF in `<15 ms` (debounced `180 ms`, read-only metadata cache + LRU cache):
+    - Displays a calm untriaged card (`▶ Triage This Paper` + `🎛️ Open Command Center`) or the full triaged intelligence panel: **9-color coding ribbon**, PRISMA tier pill, clickable immutable **Run Version badge (`vN · Date`)**, verified quote count, and clickable **Objective Alignment chips**.
+    - **Interactive Mini Ego-Constellation SVG (Dark OLED `#05070A` & Light `#F8FAFC`):** Pulls live Swanson Bridges, dashed Dialectical Clashes, Gap → Finding pairs, and Method Twins from `Taxonomy Constellation 1.3.0+` via `window.__researcherSuiteRegistry.getEgoNeighbors` (with a graceful standalone corpus-similarity fallback!). Click any neighbor node to reveal its verbatim **Dual-Quote micro-card** + **`↗ Open Neighbor`**.
+    - **1-Click Suite Action Strip:** `🔄 Re-Synth` · `🎨 Visual Book` · `🛡️ Audit` · `🌌 Expand` · `🎛️ Cockpit`.
+- **🎛️ Convention-Minded Instantiation Everywhere:**
+  - **Clickable Status Bar Study Switcher Pill:** `🎛️ Study: <Pack> · <N> Obj · <Drift>` (click for quick Study Pack switcher menu, Command Center, or Research Radar; degrades cleanly on Mobile).
+  - **Folder & File Right-Click Context Menus:** Folders gain **`▶ Triage Folder in Command Center`** & **`📓 Compile Folder NotebookLM Packet`**; triaged Markdown notes gain **`🔄 Surgical Pass-2 Re-Synthesize`** & **`📡 Inspect in Research Radar`**.
+  - **Direct Targeted Batch Launch from Command Center Tab 1 (`🎯 Objectives`):** Click **`▶ Queue Targeted Batch`** on any Objective row to launch Batch Triage pre-armed strictly with that Objective and its linked folder!
 
 ## What's New in `v1.17.0` (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench)
 

@@ -15,12 +15,27 @@ function createStubObsidian() {
       this._protocolHandlers = {};
       this._views = {};
       this._ribbons = [];
+      this._statusBars = [];
     }
     registerView(type, factory) {
       this._views[type] = factory;
     }
     addRibbonIcon(icon, title, cb) {
       this._ribbons.push({ icon, title, cb });
+    }
+    addStatusBarItem() {
+      const el = {
+        _classes: new Set(),
+        _text: "",
+        _listeners: {},
+        addClass(c) { this._classes.add(c); },
+        toggleClass(c, on) { if (on) this._classes.add(c); else this._classes.delete(c); },
+        setText(t) { this._text = String(t); },
+        setAttribute(k, v) { this[k] = v; },
+        addEventListener(ev, fn) { this._listeners[ev] = fn; },
+      };
+      this._statusBars.push(el);
+      return el;
     }
     addCommand(cmd) {
       this._commands.push(cmd);
@@ -579,6 +594,18 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       );
       assert.ok(forkSave.file && forkSave.file.path.startsWith("_Research_Objectives/"));
       assert.ok(forkSave.file._content.includes("experimental_fork: true"));
+
+      // v1.18.0 Pillar 5: Research Radar view, command, ribbon & clickable Status Bar Study Switcher pill
+      assert.equal(typeof plugin._views["taxonomy-research-radar"], "function", "Research Radar ItemView registered");
+      assert.ok(plugin._commands.some((c) => c.id === "open-research-radar"), "open-research-radar command registered");
+      assert.ok(plugin._ribbons.some((r) => r.icon === "radar"), "Research Radar ribbon registered");
+      assert.ok(plugin._statusBars.length >= 1, "Status Bar Study Switcher pill registered");
+      assert.ok(plugin._statusBars[0]._text.includes("Study:"), "Status Bar pill renders Study summary");
+      assert.ok(plugin._statusBars[0]._text.includes("Obj"), "Status Bar pill renders Objective count");
+      assert.ok(plugin._statusBars[0]._text.includes("Drift"), "Status Bar pill renders Drift count");
+      const radarSnap = await plugin.computeRadarSnapshotForFile(ledgerFile, { force: true });
+      assert.equal(radarSnap.isTriaged, true, "Radar snapshot detects triaged ledger note");
+      assert.equal(radarSnap.runCount, 3, "Radar snapshot reports 3 immutable runs");
 
       removedProps.length = 0;
       plugin.onunload();

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.18.0 · 2026-12-17
+
+- **📡 Pillar 5 — Live Right-Sidebar `Research Radar` (`ItemView`), Clickable Status Bar Study Switcher & Direct Context Instantiation (`command-center-core.js`, `src/research-radar-view.js`, `src/command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**
+  - **Pure-JS Radar Core (`computePaperRadarSnapshot` & `renderMiniEgoConstellationSVG` in `command-center-core.js`, `cmp -s` byte-identical with Zotero `v1.18.0`):**
+    - Computes deterministic paper snapshots in `<15 ms`: 9-color coding ribbon (`slotCounts[9]` + `slotBreakdown`), PRISMA tier, immutable Run Version badge (`vN · Date`), verified quote count, Objective Alignment chips (`scorePct` + `matchedLenses`), and top 3–5 **Ego-Constellation Neighbors** prioritizing live Constellation edges (`Swanson Bridge #38BDF8`, dashed `Dialectical Clash #FB7185`, `Gap → Finding #34D399`, `Method Twin #A78BFA`) with paired verbatim Dual-Quotes, plus a graceful standalone corpus-similarity fallback when Constellation has not run yet.
+    - Pure-vector Dark (`#05070A`) & Light (`#F8FAFC`) **Mini Ego-Constellation SVG** (`288×186`) using safe `data-neighbor-index` DOM delegation (zero inline `onclick`, zero `🌸`, smart non-chopped citekey labels, true-color circular dots with `#FFFFFF` dark / `#0F172A` light rings).
+    - Upgraded `createSuiteRegistryAdapter` to `v1.2` exposing `getEgoNeighbors` and `focusPaper` delegation across registered plugins (with backwards-compatible upgrade for older registry instances).
+  - **Live Right-Sidebar `📡 Research Radar` (`VIEW_TYPE_RESEARCH_RADAR = "taxonomy-research-radar"`):**
+    - Opens cleanly in the right sidebar via `workspace.getRightLeaf(false)` (zero `activeLeaf`) from the Command Palette (`📡 Open Research Radar (Right Sidebar)`), left ribbon (`radar`), or Command Center header (`📡 Radar`).
+    - Debounced `180 ms` listeners on `active-leaf-change` & `metadataCache.changed` backed by a 24-entry `(path, mtime)` LRU cache; preserves active document when clicking inside the sidebar; shows a calm untriaged card (`▶ Triage This Paper` + `🎛️ Open Command Center`) or the full triaged dashboard with interactive `DOMParser` Mini Ego-Constellation SVG (click any neighbor to inspect its Dual-Quote micro-card + `↗ Open Neighbor` / `🌌 Inspect Edge`) and 1-click Suite Action Strip (`🔄 Re-Synth`, `🎨 Visual Book`, `🛡️ Audit`, `🌌 Expand`, `🎛️ Cockpit`).
+  - **Convention-Minded Access & Direct Targeted Batch Instantiation:**
+    - **Clickable Status Bar Study Switcher Pill (`addStatusBarItem()`):** Displays `🎛️ Study: <Pack> · <N> Obj · <Drift>` (degrades cleanly on Mobile) with a 1-click Study Pack switcher menu + Command Center & Research Radar shortcuts.
+    - **Folder & File Right-Click Context Menus (`file-menu`):** Folders gain **`▶ Triage Folder in Command Center`** and **`📓 Compile Folder NotebookLM Packet`**; triaged Markdown notes gain **`🔄 Surgical Pass-2 Re-Synthesize`** and **`📡 Inspect in Research Radar`** (PDFs also gain **`📡 Inspect in Research Radar`**).
+    - **Direct Targeted Batch Launch from Command Center Tab 1 (`🎯 Objectives`):** Every active Objective row includes **`▶ Queue Targeted Batch`** (plus optional `Linked Vault Folder` in Objective Studio) launching `BatchTriageModal` pre-armed strictly with that Objective and its linked folder!
+
 ## 1.17.0 · 2026-12-17
 
 - **📊 Pillar 4 — Modular 8-Chart Pure-Vector SVG Analytics Gallery, Vector PDF 1.4 Poster & OLED Progress Brief (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**
