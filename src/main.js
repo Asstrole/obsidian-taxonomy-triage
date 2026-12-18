@@ -464,15 +464,19 @@ class MultiSelectContextSourceModal extends Modal {
     const seq = ++this.searchSeq;
     if (this.countEl) this.countEl.setText("Searching…");
     try {
-      const items = await this.onSearch(String(q || "").trim(), this.activeFilter);
+      const res = await this.onSearch(String(q || "").trim(), this.activeFilter);
       if (seq !== this.searchSeq) return;
-      this.visibleItems = Array.isArray(items) ? items : [];
+      const items = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+      const notice = !Array.isArray(res) && res?.notice ? String(res.notice) : "";
+      const isErr = !Array.isArray(res) && Boolean(res?.isError);
+      this.setStatus(notice, isErr);
+      this.visibleItems = items;
       for (const it of this.visibleItems) this.itemById.set(it.id, it);
       this.lastAnchorIdx = -1;
       this.renderList();
     } catch (e) {
       if (seq !== this.searchSeq) return;
-      this.setStatus(`Search failed: ${e?.message || e}`, true);
+      this.setStatus(`Search unavailable: ${e?.message || e}`, true);
     }
   }
 
@@ -2367,22 +2371,35 @@ class BatchTriageModal extends Modal {
       }
       this.mdDensitySel.value = this.plugin.settings.mdHighlightDensity || "balanced";
 
-      const tipLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      // Consistent 7-second Hover Sample Eye Icon beside Density (mirrors Note-Taker AI Zing bar)
+      const eyeBtn = mdRow.createEl("button", { type: "button", cls: "tpt-mini-btn tpt-batch-eye-btn", text: "👁" });
+      setObsTip(eyeBtn, "Hover or click to pop up a 7-second Live Style Sample overlay (consistent with Note-Taker Zing bar)");
+
+      // Spacious 2-Column Layout: Options stacked cleanly on the Left, Live Style Preview breathing on the Right
+      const optPreviewGrid = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-options-preview-grid" });
+      const optionsCol = optPreviewGrid.createDiv({ cls: "tpt-md-options-col" });
+
+      const tipLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
       setObsTip(tipLbl, "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter");
       this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
       this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
-      tipLbl.createSpan({ text: "💬 Hover Rationales" });
+      const tipCopy = tipLbl.createDiv({ cls: "tpt-md-opt-copy" });
+      tipCopy.createSpan({ cls: "tpt-md-opt-title", text: "💬 Hover Rationales" });
+      tipCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Tooltip category + reason" });
 
-      const layerManLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      const layerManLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
       setObsTip(layerManLbl, "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights");
       this.mdPermitLayerCb = layerManLbl.createEl("input", { type: "checkbox" });
       this.mdPermitLayerCb.checked = !!this.plugin.settings.mdPermitLayering;
-      layerManLbl.createSpan({ text: "🔀 Layer Over Manual" });
+      const layerCopy = layerManLbl.createDiv({ cls: "tpt-md-opt-copy" });
+      layerCopy.createSpan({ cls: "tpt-md-opt-title", text: "🔀 Layer Over Manual" });
+      layerCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Preserve existing manual colors" });
 
-      // Live Visual Sample Preview reflecting Style / Layered / Density with active palette colors
-      const sampleBox = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-sample-box" });
+      // Live Visual Sample Preview on the Right reflecting Style / Layered / Density with active palette colors
+      const sampleBox = optPreviewGrid.createDiv({ cls: "tpt-md-sample-box" });
       const sampleHead = sampleBox.createDiv({ cls: "tpt-md-sample-head" });
       const sampleText = sampleBox.createDiv({ cls: "tpt-md-sample-text" });
+      const sampleFoot = sampleBox.createDiv({ cls: "tpt-md-sample-foot" });
       const activeSlots = (taxonomy.slots || []).filter((s) => s && s.enabled !== false);
       const slotA = activeSlots[0] || { num: 1, name: "Core Claim", hex: "#FFD400" };
       const slotB = activeSlots[3] || activeSlots[1] || { num: 4, name: "Methods & Evidence", hex: "#3B82F6" };
@@ -2395,7 +2412,7 @@ class BatchTriageModal extends Modal {
         const b = parseInt(c.slice(4, 6), 16);
         return `rgba(${r}, ${g}, ${b}, ${a})`;
       };
-      const renderSamplePreview = () => {
+      const populateSampleContent = (headEl, bodyEl, footEl) => {
         const st = this.mdStyleSel.value;
         const lm = this.mdLayeredSel.value;
         const den = this.mdDensitySel.value;
@@ -2405,8 +2422,8 @@ class BatchTriageModal extends Modal {
               ? `✨ Layered · ⇄ Cross-Code · ${den}`
               : `✨ Layered · == Same-Color · ${den}`
             : `${st === "highlight" ? "🖍️ Highlights" : st === "text" ? "🎨 Text Color" : "🖊️ Underlines"} · ${den}`;
-        sampleHead.setText(`LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`);
-        sampleText.empty();
+        headEl.setText(`LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`);
+        bodyEl.empty();
 
         const makeSpan = (parent, text, slot, role) => {
           const sp = parent.createSpan({ cls: "tpt-sample-span", text });
@@ -2424,9 +2441,9 @@ class BatchTriageModal extends Modal {
           return sp;
         };
 
-        sampleText.appendText("In this study, ");
+        bodyEl.appendText("In this study, ");
         if (st === "layered") {
-          const wrap = makeSpan(sampleText, "", slotA, "layered-base");
+          const wrap = makeSpan(bodyEl, "", slotA, "layered-base");
           wrap.appendText("provenance cues ");
           makeSpan(
             wrap,
@@ -2436,37 +2453,129 @@ class BatchTriageModal extends Modal {
           );
           wrap.appendText(" across observers");
         } else {
-          makeSpan(sampleText, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
+          makeSpan(bodyEl, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
         }
 
         if (den === "sparse") {
-          sampleText.appendText(", while qualitative field studies remain under-explored.");
+          bodyEl.appendText(", while qualitative field studies remain under-explored.");
         } else if (den === "balanced") {
-          sampleText.appendText(", while ");
+          bodyEl.appendText(", while ");
           makeSpan(
-            sampleText,
+            bodyEl,
             "qualitative field studies remain scarce",
             slotC,
             st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
           );
-          sampleText.appendText(" across domains.");
+          bodyEl.appendText(" across domains.");
         } else {
-          sampleText.appendText(" (");
+          bodyEl.appendText(" (");
           makeSpan(
-            sampleText,
+            bodyEl,
             "N = 240, p < .01",
             slotB,
             st === "text" ? "text" : st === "underline" ? "ul" : "hl"
           );
-          sampleText.appendText("), yet ");
+          bodyEl.appendText("), yet ");
           makeSpan(
-            sampleText,
+            bodyEl,
             "longitudinal replication remains absent",
             slotC,
             st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
           );
-          sampleText.appendText(".");
+          bodyEl.appendText(".");
         }
+
+        if (footEl) {
+          footEl.empty();
+          const shownKeys =
+            den === "sparse" && !(st === "layered" && lm === "cross-code")
+              ? [slotA]
+              : st === "layered" && lm === "cross-code"
+              ? den === "sparse"
+                ? [slotA, slotB]
+                : [slotA, slotB, slotC]
+              : den === "thorough"
+              ? [slotA, slotB, slotC]
+              : [slotA, slotC];
+          const seen = new Set();
+          for (const sl of shownKeys) {
+            if (!sl || seen.has(sl.num)) continue;
+            seen.add(sl.num);
+            const chip = footEl.createSpan({ cls: "tpt-md-sample-key" });
+            const dot = chip.createSpan({ cls: "tpt-swatch-dot" });
+            setCssVar(dot, "--tpt-dot-color", sl.hex || "#FFD400");
+            chip.appendText(sl.name || `Slot ${sl.num}`);
+          }
+        }
+      };
+
+      const hideEyePopover = () => {
+        if (this._eyeFadeTimer) { window.clearTimeout(this._eyeFadeTimer); this._eyeFadeTimer = null; }
+        if (this._eyeRemoveTimer) { window.clearTimeout(this._eyeRemoveTimer); this._eyeRemoveTimer = null; }
+        if (this._eyePopoverEl) { this._eyePopoverEl.remove(); this._eyePopoverEl = null; }
+        eyeBtn.removeClass("is-active");
+      };
+      this._hideEyePopover = hideEyePopover;
+
+      const showEyePopover = (autoFadeMs = 7000) => {
+        hideEyePopover();
+        const doc = eyeBtn.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const pop = doc.createElement("div");
+        pop.className = "tpt-batch-eye-popover";
+        const pHeadRow = pop.createDiv({ cls: "tpt-batch-eye-headrow" });
+        const pHead = pHeadRow.createDiv({ cls: "tpt-md-sample-head" });
+        const pClose = pHeadRow.createEl("button", { type: "button", cls: "tpt-batch-eye-close", text: "×" });
+        pClose.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); hideEyePopover(); });
+        const pBody = pop.createDiv({ cls: "tpt-md-sample-text" });
+        const pFoot = pop.createDiv({ cls: "tpt-md-sample-foot" });
+        populateSampleContent(pHead, pBody, pFoot);
+
+        const scheduleFade = (ms) => {
+          if (this._eyeFadeTimer) window.clearTimeout(this._eyeFadeTimer);
+          if (this._eyeRemoveTimer) window.clearTimeout(this._eyeRemoveTimer);
+          this._eyeFadeTimer = window.setTimeout(() => {
+            if (this._eyePopoverEl !== pop) return;
+            pop.addClass("is-fading");
+            this._eyeRemoveTimer = window.setTimeout(() => {
+              if (this._eyePopoverEl === pop) hideEyePopover();
+            }, 360);
+          }, ms);
+        };
+        pop.addEventListener("mouseenter", () => {
+          if (this._eyeFadeTimer) { window.clearTimeout(this._eyeFadeTimer); this._eyeFadeTimer = null; }
+          if (this._eyeRemoveTimer) { window.clearTimeout(this._eyeRemoveTimer); this._eyeRemoveTimer = null; }
+          pop.removeClass("is-fading");
+        });
+        pop.addEventListener("mouseleave", () => scheduleFade(2800));
+
+        doc.body.appendChild(pop);
+        this._eyePopoverEl = pop;
+        eyeBtn.addClass("is-active");
+        const br = eyeBtn.getBoundingClientRect();
+        const pw = pop.offsetWidth || 380;
+        const ph = pop.offsetHeight || 110;
+        const left = Math.max(10, Math.min(win.innerWidth - pw - 10, br.left + br.width / 2 - pw / 2));
+        let top = br.top - ph - 8;
+        if (top < 10) top = Math.min(win.innerHeight - ph - 10, br.bottom + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+        scheduleFade(autoFadeMs);
+      };
+
+      eyeBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (this._eyePopoverEl) hideEyePopover();
+        else showEyePopover(7000);
+      });
+      eyeBtn.addEventListener("mouseenter", () => {
+        if (!this._eyePopoverEl) showEyePopover(7000);
+      });
+
+      const renderSamplePreview = () => {
+        populateSampleContent(sampleHead, sampleText, sampleFoot);
+        if (this._eyePopoverEl) showEyePopover(7000);
       };
       this.mdStyleSel.addEventListener("change", renderSamplePreview);
       this.mdLayeredSel.addEventListener("change", renderSamplePreview);
@@ -4383,6 +4492,10 @@ class BatchTriageModal extends Modal {
   onClose() {
     this.cancelled = true;
     this.paused = false;
+    if (typeof this._hideEyePopover === "function") {
+      this._hideEyePopover();
+      this._hideEyePopover = null;
+    }
     if (typeof this._unsubCommandCenter === "function") {
       this._unsubCommandCenter();
       this._unsubCommandCenter = null;
@@ -5028,46 +5141,42 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       }
     }
 
-    new Setting(containerEl)
+    const palSyncSetting = new Setting(containerEl)
       .setName("Palette sync & shareable codebook")
-      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md), REFI-QDA Codebook (.qdc), or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, REFI-QDA (.qdc / .qdpx), or JSON.")
-      .addButton((b) =>
-        b.setButtonText("📄 Export codebook (.md)").onClick(async () => {
-          await this.plugin.exportPaletteCodebookMarkdown();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("🔬 Export REFI-QDA (.qdc)").onClick(async () => {
-          await this.plugin.exportRefiQdaCodebookQdc();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Copy palette JSON").onClick(async () => {
-          await this.plugin.copyPaletteJson();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("📚 Discipline Presets…").onClick(() => {
-          this.plugin.openDisciplinePresetsModal(() => this.display());
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…").onClick(() => {
-          new MethodologyImportModal(this.app, this.plugin, {
-            defaultScope: "ask",
-            onComplete: () => this.display(),
-          }).open();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Reset defaults").onClick(async () => {
-          this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
-          this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-          await this.plugin.saveSettings();
-          this.display();
-          new Notice("Reset built-in taxonomy palette to defaults.");
-        })
-      );
+      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md), REFI-QDA Codebook (.qdc), or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, REFI-QDA (.qdc / .qdpx), or JSON.");
+    palSyncSetting.settingEl.addClass("tpt-settings-stacked-item");
+    const palActionBar = containerEl.createDiv({ cls: "tpt-settings-btn-bar" });
+    const addPalActionBtn = (label, tip, handler) => {
+      const btn = palActionBar.createEl("button", { type: "button", text: label });
+      if (tip) setObsTip(btn, tip);
+      btn.addEventListener("click", handler);
+      return btn;
+    };
+    addPalActionBtn("📄 Export codebook (.md)", "Save a reloadable Markdown Taxonomy Codebook to your vault", async () => {
+      await this.plugin.exportPaletteCodebookMarkdown();
+    });
+    addPalActionBtn("🔬 Export REFI-QDA (.qdc)", "Export standard REFI-QDA Codebook XML for ATLAS.ti, NVivo & MAXQDA", async () => {
+      await this.plugin.exportRefiQdaCodebookQdc();
+    });
+    addPalActionBtn("📋 Copy palette JSON", "Copy active taxonomy palette JSON to clipboard", async () => {
+      await this.plugin.copyPaletteJson();
+    });
+    addPalActionBtn("📚 Discipline Presets…", "Browse curated academic discipline methodology packs", () => {
+      this.plugin.openDisciplinePresetsModal(() => this.display());
+    });
+    addPalActionBtn("📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…", "Import codebook or methodology pack from Markdown, REFI-QDA, or JSON", () => {
+      new MethodologyImportModal(this.app, this.plugin, {
+        defaultScope: "ask",
+        onComplete: () => this.display(),
+      }).open();
+    });
+    addPalActionBtn("↺ Reset defaults", "Restore the default 9-slot academic taxonomy palette", async () => {
+      this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+      this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+      await this.plugin.saveSettings();
+      this.display();
+      new Notice("Reset built-in taxonomy palette to defaults.");
+    });
 
     // ── Long Document Chunking ─────────────────────────────────────────────
     new Setting(containerEl).setName("Long documents").setHeading();
@@ -7174,32 +7283,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item(s)…" });
-      setObsTip(addZotBtn, "Search your running Zotero Desktop library live and multi-select articles or notes without closing");
+      setObsTip(addZotBtn, "Search your running Zotero Desktop library live (or Zotero-linked vault literature notes) and multi-select without closing");
       addZotBtn.addEventListener("click", () => {
-        const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
-        new MultiSelectContextSourceModal(this.app, {
-          title: "🔎 Search & Attach Zotero Items",
-          objectiveName: prof.name || "Research Objective",
-          placeholder: "Type author, title, year, or keyword to query Zotero live…",
-          existingIds,
-          initialQuery: "",
-          onSearch: async (q) => {
-            const hits = await this.searchZoteroLocalItems(q);
-            return hits.map((h) => ({
-              id: h.key,
-              icon: h.itemType === "note" ? "📝" : "📚",
-              title: h.label || h.title || h.key,
-              subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
-              raw: h,
-            }));
-          },
-          onAttachItems: async (picked) => {
-            for (const item of picked) {
-              if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
-            }
-            refresh();
-          },
-        }).open();
+        this.openProfileZoteroSourcePicker(prof, () => refresh());
       });
 
       const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
@@ -7305,25 +7391,80 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     await this.saveSettings();
   }
 
+  getZoteroLocalApiHeaders() {
+    return {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+    };
+  }
+
+  searchVaultZoteroFallbackNotes(query = "") {
+    const q = String(query || "").trim().toLowerCase();
+    const out = [];
+    const mdFiles = this.app.vault.getMarkdownFiles() || [];
+    for (const f of mdFiles) {
+      const cache = this.app.metadataCache.getFileCache(f) || {};
+      const fm = cache.frontmatter || {};
+      const zKey = String(fm.zotero_key || fm.zoteroKey || fm["zotero-key"] || "").trim();
+      const citekey = String(fm.citekey || fm.citationKey || fm["citation-key"] || "").trim();
+      const isLit = Boolean(zKey || citekey || /^@/.test(f.basename));
+      if (!isLit) continue;
+      const title = String(fm.title || f.basename || "").trim();
+      const author = Array.isArray(fm.authors) ? String(fm.authors[0] || "") : String(fm.author || "");
+      const yr = /\b(19|20)\d{2}\b/.exec(String(fm.year || fm.date || f.basename || ""))?.[0] || "";
+      const hay = `${title} ${author} ${yr} ${citekey} ${zKey} ${f.path}`.toLowerCase();
+      if (q && !hay.includes(q)) continue;
+      const label = author ? `${author}${yr ? ` (${yr})` : ""} — ${title}` : citekey ? `${citekey} — ${title}` : title;
+      out.push({
+        id: f.path,
+        icon: "📄",
+        title: label,
+        subtitle: `Vault Literature Note · ${f.parent?.path && f.parent.path !== "/" ? f.parent.path : "Vault root"}${zKey ? ` · Zotero ${zKey}` : ""}`,
+        fallbackFile: f,
+        mtime: f.stat?.mtime || 0,
+      });
+    }
+    out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    return out.slice(0, 60);
+  }
+
   async searchZoteroLocalItems(query = "") {
     const q = String(query || "").trim();
-    const url = q
-      ? `http://localhost:23119/api/users/0/items/top?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`
-      : "http://localhost:23119/api/users/0/items/top?limit=40&sort=dateModified&direction=desc";
-    const res = await httpObsidian({ url, method: "GET" });
-    if (res.status < 200 || res.status >= 300 || !Array.isArray(res.json)) return [];
-    return res.json
-      .filter((it) => it && it.data && it.data.itemType !== "attachment")
-      .map((it) => {
-        const d = it.data;
-        const c0 = Array.isArray(d.creators) && d.creators[0] ? (d.creators[0].lastName || d.creators[0].name || "") : "";
-        const yr = /\b(19|20)\d{2}\b/.exec(String(d.date || ""))?.[0] || "";
-        const title = d.itemType === "note"
-          ? String(d.note || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 72) || "Zotero Note"
-          : String(d.title || it.key).trim();
-        const label = c0 ? `${c0}${yr ? " (" + yr + ")" : ""} — ${title}` : title;
-        return { key: it.key, itemType: d.itemType, title, label, data: d };
-      });
+    const headers = this.getZoteroLocalApiHeaders();
+    const urls = q
+      ? [
+          `http://localhost:23119/api/users/0/items/top?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`,
+          `http://localhost:23119/api/users/0/items?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`,
+        ]
+      : [
+          "http://localhost:23119/api/users/0/items/top?limit=25&sort=dateModified&direction=desc",
+          "http://localhost:23119/api/users/0/items/top?limit=25",
+        ];
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const res = await httpObsidian({ url, method: "GET", headers });
+        if (res.status >= 200 && res.status < 300 && Array.isArray(res.json)) {
+          return res.json
+            .filter((it) => it && it.data && it.data.itemType !== "attachment")
+            .map((it) => {
+              const d = it.data;
+              const c0 = Array.isArray(d.creators) && d.creators[0] ? (d.creators[0].lastName || d.creators[0].name || "") : "";
+              const yr = /\b(19|20)\d{2}\b/.exec(String(d.date || ""))?.[0] || "";
+              const title = d.itemType === "note"
+                ? String(d.note || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 72) || "Zotero Note"
+                : String(d.title || it.key).trim();
+              const label = c0 ? `${c0}${yr ? " (" + yr + ")" : ""} — ${title}` : title;
+              return { key: it.key, itemType: d.itemType, title, label, data: d };
+            });
+        }
+        lastErr = new Error(`HTTP ${res.status || 0}`);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (lastErr) throw lastErr;
+    return [];
   }
 
   async attachZoteroLocalItemToProfile(prof, picked) {
@@ -7337,6 +7478,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const chRes = await httpObsidian({
         url: `http://localhost:23119/api/users/0/items/${encodeURIComponent(picked.key)}/children?limit=25`,
         method: "GET",
+        headers: this.getZoteroLocalApiHeaders(),
       });
       if (chRes.status >= 200 && chRes.status < 300 && Array.isArray(chRes.json)) {
         for (const ch of chRes.json) {
@@ -11496,6 +11638,48 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return res;
   }
 
+  async deactivateStudyPack(pack, scope = "full") {
+    const curState = this.getCommandCenterWorkspaceState();
+    const res = CommandCenterCore.deactivateStudyPackWithSnapshot(curState, pack, {
+      scope,
+      snapshots: this.settings.workspaceSnapshots || [],
+    });
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.applyCommandCenterWorkspaceState(res.state, {
+      syncSuite: scope === "full" || scope === "palette",
+      reason: `deactivate-pack:${scope}`,
+    });
+    return res;
+  }
+
+  isConstellationInstalled() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins["taxonomy-constellation"]);
+  }
+
+  openConstellationWorkspace() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const con = plugins["taxonomy-constellation"];
+    if (!con) {
+      new Notice("Install Taxonomy Constellation to open the Cross-Corpus Epistemic Canvas.");
+      return false;
+    }
+    if (typeof con.activateConstellationView === "function") {
+      con.activateConstellationView();
+      return true;
+    }
+    if (typeof con.openConstellation === "function") {
+      con.openConstellation();
+      return true;
+    }
+    const cmds = this.app?.commands;
+    if (cmds && typeof cmds.executeCommandById === "function") {
+      cmds.executeCommandById("taxonomy-constellation:open-constellation");
+      return true;
+    }
+    return false;
+  }
+
   async restoreWorkspaceSnapshotById(snapshotId = "") {
     const res = CommandCenterCore.restoreWorkspaceSnapshot(
       this.settings.workspaceSnapshots || [],
@@ -12553,30 +12737,64 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   async pingZoteroLocalApi() {
+    const headers = this.getZoteroLocalApiHeaders();
     try {
       const res = await httpObsidian({
         url: "http://localhost:23119/api/users/0/items/top?limit=1",
         method: "GET",
+        headers,
       });
       if (res.status >= 200 && res.status < 300) {
         return {
           status: "online",
-          label: "✓ Online (Zotero 7 Local API reachable)",
+          label: "✓ Online (Zotero 7 Local API Ready)",
           itemCount: Array.isArray(res.json) ? res.json.length : 0,
         };
       }
+      // API endpoint responded non-2xx (often 403 when Local API toggle is off) — confirm whether Zotero itself is running
+      const pingOk = await this.probeZoteroConnectorPing();
+      if (pingOk) {
+        return {
+          status: "limited",
+          label: "⚠ Zotero Running — Enable Local API in Zotero Settings → Advanced",
+          itemCount: 0,
+        };
+      }
       return {
-        status: "offline",
-        label: `○ HTTP ${res.status} — Enable Local API in Zotero Settings → Advanced`,
+        status: "limited",
+        label: `⚠ Zotero HTTP ${res.status} — Enable Local API in Zotero Settings → Advanced`,
         itemCount: 0,
       };
     } catch (_) {
+      // Local API dropped or refused — check /connector/ping to tell "Zotero running (Local API off)" from "Zotero closed"
+      const pingOk = await this.probeZoteroConnectorPing();
+      if (pingOk) {
+        return {
+          status: "limited",
+          label: "⚠ Zotero Running — Enable Local API in Zotero Settings → Advanced",
+          itemCount: 0,
+        };
+      }
       return {
         status: "offline",
         label: "○ Offline — Start Zotero Desktop (port 23119)",
         itemCount: 0,
       };
     }
+  }
+
+  async probeZoteroConnectorPing() {
+    const probes = [
+      "http://localhost:23119/connector/ping",
+      "http://localhost:23119/better-bibtex/cayw?probe=true",
+    ];
+    for (const url of probes) {
+      try {
+        const res = await httpObsidian({ url, method: "GET", headers: { "Zotero-Allowed-Request": "1" } });
+        if (res.status >= 200 && res.status < 400) return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
   getSuitePalettePeers() {
@@ -12664,9 +12882,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           dst.hex = s.hex;
           dst.name = s.name;
           dst.label = s.label || "";
+          dst.enabled = s.enabled !== false;
         }
       }
       if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      if (typeof nt.injectDynamicStyles === "function") nt.injectDynamicStyles();
       synced++;
     }
 
@@ -12938,26 +13158,44 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   openProfileZoteroSourcePicker(prof, onDone) {
-    const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
+    const existingIds = (prof.sources || []).map((s) => s.key || s.path).filter(Boolean);
     new MultiSelectContextSourceModal(this.app, {
       title: "🔎 Search & Attach Zotero Items",
       objectiveName: prof.name || "Research Objective",
       placeholder: "Type author, title, year, or keyword to query Zotero live…",
+      emptyText: "No matching Zotero items or Zotero-linked literature notes found. Try a shorter surname or keyword.",
       existingIds,
       initialQuery: "",
       onSearch: async (q) => {
-        const hits = await this.searchZoteroLocalItems(q);
-        return hits.map((h) => ({
-          id: h.key,
-          icon: h.itemType === "note" ? "📝" : "📚",
-          title: h.label || h.title || h.key,
-          subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
-          raw: h,
-        }));
+        try {
+          const hits = await this.searchZoteroLocalItems(q);
+          return {
+            items: hits.map((h) => ({
+              id: h.key,
+              icon: h.itemType === "note" ? "📝" : "📚",
+              title: h.label || h.title || h.key,
+              subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
+              raw: h,
+            })),
+            notice: hits.length ? "" : q ? "" : "Zotero Local API returned 0 recent items — type a keyword to search.",
+            isError: false,
+          };
+        } catch (_) {
+          // Graceful zero-error fallback: populate Zotero-linked Vault literature notes & explain Local API calmly
+          const fallbackItems = this.searchVaultZoteroFallbackNotes(q);
+          const zotRunning = await this.probeZoteroConnectorPing();
+          const notice = zotRunning
+            ? "ℹ Zotero Desktop is running, but its Local Read API is off — showing Zotero-linked Vault literature notes instead. (Enable 'Allow other applications on this computer to communicate with Zotero' in Zotero → Settings → Advanced for live Zotero DB search.)"
+            : fallbackItems.length
+            ? "ℹ Zotero Desktop (port 23119) is not reachable right now — showing your Zotero-linked Vault literature notes instead."
+            : "ℹ Start Zotero Desktop (and enable Local API in Zotero → Settings → Advanced) to search your live Zotero library directly.";
+          return { items: fallbackItems, notice, isError: false };
+        }
       },
       onAttachItems: async (picked) => {
         for (const item of picked) {
           if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
+          else if (item.fallbackFile) await this.attachVaultNoteToProfile(prof, item.fallbackFile);
         }
         if (typeof onDone === "function") onDone();
       },

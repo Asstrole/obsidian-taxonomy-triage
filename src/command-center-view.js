@@ -142,6 +142,95 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class TabVisualGuideModal extends Modal {
+    constructor(app, { tabId, theme = "dark" }) {
+      super(app);
+      this.tabId = tabId;
+      this.theme = theme;
+    }
+
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      this.modalEl?.addClass("tpt-cc-guide-modal");
+      contentEl.addClass("tpt-cc-modal");
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[this.tabId] || CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.objectives;
+
+      const head = contentEl.createDiv({ cls: "tpt-cc-guide-head" });
+      const kicker = head.createSpan({ cls: "tpt-cc-guide-kicker", text: guide.kicker });
+      setCssVar(kicker, "--tpt-cc-banner-accent", guide.accent);
+      head.createEl("h3", { text: guide.title });
+      contentEl.createDiv({ cls: "tpt-cc-muted tpt-cc-mb-8", text: guide.summary });
+
+      const svgStage = contentEl.createDiv({ cls: "tpt-cc-guide-svg-box" });
+      appendSvgNodeSafely(
+        svgStage,
+        CommandCenterCore.renderTabBentoBannerSVG(this.tabId, { theme: this.theme, variant: "guide" })
+      );
+
+      contentEl.createEl("h4", { cls: "tpt-cc-subhead", text: guide.guideHeadline });
+      const cardsGrid = contentEl.createDiv({ cls: "tpt-cc-guide-cards" });
+      (guide.guideCards || []).forEach((gc, idx) => {
+        const card = cardsGrid.createDiv({ cls: "tpt-cc-guide-card" });
+        setCssVar(card, "--tpt-cc-banner-accent", guide.accent);
+        const top = card.createDiv({ cls: "tpt-cc-title-line" });
+        top.createSpan({ cls: "tpt-cc-guide-num", text: String(idx + 1) });
+        top.createEl("strong", { text: gc.title });
+        card.createDiv({ cls: "tpt-cc-item-desc", text: gc.desc });
+      });
+
+      if (guide.quickTip) {
+        const tipBox = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-mt-8" });
+        tipBox.createEl("strong", { text: "💡 Quick Tip: " });
+        tipBox.createSpan({ text: guide.quickTip });
+      }
+
+      const acts = contentEl.createDiv({ cls: "tpt-cc-btn-row tpt-cc-modal-end tpt-cc-mt-8" });
+      const okBtn = acts.createEl("button", { cls: "mod-cta", text: "Got it" });
+      okBtn.addEventListener("click", () => this.close());
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
+  class ObjectiveAuthoringPopoutModal extends Modal {
+    constructor(app, view) {
+      super(app);
+      this.view = view;
+    }
+
+    onOpen() {
+      this.modalEl?.addClass("tpt-cc-studio-popout-modal");
+      this.rerender();
+    }
+
+    rerender() {
+      const { contentEl } = this;
+      if (!contentEl) return;
+      const scrollEl = contentEl.querySelector(".tpt-cc-studio-body");
+      const savedTop = scrollEl ? scrollEl.scrollTop : 0;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-root tpt-cc-studio-popout-root");
+      if (!this.view.editingDraft) {
+        this.close();
+        return;
+      }
+      this.view.renderObjectiveAuthoringStudio(contentEl, { isPopout: true });
+      const nextScroll = contentEl.querySelector(".tpt-cc-studio-body");
+      if (nextScroll && savedTop > 0) nextScroll.scrollTop = savedTop;
+    }
+
+    onClose() {
+      if (this.view.popoutStudioModal === this) {
+        this.view.popoutStudioModal = null;
+      }
+      this.contentEl.empty();
+      this.view.render();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -184,6 +273,14 @@ function createCommandCenterViewClass(deps) {
       this.editingObjectiveId = null;
       this.editingDraft = null;
       this.editingIsNew = false;
+      this.objSplitPct = 50; // Draggable split percentage for Objectives Matrix vs Studio
+      this.objLayoutMode = "split"; // "split" | "stack"
+      this.objTableCollapsed = false;
+      this.popoutStudioModal = null;
+      this.showNewPaletteBar = false;
+      this.deletedPaletteUndo = null; // { palette, deletedAt }
+      this.draggingSlotNum = "";
+      this.editingSlotTarget = null; // { num, field }
       this.showRubricPreview = false;
       this.studioMode = "distill"; // "distill" | "scaffold" | "critique" | "neoteric"
       this.studioTier = ""; // "" -> inherit defaultHighCognitionTier; "bulk" | "frontier"
@@ -421,6 +518,17 @@ function createCommandCenterViewClass(deps) {
 
       const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
 
+      if (typeof this.plugin.isConstellationInstalled === "function" && this.plugin.isConstellationInstalled()) {
+        const conBtn = headerActions.createEl("button", {
+          cls: "tpt-cc-btn tpt-cc-btn-constellation",
+          text: "🌌 Constellation",
+        });
+        setObsTip(conBtn, "Launch Taxonomy Constellation (Cross-Corpus Epistemic Synthesis canvas)");
+        conBtn.addEventListener("click", () => {
+          this.plugin.openConstellationWorkspace();
+        });
+      }
+
       const radarBtn = headerActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "📡 Radar",
@@ -479,8 +587,8 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
-      // ── 2. Segmented Horizontal Tab Bar ───────────────────────────────────
-      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs" });
+      // ── 2. Prominent Page Navigation Tabs (distinct from top action buttons) ─
+      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
       const tabs = [
         { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
@@ -494,6 +602,7 @@ function createCommandCenterViewClass(deps) {
         const btn = nav.createEl("button", {
           cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
           text: tab.label,
+          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false" },
         });
         btn.addEventListener("click", () => {
           this.activeTab = tab.id;
@@ -507,6 +616,9 @@ function createCommandCenterViewClass(deps) {
       const body = contentEl.createDiv({
         cls: isMatrixTab ? "tpt-cc-body tpt-cc-body-matrix" : "tpt-cc-body tpt-cc-body-scroll",
       });
+
+      // Bespoke miniature Bento-style SVG Page Header + ? Visual Guide on every tab
+      this.renderTabPageBanner(body, this.activeTab);
 
       if (this.activeTab === "objectives") {
         this.renderObjectivesTab(body, profiles);
@@ -537,6 +649,45 @@ function createCommandCenterViewClass(deps) {
           }
         });
       }
+      if (this.popoutStudioModal) {
+        this.popoutStudioModal.rerender();
+      }
+    }
+
+    getUiThemeMode() {
+      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+    }
+
+    renderTabPageBanner(container, tabId) {
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[tabId];
+      if (!guide) return;
+      const banner = container.createDiv({ cls: "tpt-cc-page-banner" });
+      setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#38bdf8");
+
+      const svgBox = banner.createDiv({ cls: "tpt-cc-page-banner-graphic" });
+      appendSvgNodeSafely(
+        svgBox,
+        CommandCenterCore.renderTabBentoBannerSVG(tabId, { theme: this.getUiThemeMode(), variant: "banner" })
+      );
+
+      const copy = banner.createDiv({ cls: "tpt-cc-page-banner-copy" });
+      const topRow = copy.createDiv({ cls: "tpt-cc-title-line" });
+      topRow.createSpan({ cls: "tpt-cc-page-banner-kicker", text: guide.kicker });
+      topRow.createEl("h3", { cls: "tpt-cc-page-banner-title", text: guide.title });
+      copy.createDiv({ cls: "tpt-cc-page-banner-desc", text: guide.summary });
+
+      const right = banner.createDiv({ cls: "tpt-cc-page-banner-actions" });
+      const guideBtn = right.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
+        text: "? Visual Guide",
+      });
+      setObsTip(guideBtn, `Open visual overview & workflow tips for ${guide.title}`);
+      guideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          new TabVisualGuideModal(this.app, { tabId, theme: this.getUiThemeMode() }).open();
+        }
+      });
     }
 
     // ── TAB 1: RESEARCH OBJECTIVES MATRIX + INLINE STUDIO ────────────────────
@@ -641,16 +792,102 @@ function createCommandCenterViewClass(deps) {
         text: "Tip: Click any target pill to toggle Batch, Preview, or Constellation Track A arming instantaneously.",
       });
 
-      // Split layout: matrix + optional inline slide-over authoring studio
-      const split = container.createDiv({
-        cls: this.editingDraft ? "tpt-cc-split has-studio" : "tpt-cc-split",
-      });
-      const matrixHost = split.createDiv({ cls: "tpt-cc-matrix-pane" });
-      this.renderObjectivesMatrixBody(matrixHost, profiles);
+      if (this.editingDraft && !this.popoutStudioModal) {
+        const layControls = bar.createDiv({ cls: "tpt-cc-btn-row tpt-cc-layout-controls" });
+        const drawerBtn = layControls.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mini-btn${this.objTableCollapsed ? " tpt-cc-btn-accent" : ""}`,
+          text: this.objTableCollapsed ? "◧ Show Table" : "◧ Collapse Table",
+        });
+        setObsTip(drawerBtn, "Collapse or expand the left Objectives Matrix drawer to give the Authoring Studio full width");
+        drawerBtn.addEventListener("click", () => {
+          this.objTableCollapsed = !this.objTableCollapsed;
+          this.render();
+        });
 
-      if (this.editingDraft) {
+        const modeBtn = layControls.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: this.objLayoutMode === "stack" ? "◫ Side-by-Side" : "⬓ Stacked View",
+        });
+        setObsTip(modeBtn, "Switch between side-by-side split view and stacked top-to-bottom layout");
+        modeBtn.addEventListener("click", () => {
+          this.objLayoutMode = this.objLayoutMode === "stack" ? "split" : "stack";
+          if (this.objLayoutMode === "stack") this.objTableCollapsed = false;
+          this.render();
+        });
+      }
+
+      // Split / Stacked / Drawer layout: matrix + draggable resizer + inline authoring studio
+      const hasInlineStudio = Boolean(this.editingDraft) && !this.popoutStudioModal;
+      const splitCls = [
+        "tpt-cc-split",
+        hasInlineStudio ? "has-studio" : "",
+        hasInlineStudio && this.objLayoutMode === "stack" ? "is-stacked" : "",
+        hasInlineStudio && this.objTableCollapsed && this.objLayoutMode !== "stack" ? "is-matrix-collapsed" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const split = container.createDiv({ cls: splitCls });
+      if (hasInlineStudio && this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
+        setCssVar(split, "--tpt-cc-split-left", `${Math.max(26, Math.min(72, this.objSplitPct || 50))}%`);
+      }
+
+      let matrixHost = null;
+      if (hasInlineStudio && this.objTableCollapsed && this.objLayoutMode !== "stack") {
+        const rail = split.createDiv({ cls: "tpt-cc-collapsed-drawer" });
+        const expBtn = rail.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-drawer-expand-btn",
+          text: "▶",
+        });
+        setObsTip(expBtn, "Expand Objectives Matrix table");
+        expBtn.addEventListener("click", () => {
+          this.objTableCollapsed = false;
+          this.render();
+        });
+        const vLbl = rail.createSpan({ cls: "tpt-cc-drawer-vlabel", text: `Objectives (${profiles.filter((p) => !p.archived).length})` });
+        vLbl.addEventListener("click", () => {
+          this.objTableCollapsed = false;
+          this.render();
+        });
+        matrixHost = container.createDiv({ cls: "tpt-cc-hidden-host" });
+        matrixHost.hidden = true;
+      } else {
+        matrixHost = split.createDiv({ cls: "tpt-cc-matrix-pane" });
+        this.renderObjectivesMatrixBody(matrixHost, profiles);
+      }
+
+      if (hasInlineStudio) {
+        if (this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
+          const resizer = split.createDiv({ cls: "tpt-cc-resizer" });
+          setObsTip(resizer, "Drag left or right to resize Matrix vs. Authoring Studio (double-click to reset 50/50)");
+          resizer.addEventListener("dblclick", () => {
+            this.objSplitPct = 50;
+            setCssVar(split, "--tpt-cc-split-left", "50%");
+          });
+          resizer.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            const splitRect = split.getBoundingClientRect();
+            if (!splitRect || splitRect.width < 200) return;
+            resizer.addClass("is-dragging");
+            const doc = resizer.ownerDocument || document;
+            const onMove = (mEv) => {
+              const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - splitRect.left) / splitRect.width) * 100)));
+              this.objSplitPct = pct;
+              setCssVar(split, "--tpt-cc-split-left", `${pct}%`);
+            };
+            const onUp = () => {
+              resizer.removeClass("is-dragging");
+              doc.removeEventListener("mousemove", onMove);
+              doc.removeEventListener("mouseup", onUp);
+            };
+            doc.addEventListener("mousemove", onMove);
+            doc.addEventListener("mouseup", onUp);
+          });
+        }
         const studioHost = split.createDiv({ cls: "tpt-cc-studio-pane" });
-        this.renderObjectiveAuthoringStudio(studioHost);
+        this.renderObjectiveAuthoringStudio(studioHost, { isPopout: false });
       }
     }
 
@@ -825,12 +1062,14 @@ function createCommandCenterViewClass(deps) {
             (sat.uncoveredLenses.length ? `\nUncovered lenses: ${sat.uncoveredLenses.join(", ")}` : "\nAll lenses covered!")
         );
 
-        // Col 7: Row actions
+        // Col 7: Stacked Row Actions (reclaims horizontal space for Matrix & Studio)
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
-        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+        const actStack = actTd.createDiv({ cls: "tpt-cc-actions-stack" });
+        const actRow1 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
+        const actRow2 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
 
         if (!prof.archived) {
-          const qBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Targeted Batch" });
+          const qBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Batch" });
           const targetHint = this.contextFolderPath || prof.linkedFolder || "linked folder / vault corpus";
           setObsTip(
             qBtn,
@@ -841,7 +1080,11 @@ function createCommandCenterViewClass(deps) {
           });
         }
 
-        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        const editBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "✎ Edit" });
+        setObsTip(editBtn, "Open inline Objective Authoring Studio (supports pop-out dialog)");
+        editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
+
+        const bBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
           const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
@@ -849,11 +1092,7 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
 
-        const editBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Edit" });
-        setObsTip(editBtn, "Open inline Objective Authoring Studio");
-        editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
-
-        const shBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
+        const shBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
         setObsTip(shBtn, "Open Colleague Share Kit builder pre-selected for this objective");
         shBtn.addEventListener("click", () => {
           this.shareTargetKey = `obj:${prof.id}`;
@@ -863,7 +1102,16 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
-    renderObjectiveAuthoringStudio(pane) {
+    openObjectivePopoutDialog() {
+      if (!this.editingDraft || typeof Modal !== "function") return;
+      if (this.popoutStudioModal) return;
+      const modal = new ObjectiveAuthoringPopoutModal(this.app, this);
+      this.popoutStudioModal = modal;
+      modal.open();
+      this.render();
+    }
+
+    renderObjectiveAuthoringStudio(pane, { isPopout = false } = {}) {
       const draft = this.editingDraft;
       if (!draft) return;
 
@@ -873,12 +1121,33 @@ function createCommandCenterViewClass(deps) {
       titleWrap.createEl("h3", {
         text: this.editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`,
       });
-      const closeBtn = top.createEl("button", { cls: "tpt-cc-mini-btn", text: "✕" });
+      const headBtns = top.createDiv({ cls: "tpt-cc-btn-row" });
+      if (!isPopout) {
+        const popBtn = headBtns.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "⤢ Pop Out",
+        });
+        setObsTip(popBtn, "Open this Research Objective Authoring Studio in a spacious stand-alone dialog");
+        popBtn.addEventListener("click", () => this.openObjectivePopoutDialog());
+      } else {
+        const dockBtn = headBtns.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "◫ Dock Inline",
+        });
+        setObsTip(dockBtn, "Return to docked split view inside the Command Center");
+        dockBtn.addEventListener("click", () => {
+          if (this.popoutStudioModal) this.popoutStudioModal.close();
+        });
+      }
+      const closeBtn = headBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "✕" });
       setObsTip(closeBtn, "Close authoring studio");
       closeBtn.addEventListener("click", () => {
         this.editingDraft = null;
         this.editingObjectiveId = null;
-        this.render();
+        if (this.popoutStudioModal) this.popoutStudioModal.close();
+        else this.render();
       });
 
       const scroll = pane.createDiv({ cls: "tpt-cc-studio-body" });
@@ -1183,7 +1452,8 @@ function createCommandCenterViewClass(deps) {
       cancelBtn.addEventListener("click", () => {
         this.editingDraft = null;
         this.editingObjectiveId = null;
-        this.render();
+        if (this.popoutStudioModal) this.popoutStudioModal.close();
+        else this.render();
       });
 
       const saveBtn = rightF.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Objective" });
@@ -1774,6 +2044,7 @@ function createCommandCenterViewClass(deps) {
       this.plugin.syncBodyCssVars();
       this.editingDraft = null;
       this.editingObjectiveId = null;
+      if (this.popoutStudioModal) this.popoutStudioModal.close();
       this.plugin.notifyCommandCenterChanged("objective-saved");
       new Notice(`Saved Research Objective “${nextObj.name}”.`);
     }
@@ -1852,10 +2123,26 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
       }
-      bar.createSpan({
-        cls: "tpt-cc-hint",
-        text: "Installing any pack auto-snapshots your current workspace for 1-click rollback below.",
-      });
+      if (snapshots.length > 0) {
+        const undoPackBtn = bar.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-undo-prominent",
+          text: `↩ Undo Last Install (${snapshots.length})`,
+        });
+        setObsTip(undoPackBtn, `1-click rollback to previous workspace state: ${snapshots[0].label}`);
+        undoPackBtn.addEventListener("click", async () => {
+          const res = await this.plugin.restoreWorkspaceSnapshotById(snapshots[0].id);
+          if (res) {
+            new Notice(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+            await this.refreshDataAndRender({ rescanVault: false });
+          }
+        });
+      } else {
+        bar.createSpan({
+          cls: "tpt-cc-hint",
+          text: "Click any green ✓ Active pill to deactivate it, or Install Full Pack (auto-snapshotted for 1-click Undo).",
+        });
+      }
 
       const tableHost = container.createDiv({ cls: "tpt-cc-matrix-pane" });
       this.renderPacksTable(tableHost, packs);
@@ -1937,16 +2224,17 @@ function createCommandCenterViewClass(deps) {
           pack.objectives.length > 0 &&
           pack.objectives.every((o) => activeObjIds.has(o.id));
 
-        // Col 1: Pack meta + 9-dot ribbon
+        // Col 1: Pack meta + 9-dot ribbon (elevated high-contrast title styling)
         const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const titleLine = metaTd.createDiv({ cls: "tpt-cc-title-line" });
-        titleLine.createSpan({ cls: "tpt-cc-item-name", text: `${pack.icon || "📦"} ${pack.name}` });
+        titleLine.createSpan({ cls: "tpt-cc-pack-title", text: `${pack.icon || "📦"} ${pack.name}` });
         titleLine.createSpan({ cls: "tpt-cc-item-id", text: `v${pack.version}` });
         titleLine.createSpan({
           cls: "tpt-cc-item-id",
           text: pack.origin === "builtin" ? "Built-In" : pack.origin === "vault" ? "Vault .md" : "Saved",
         });
-        if (isCurrentPack) {
+        const isFullyInstalled = Boolean(isCurrentPack || (palMatches && (pack.objectives.length === 0 || objsMatch)));
+        if (isFullyInstalled) {
           titleLine.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "★ Active" });
         }
         const ribRow = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
@@ -1959,40 +2247,76 @@ function createCommandCenterViewClass(deps) {
           metaTd.createDiv({ cls: "tpt-cc-item-desc", text: pack.description });
         }
 
-        // Col 2: Palette (9)
+        // Col 2: Palette (9) — true toggle: click ✓ Active to deactivate/restore prior palette
         const palTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const palBtn = palTd.createEl("button", {
           cls: `tpt-cc-cell-pill ${palMatches ? "is-ok" : "is-missing"}`,
           text: palMatches ? "✓ Active" : "+ Install",
         });
-        setObsTip(palBtn, "Install only this pack's 9-slot color palette (auto-snapshots current state)");
+        setObsTip(
+          palBtn,
+          palMatches
+            ? "Active — click to deactivate this pack's palette and restore your previous palette (or defaults)"
+            : "Install only this pack's 9-slot color palette (auto-snapshots current state)"
+        );
         palBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "palette");
-          new Notice(`🎨 Installed 9-slot palette from “${pack.name}” (previous state snapshotted).`);
+          if (palMatches) {
+            const res = await this.plugin.deactivateStudyPack(pack, "palette");
+            new Notice(
+              res.restoredFromPriorSnapshot
+                ? `↩ Deactivated “${pack.name}” palette and restored prior palette.`
+                : `↩ Deactivated “${pack.name}” palette (reset to defaults; previous state snapshotted).`
+            );
+          } else {
+            await this.plugin.installStudyPack(pack, "palette");
+            new Notice(`🎨 Installed 9-slot palette from “${pack.name}” (previous state snapshotted — use ↩ Undo Last Install anytime).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
-        // Col 3: Objectives
+        // Col 3: Objectives — true toggle: click ✓ Active (N) to deactivate/archive those pack objectives
         const objTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const objBtn = objTd.createEl("button", {
           cls: `tpt-cc-cell-pill ${objsMatch ? "is-ok" : "is-missing"}`,
           text: objsMatch ? `✓ Active (${pack.objectives.length})` : `+ Install (${pack.objectives.length})`,
         });
-        setObsTip(objBtn, "Install only this pack's Research Objectives (auto-snapshots current state)");
+        setObsTip(
+          objBtn,
+          objsMatch
+            ? `Active — click to deactivate these ${pack.objectives.length} objective(s) from your workspace (auto-snapshots current state)`
+            : `Install this pack's ${pack.objectives.length} Research Objective(s) (auto-snapshots current state)`
+        );
         objBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "objectives");
-          new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}”.`);
+          if (objsMatch) {
+            await this.plugin.deactivateStudyPack(pack, "objectives");
+            new Notice(`○ Deactivated ${pack.objectives.length} objective(s) from “${pack.name}” (archived safely — ↩ Undo available).`);
+          } else {
+            await this.plugin.installStudyPack(pack, "objectives");
+            new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}” (↩ Undo available).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
         // Col 4: Batch Defaults
+        const curBd = this.plugin.getCurrentBatchDefaults();
+        const bdMatches =
+          curBd.layout === pack.batchDefaults.layout && curBd.theme === pack.batchDefaults.theme;
         const bdTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const bdBtn = bdTd.createEl("button", {
-          cls: "tpt-cc-cell-pill is-missing",
-          text: "+ Apply",
+          cls: `tpt-cc-cell-pill ${bdMatches ? "is-ok" : "is-missing"}`,
+          text: bdMatches ? "✓ Applied" : "+ Apply",
         });
-        setObsTip(bdBtn, `Apply batch defaults: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`);
+        setObsTip(
+          bdBtn,
+          bdMatches
+            ? `Already applied: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`
+            : `Apply batch defaults: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`
+        );
         bdBtn.addEventListener("click", async () => {
+          if (bdMatches) {
+            new Notice(`✓ Batch defaults from “${pack.name}” (${pack.batchDefaults.layout} · ${pack.batchDefaults.theme}) are already active.`);
+            return;
+          }
           await this.plugin.installStudyPack(pack, "batchDefaults");
           new Notice(`⚙️ Applied batch defaults from “${pack.name}”.`);
           await this.refreshDataAndRender({ rescanVault: false });
@@ -2019,18 +2343,34 @@ function createCommandCenterViewClass(deps) {
           await this.refreshDataAndRender({ rescanVault: true });
         });
 
-        // Col 6: Row Actions
+        // Col 6: Row Actions (toggles cleanly between Install Full Pack and Uninstall Full Pack)
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
         const instBtn = actRow.createEl("button", {
-          cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
-          text: "Install Full Pack",
+          cls: isFullyInstalled
+            ? "tpt-cc-mini-btn tpt-cc-btn-uninstall"
+            : "tpt-cc-mini-btn tpt-cc-btn-accent",
+          text: isFullyInstalled ? "✕ Uninstall Full Pack" : "Install Full Pack",
         });
-        setObsTip(instBtn, "Atomically activate Palette, Research Objectives, and Batch Defaults (auto-snapshots current state first)");
+        setObsTip(
+          instBtn,
+          isFullyInstalled
+            ? "Deactivate & uninstall this active pack, restoring your previous palette & objectives (auto-snapshotted)"
+            : "Atomically activate Palette, Research Objectives, and Batch Defaults (auto-snapshots current state first)"
+        );
         instBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "full");
-          new Notice(`📦 Installed full pack “${pack.name}” (previous workspace snapshotted for 1-click rollback).`);
+          if (isFullyInstalled) {
+            const res = await this.plugin.deactivateStudyPack(pack, "full");
+            new Notice(
+              res.restoredFromPriorSnapshot
+                ? `↩ Uninstalled “${pack.name}” and restored your prior workspace state.`
+                : `↩ Uninstalled “${pack.name}” (previous state snapshotted for 1-click restore).`
+            );
+          } else {
+            await this.plugin.installStudyPack(pack, "full");
+            new Notice(`📦 Installed full pack “${pack.name}” (click ↩ Undo Last Install above anytime to roll back).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
@@ -2068,37 +2408,152 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
-    // ── TAB 3: TAXONOMY PALETTES & SUITE DRIFT ───────────────────────────────
+    // ── TAB 3: INTERACTIVE TAXONOMY PALETTE STUDIO & SUITE SYNC ──────────────
+
+    async commitActivePaletteSlots(nextSlots, { notice = "" } = {}) {
+      const clean = CommandCenterCore.normalizePaletteSlots(nextSlots);
+      await this.plugin.applyPaletteLocally(clean);
+      this.plugin.notifyCommandCenterChanged("palette-studio-edit");
+      if (notice) new Notice(notice);
+      this.render();
+    }
 
     renderPalettesTab(container, savedPalettes, driftInfo) {
       const topBar = container.createDiv({ cls: "tpt-cc-filter-bar" });
       const leftBtns = topBar.createDiv({ cls: "tpt-cc-btn-row" });
 
-      const savePalBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Save Active Palette" });
+      const newPalBtn = leftBtns.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: "✨ + New / Build Palette",
+      });
+      setObsTip(newPalBtn, "Create a new custom or compact purpose-built palette right inside Palette Studio");
+      newPalBtn.addEventListener("click", () => {
+        this.showNewPaletteBar = !this.showNewPaletteBar;
+        if (this.showNewPaletteBar) this.showSavePaletteBar = false;
+        this.render();
+      });
+
+      const savePalBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "💾 Save Active Palette" });
+      setObsTip(savePalBtn, "Save a snapshot of your current Active Codebook into the Saved Palettes list");
       savePalBtn.addEventListener("click", () => {
         this.showSavePaletteBar = !this.showSavePaletteBar;
+        if (this.showSavePaletteBar) this.showNewPaletteBar = false;
         this.render();
       });
 
       const broadcastAllBtn = leftBtns.createEl("button", {
+        type: "button",
         cls: "mod-cta tpt-cc-mini-btn",
         text: "Broadcast Active Palette → Suite",
       });
-      setObsTip(broadcastAllBtn, "Push active 9-slot semantic palette atomically to Note-Taker, PDF Triage, Constellation & registered suite plugins");
+      setObsTip(broadcastAllBtn, "Push active color palette (including custom order & parked swatches) atomically to Note-Taker, PDF Triage & Constellation");
       broadcastAllBtn.addEventListener("click", async () => {
         const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
-        new Notice(`🎨 Broadcast 9-slot taxonomy palette to ${n} suite plugin(s).`);
+        new Notice(`🎨 Broadcast active taxonomy palette to ${n} suite plugin(s).`);
         this.render();
       });
 
-      const expMdBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .md" });
+      const expMdBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Export .md" });
       expMdBtn.addEventListener("click", () => this.plugin.exportPaletteCodebookMarkdown({ openAfter: true }));
 
-      const expQdcBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .qdc" });
+      const expQdcBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Export .qdc" });
       expQdcBtn.addEventListener("click", () => this.plugin.exportRefiQdaCodebookQdc());
 
-      const copyJsonBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Copy .json" });
+      const copyJsonBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Copy .json" });
       copyJsonBtn.addEventListener("click", () => this.plugin.copyPaletteJson());
+
+      // 1-Click Undo Delete Banner for Saved Palettes
+      if (this.deletedPaletteUndo && this.deletedPaletteUndo.palette) {
+        const undoBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-undo-banner" });
+        const undoLeft = undoBar.createDiv({ cls: "tpt-cc-title-line" });
+        undoLeft.createEl("strong", { text: `🗑️ Deleted saved palette “${this.deletedPaletteUndo.palette.name}”` });
+        undoLeft.createSpan({ cls: "tpt-cc-muted", text: " — Recover it in 1 click:" });
+        const undoBtns = undoBar.createDiv({ cls: "tpt-cc-btn-row" });
+        const undoBtn = undoBtns.createEl("button", {
+          type: "button",
+          cls: "mod-cta tpt-cc-mini-btn",
+          text: "↩ Undo Delete",
+        });
+        undoBtn.addEventListener("click", async () => {
+          const restored = this.deletedPaletteUndo.palette;
+          this.plugin.settings.savedPalettes = CommandCenterCore.upsertSavedPalette(
+            this.plugin.settings.savedPalettes,
+            restored
+          );
+          this.deletedPaletteUndo = null;
+          await this.plugin.saveSettings();
+          new Notice(`↩ Restored saved palette “${restored.name}”.`);
+          this.render();
+        });
+        const dismissUndo = undoBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Dismiss" });
+        dismissUndo.addEventListener("click", () => {
+          this.deletedPaletteUndo = null;
+          this.render();
+        });
+      }
+
+      // Inline New / Build Custom Palette Builder Bar
+      if (this.showNewPaletteBar) {
+        const bar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-new-palette-bar" });
+        bar.createDiv({
+          cls: "tpt-cc-field-label",
+          text: "✨ Build New Custom Palette (saves & activates immediately for inline editing below)",
+        });
+        const row = bar.createDiv({ cls: "tpt-cc-save-bar" });
+        const nameIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input",
+          placeholder: "New Palette name (e.g., Dissertation 5-Color Coding)",
+        });
+        const templateSel = row.createEl("select", { cls: "dropdown" });
+        for (const [val, lbl] of [
+          ["clone", "Start from Active Codebook"],
+          ["default9", "Academic 9-Slot Defaults"],
+          ["compact5", "Purpose-Built 5-Slot (4 parked)"],
+          ["minimal4", "Minimal 4-Slot (5 parked)"],
+        ]) {
+          templateSel.createEl("option", { value: val, text: lbl });
+        }
+        const descIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-flex-grow",
+          placeholder: "Optional purpose / study note…",
+        });
+        const buildBtn = row.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "Create & Edit" });
+        buildBtn.addEventListener("click", async () => {
+          const name = String(nameIn.value || "").trim();
+          if (!name) {
+            new Notice("Give your new custom palette a title first.");
+            return;
+          }
+          const tpl = templateSel.value;
+          const activeTaxNow = this.plugin.resolveActiveTaxonomy();
+          let baseSlots =
+            tpl === "clone"
+              ? CommandCenterCore.normalizePaletteSlots(activeTaxNow.slots)
+              : CommandCenterCore.normalizePaletteSlots(CommandCenterCore.DEFAULT_SLOTS);
+          if (tpl === "compact5") {
+            baseSlots = baseSlots.map((s, i) => Object.assign({}, s, { enabled: i < 5 }));
+          } else if (tpl === "minimal4") {
+            baseSlots = baseSlots.map((s, i) => Object.assign({}, s, { enabled: i < 4 }));
+          }
+          this.plugin.settings.savedPalettes = CommandCenterCore.upsertSavedPalette(
+            this.plugin.settings.savedPalettes,
+            { name, description: descIn.value, slots: baseSlots }
+          );
+          await this.plugin.applyPaletteLocally(baseSlots);
+          await this.plugin.saveSettings();
+          this.showNewPaletteBar = false;
+          new Notice(`✨ Created & activated custom palette “${name}” — edit colors, names, keywords & order below.`);
+          this.render();
+        });
+        const cancelNew = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Cancel" });
+        cancelNew.addEventListener("click", () => {
+          this.showNewPaletteBar = false;
+          this.render();
+        });
+      }
 
       if (this.showSavePaletteBar) {
         const bar = container.createDiv({ cls: "tpt-cc-callout" });
@@ -2113,7 +2568,7 @@ function createCommandCenterViewClass(deps) {
           cls: "tpt-cc-input tpt-cc-flex-grow",
           placeholder: "Optional notes…",
         });
-        const okBtn = row.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Palette" });
+        const okBtn = row.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "Save Palette" });
         okBtn.addEventListener("click", async () => {
           const name = String(nameIn.value || "").trim();
           if (!name) {
@@ -2130,9 +2585,15 @@ function createCommandCenterViewClass(deps) {
           new Notice(`🎨 Saved named palette “${name}”.`);
           this.render();
         });
+        const cancelSave = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Cancel" });
+        cancelSave.addEventListener("click", () => {
+          this.showSavePaletteBar = false;
+          this.render();
+        });
       }
 
       const activeTax = this.plugin.resolveActiveTaxonomy();
+      const activeNormSlots = CommandCenterCore.normalizePaletteSlots(activeTax.slots);
       const peers = this.plugin.getSuitePalettePeers();
 
       const paletteRows = [
@@ -2140,7 +2601,7 @@ function createCommandCenterViewClass(deps) {
           id: "__active__",
           name: "Active Workspace Palette",
           description: `Source: ${activeTax.source}`,
-          slots: activeTax.slots,
+          slots: activeNormSlots,
           isActive: true,
         },
         ...savedPalettes.map((p) => Object.assign({}, p, { isActive: false })),
@@ -2149,7 +2610,7 @@ function createCommandCenterViewClass(deps) {
       const wrap = container.createDiv({ cls: "tpt-cc-table-wrap" });
       const table = wrap.createEl("table", { cls: "tpt-cc-table" });
       const hr = table.createEl("thead").createEl("tr");
-      hr.createEl("th", { text: "Palette (9-Color Ribbon)" });
+      hr.createEl("th", { text: "Palette (Active Color Ribbon)" });
       for (const peer of peers) {
         hr.createEl("th", { text: peer.name });
       }
@@ -2158,20 +2619,24 @@ function createCommandCenterViewClass(deps) {
       const tbody = table.createEl("tbody");
       for (const row of paletteRows) {
         const tr = tbody.createEl("tr");
-        const rowDrift = CommandCenterCore.computeSuitePaletteDrift(row.slots, peers);
+        const rowSlots = CommandCenterCore.normalizePaletteSlots(row.slots);
+        const rowActiveCount = rowSlots.filter((s) => s.enabled !== false).length;
+        const rowDrift = CommandCenterCore.computeSuitePaletteDrift(rowSlots, peers);
 
         const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const tl = metaTd.createDiv({ cls: "tpt-cc-title-line" });
         tl.createSpan({ cls: "tpt-cc-item-name", text: row.name });
         if (row.isActive) {
-          tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "Active" });
+          tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: `Active (${rowActiveCount}/9)` });
+        } else {
+          tl.createSpan({ cls: "tpt-cc-item-id", text: `${rowActiveCount} active` });
         }
         if (rowDrift.driftedCount > 0) {
           const dd = tl.createSpan({ cls: "tpt-cc-dot-drift" });
           setObsTip(dd, `${rowDrift.driftedCount} installed suite plugin(s) differ from this palette`);
         }
         const ribLine = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
-        this.makeDotRibbon(ribLine, row.slots);
+        this.makeDotRibbon(ribLine, rowSlots.filter((s) => s.enabled !== false));
 
         for (const peerRes of rowDrift.peers) {
           const td = tr.createEl("td", { cls: "tpt-cc-status-cell" });
@@ -2181,6 +2646,7 @@ function createCommandCenterViewClass(deps) {
             td.createSpan({ cls: "tpt-cc-cell-pill is-ok", text: "✓ Synced" });
           } else {
             const btn = td.createEl("button", {
+              type: "button",
               cls: "tpt-cc-cell-pill is-outdated",
               text: `↻ Drift (${peerRes.driftedSlots.length})`,
             });
@@ -2189,7 +2655,7 @@ function createCommandCenterViewClass(deps) {
               `Differs on slot(s): ${peerRes.driftedSlots.join(", ")}. Click to push this palette to ${peerRes.name}.`
             );
             btn.addEventListener("click", async () => {
-              await this.plugin.broadcastPaletteToSuite(row.slots, { targetPluginId: peerRes.id });
+              await this.plugin.broadcastPaletteToSuite(rowSlots, { targetPluginId: peerRes.id });
               new Notice(`Synced palette to ${peerRes.name}.`);
               this.render();
             });
@@ -2199,41 +2665,353 @@ function createCommandCenterViewClass(deps) {
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
-        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        const bBtn = actRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Make active and push to all installed Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
-          const n = await this.plugin.broadcastPaletteToSuite(row.slots);
+          const n = await this.plugin.broadcastPaletteToSuite(rowSlots);
           new Notice(`🎨 Broadcast “${row.name}” across ${n} suite plugin(s).`);
           this.render();
         });
 
         if (!row.isActive) {
-          const delBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-danger", text: "×" });
+          const loadBtn = actRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Edit" });
+          setObsTip(loadBtn, `Load “${row.name}” into the Active Codebook editor below`);
+          loadBtn.addEventListener("click", async () => {
+            await this.commitActivePaletteSlots(rowSlots, {
+              notice: `🎨 Loaded “${row.name}” into Active Codebook Studio below.`,
+            });
+          });
+
+          const delBtn = actRow.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+            text: "×",
+          });
+          setObsTip(delBtn, `Delete saved palette “${row.name}” (1-click ↩ Undo Delete available)`);
           delBtn.addEventListener("click", async () => {
+            this.deletedPaletteUndo = {
+              palette: JSON.parse(JSON.stringify(row)),
+              deletedAt: Date.now(),
+            };
             this.plugin.settings.savedPalettes = CommandCenterCore.removeSavedPalette(
               this.plugin.settings.savedPalettes,
               row.id
             );
             await this.plugin.saveSettings();
+            new Notice(`Deleted saved palette “${row.name}” — click ↩ Undo Delete to restore.`);
             this.render();
           });
         }
       }
 
-      // Live 9-slot codebook preview table
-      const det = container.createEl("details", { cls: "tpt-cc-snapshots-tray tpt-cc-mt-12" });
-      det.open = true;
-      det.createEl("summary", { text: "Active 9-Slot Codebook Reference" });
-      const slotGrid = det.createDiv({ cls: "tpt-cc-slot-grid" });
-      for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
-        const card = slotGrid.createDiv({ cls: "tpt-cc-slot-card" });
-        const top = card.createDiv({ cls: "tpt-cc-title-line" });
-        this.makeDotEl(top, s.hex);
-        top.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
-        top.createSpan({ cls: "tpt-cc-item-name", text: s.name });
-        top.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
-        card.createDiv({ cls: "tpt-cc-item-desc", text: s.label || "—" });
+      // ── Interactive Active Codebook Studio + Left Parked Swatches Tray ─────
+      const activeSlots = activeNormSlots.filter((s) => s.enabled !== false);
+      const parkedSlots = activeNormSlots.filter((s) => s.enabled === false);
+
+      const studioWrap = container.createDiv({ cls: "tpt-cc-palette-studio-wrap tpt-cc-mt-12" });
+      const studioHead = studioWrap.createDiv({ cls: "tpt-cc-palette-studio-head" });
+      const shLeft = studioHead.createDiv({ cls: "tpt-cc-title-line" });
+      shLeft.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: `Active Codebook Studio (${activeSlots.length} Active${parkedSlots.length ? ` · ${parkedSlots.length} Parked` : ""})`,
+      });
+      shLeft.createSpan({
+        cls: "tpt-cc-muted",
+        text: "Click any dot for color picker · Click Name or Keywords to edit inline · Drag cards to reorder or park on left",
+      });
+      const shRight = studioHead.createDiv({ cls: "tpt-cc-btn-row" });
+      if (parkedSlots.length > 0) {
+        const restoreAllBtn = shRight.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: `↺ Restore All (${parkedSlots.length})`,
+        });
+        setObsTip(restoreAllBtn, "Move all parked swatches back into the Active Codebook");
+        restoreAllBtn.addEventListener("click", async () => {
+          const allOn = activeNormSlots.map((s) => Object.assign({}, s, { enabled: true }));
+          await this.commitActivePaletteSlots(allOn, { notice: "↺ Restored all 9 swatches to Active Codebook." });
+        });
       }
+
+      const studioGrid = studioWrap.createDiv({ cls: "tpt-cc-palette-studio-layout" });
+
+      // LEFT: Parked Swatches Dropzone & Restore Tray
+      const parkedTray = studioGrid.createDiv({
+        cls: `tpt-cc-parked-tray${parkedSlots.length ? " has-parked" : ""}`,
+      });
+      const ptHead = parkedTray.createDiv({ cls: "tpt-cc-parked-head" });
+      ptHead.createSpan({ cls: "tpt-cc-field-label", text: `🅿️ Parked Swatches (${parkedSlots.length})` });
+      parkedTray.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        parkedTray.addClass("is-drag-over");
+      });
+      parkedTray.addEventListener("dragleave", () => parkedTray.removeClass("is-drag-over"));
+      parkedTray.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        parkedTray.removeClass("is-drag-over");
+        const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+        this.draggingSlotNum = "";
+        if (!fromNum) return;
+        const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, fromNum, false);
+        if (!res.changed && res.reason) {
+          new Notice(res.reason);
+          return;
+        }
+        if (res.changed) {
+          await this.commitActivePaletteSlots(res.slots, { notice: `🅿️ Parked Slot ${fromNum} — drag it back anytime.` });
+        }
+      });
+
+      if (!parkedSlots.length) {
+        parkedTray.createDiv({
+          cls: "tpt-cc-parked-empty",
+          text: "Drag any card here (or click × on a card) to build a smaller purpose-built palette. Drag parked swatches back right anytime.",
+        });
+      } else {
+        const ptList = parkedTray.createDiv({ cls: "tpt-cc-parked-list" });
+        for (const ps of parkedSlots) {
+          const chip = ptList.createDiv({ cls: "tpt-cc-parked-card", attr: { draggable: "true" } });
+          setCssVar(chip, "--tpt-cc-dot-color", ps.hex);
+          chip.addEventListener("dragstart", (ev) => {
+            this.draggingSlotNum = ps.num;
+            chip.addClass("is-dragging");
+            try { ev.dataTransfer?.setData("text/plain", ps.num); } catch (_) {}
+          });
+          chip.addEventListener("dragend", () => {
+            chip.removeClass("is-dragging");
+            this.draggingSlotNum = "";
+          });
+
+          const pTop = chip.createDiv({ cls: "tpt-cc-parked-row" });
+          this.makeDotEl(pTop, ps.hex);
+          pTop.createSpan({ cls: "tpt-cc-item-name", text: ps.name });
+          const addBackBtn = pTop.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-parked-restore",
+            text: "+ Add",
+          });
+          setObsTip(addBackBtn, `Restore “${ps.name}” back into the Active Codebook (or drag it over)`);
+          addBackBtn.addEventListener("click", async () => {
+            const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, ps.num, true);
+            if (res.changed) {
+              await this.commitActivePaletteSlots(res.slots, { notice: `✓ Restored “${ps.name}” to Active Codebook.` });
+            }
+          });
+          if (ps.label) {
+            chip.createDiv({ cls: "tpt-cc-parked-sub", text: ps.label });
+          }
+        }
+      }
+
+      // RIGHT: Active Interactive Codebook Cards Grid (Drag-to-Reorder + Drag-in from Parked + Inline Click-to-Edit!)
+      const slotGrid = studioGrid.createDiv({ cls: "tpt-cc-slot-grid tpt-cc-interactive-slot-grid" });
+      slotGrid.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        slotGrid.addClass("is-grid-drop-active");
+      });
+      slotGrid.addEventListener("dragleave", (ev) => {
+        if (!slotGrid.contains(ev.relatedTarget)) slotGrid.removeClass("is-grid-drop-active");
+      });
+      slotGrid.addEventListener("drop", async (ev) => {
+        slotGrid.removeClass("is-grid-drop-active");
+        // Only handle drops directly onto empty grid space (card-level drop handles positional insertion)
+        if (ev.target && ev.target.closest && ev.target.closest(".tpt-cc-slot-card")) return;
+        ev.preventDefault();
+        const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+        this.draggingSlotNum = "";
+        if (!fromNum) return;
+        const srcSlot = activeNormSlots.find((x) => x.num === fromNum);
+        if (srcSlot && srcSlot.enabled === false) {
+          const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, fromNum, true);
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: `✓ Restored “${srcSlot.name}” to Active Codebook.` });
+          }
+        }
+      });
+
+      activeSlots.forEach((s, activeIdx) => {
+        const card = slotGrid.createDiv({
+          cls: "tpt-cc-slot-card tpt-cc-interactive-slot-card",
+          attr: { draggable: "true" },
+        });
+        setCssVar(card, "--tpt-cc-slot-accent", s.hex);
+
+        card.addEventListener("dragstart", (ev) => {
+          if (ev.target && ["INPUT", "TEXTAREA"].includes(ev.target.tagName)) {
+            ev.preventDefault();
+            return;
+          }
+          this.draggingSlotNum = s.num;
+          card.addClass("is-dragging");
+          try { ev.dataTransfer?.setData("text/plain", s.num); } catch (_) {}
+        });
+        card.addEventListener("dragend", () => {
+          card.removeClass("is-dragging");
+          this.draggingSlotNum = "";
+        });
+        card.addEventListener("dragover", (ev) => {
+          ev.preventDefault();
+          if (this.draggingSlotNum && this.draggingSlotNum !== s.num) {
+            card.addClass("is-drag-over");
+          }
+        });
+        card.addEventListener("dragleave", () => card.removeClass("is-drag-over"));
+        card.addEventListener("drop", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          card.removeClass("is-drag-over");
+          const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+          this.draggingSlotNum = "";
+          if (!fromNum || fromNum === s.num) return;
+          const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, fromNum, s.num, { forceEnable: true });
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: "🎨 Updated Active Codebook order (Alt+1..9 synced)." });
+          }
+        });
+
+        const top = card.createDiv({ cls: "tpt-cc-slot-card-top" });
+        const topLeft = top.createDiv({ cls: "tpt-cc-title-line" });
+
+        const grip = topLeft.createSpan({ cls: "tpt-cc-drag-grip", text: "⋮⋮" });
+        setObsTip(grip, "Drag card to reorder palette slots (or drag to Parked Swatches on the left)");
+
+        // Clickable true-color dot with native <input type="color"> picker
+        const dotLabel = topLeft.createEl("label", { cls: "tpt-cc-color-dot-picker" });
+        setObsTip(dotLabel, `Click to pick a custom color for Slot ${s.num} (${s.hex})`);
+        this.makeDotEl(dotLabel, s.hex, "tpt-cc-dot-lg");
+        const colorIn = dotLabel.createEl("input", {
+          type: "color",
+          cls: "tpt-cc-sr-color-input",
+        });
+        colorIn.value = CommandCenterCore.validHex(s.hex, "#FFD400");
+        colorIn.addEventListener("change", async () => {
+          const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { hex: colorIn.value });
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots);
+          }
+        });
+
+        topLeft.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
+
+        // Inline Click-to-Edit Name
+        const isEditingName = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "name";
+        if (isEditingName) {
+          const nameIn = topLeft.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-input tpt-cc-slot-inline-input",
+            value: s.name,
+          });
+          const commitName = async () => {
+            const val = String(nameIn.value || "").trim();
+            this.editingSlotTarget = null;
+            if (val && val !== s.name) {
+              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
+              if (res.changed) {
+                await this.commitActivePaletteSlots(res.slots);
+                return;
+              }
+            }
+            this.render();
+          };
+          nameIn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); commitName(); }
+            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
+          });
+          nameIn.addEventListener("blur", commitName);
+          setTimeout(() => { nameIn.focus(); nameIn.select(); }, 10);
+        } else {
+          const nameSpan = topLeft.createSpan({ cls: "tpt-cc-item-name tpt-cc-editable-text", text: s.name });
+          setObsTip(nameSpan, "Click to rename this color slot inline");
+          nameSpan.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.editingSlotTarget = { num: s.num, field: "name" };
+            this.render();
+          });
+        }
+
+        topLeft.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
+
+        // Top-right micro controls: ← / → reorder & × Park Swatch
+        const cardTools = top.createDiv({ cls: "tpt-cc-slot-card-tools" });
+        if (activeIdx > 0) {
+          const prevSlot = activeSlots[activeIdx - 1];
+          const mvL = cardTools.createEl("button", { type: "button", cls: "tpt-cc-slot-micro-btn", text: "←" });
+          setObsTip(mvL, "Move slot earlier");
+          mvL.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, s.num, prevSlot.num);
+            if (res.changed) await this.commitActivePaletteSlots(res.slots);
+          });
+        }
+        if (activeIdx < activeSlots.length - 1) {
+          const nextSlot = activeSlots[activeIdx + 1];
+          const mvR = cardTools.createEl("button", { type: "button", cls: "tpt-cc-slot-micro-btn", text: "→" });
+          setObsTip(mvR, "Move slot later");
+          mvR.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, nextSlot.num, s.num);
+            if (res.changed) await this.commitActivePaletteSlots(res.slots);
+          });
+        }
+        const parkBtn = cardTools.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-slot-micro-btn is-park",
+          text: "×",
+        });
+        setObsTip(parkBtn, `Remove “${s.name}” from active codebook into Parked Swatches on the left`);
+        parkBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, s.num, false);
+          if (!res.changed && res.reason) {
+            new Notice(res.reason);
+            return;
+          }
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: `🅿️ Parked “${s.name}” on the left tray — drag back anytime.` });
+          }
+        });
+
+        // Inline Click-to-Edit Semantic Meaning / Keywords
+        const isEditingLabel = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "label";
+        if (isEditingLabel) {
+          const lblIn = card.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-input tpt-cc-slot-inline-desc",
+            placeholder: "Type keywords or semantic meaning (e.g., Main thesis, core claim, key terms)…",
+            value: s.label || "",
+          });
+          const commitLabel = async () => {
+            const val = String(lblIn.value || "").trim();
+            this.editingSlotTarget = null;
+            if (val !== (s.label || "")) {
+              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { label: val });
+              if (res.changed) {
+                await this.commitActivePaletteSlots(res.slots);
+                return;
+              }
+            }
+            this.render();
+          };
+          lblIn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); commitLabel(); }
+            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
+          });
+          lblIn.addEventListener("blur", commitLabel);
+          setTimeout(() => { lblIn.focus(); lblIn.setSelectionRange(lblIn.value.length, lblIn.value.length); }, 10);
+        } else {
+          const descEl = card.createDiv({
+            cls: "tpt-cc-item-desc tpt-cc-editable-desc",
+            text: s.label || "+ Click to add keywords or semantic meaning…",
+          });
+          setObsTip(descEl, "Click directly inside this card to add or edit keywords / semantic meaning");
+          descEl.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.editingSlotTarget = { num: s.num, field: "label" };
+            this.render();
+          });
+        }
+      });
+
       void driftInfo;
     }
 
@@ -2837,10 +3615,16 @@ function createCommandCenterViewClass(deps) {
       const zCls =
         this.zoteroPing.status === "online"
           ? "tpt-cc-badge tpt-cc-badge-ok"
-          : this.zoteroPing.status === "offline"
+          : this.zoteroPing.status === "limited" || this.zoteroPing.status === "offline"
           ? "tpt-cc-badge tpt-cc-badge-warn"
           : "tpt-cc-badge";
-      zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      const zBadge = zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      if (this.zoteroPing.status === "limited") {
+        setObsTip(
+          zBadge,
+          "Zotero Desktop IS running on port 23119! To unlock live item search, enable 'Allow other applications on this computer to communicate with Zotero' under Zotero → Settings → Advanced."
+        );
+      }
       const pingBtn = zBar.createEl("button", { cls: "tpt-cc-mini-btn", text: "↻ Re-Ping" });
       pingBtn.addEventListener("click", () => this.runZoteroPing());
 
@@ -3364,28 +4148,32 @@ function createCommandCenterViewClass(deps) {
 
       const deckBody = deck.createDiv({ cls: "tpt-cc-analytics-body" });
 
-      // Live KPI Strip
+      // Live KPI Strip (subtle colored top accents for scannability without clutter)
       const kpiGrid = deckBody.createDiv({ cls: "tpt-cc-kpi-grid" });
       const kpiCards = [
         {
           label: "Papers Triaged",
           value: String(stats.totalPapers),
           sub: `🔥 T1: ${stats.tier1Count} · ⚡ T2: ${stats.tier2Count} · 💤 T3: ${stats.tier3Count}`,
+          tone: "is-kpi-blue",
         },
         {
           label: "Verified Passages",
           value: String(stats.totalPassages),
           sub: `Avg ${stats.avgPassagesPerPaper} passages / paper`,
+          tone: "is-kpi-amber",
         },
         {
           label: "Self-Audit Health",
           value: `${stats.auditHealthyPct}%`,
           sub: stats.auditCheckedCount > 0 ? `${stats.auditHealthyCount}/${stats.auditCheckedCount} audited clean` : "Verbatim text-layer anchored",
+          tone: "is-kpi-green",
         },
         {
           label: "Objective Saturation",
           value: `${stats.saturationPortfolio?.avgSaturationPct || 0}%`,
           sub: `${stats.saturationPortfolio?.saturatedCount || 0} sat · ${stats.saturationPortfolio?.growingCount || 0} growing · ${stats.saturationPortfolio?.gapCount || 0} gap`,
+          tone: "is-kpi-purple",
         },
         {
           label: "Author Diversity (N_eff)",
@@ -3396,23 +4184,27 @@ function createCommandCenterViewClass(deps) {
                 ? `Echo risk (<5.0 · ${ac.uniqueAuthors} voices)`
                 : `Healthy (${ac.uniqueAuthors} distinct voices)`
               : "Add @citekey / author metadata",
+          tone: "is-kpi-pink",
         },
       ];
       for (const kc of kpiCards) {
-        const c = kpiGrid.createDiv({ cls: "tpt-cc-kpi-card" });
+        const c = kpiGrid.createDiv({ cls: `tpt-cc-kpi-card ${kc.tone}` });
         c.createDiv({ cls: "tpt-cc-kpi-label", text: kc.label });
         c.createDiv({ cls: "tpt-cc-kpi-val", text: kc.value });
         c.createDiv({ cls: "tpt-cc-kpi-sub", text: kc.sub });
       }
 
-      // 8-Chart Pill Selector Bar
-      const galleryNav = deckBody.createDiv({ cls: "tpt-cc-chart-gallery-bar" });
-      const chartPills = galleryNav.createDiv({ cls: "tpt-cc-pill-group tpt-cc-chart-pills" });
+      // Prominent Segmented Chart View Mode Tabs (unmistakably reads as Chart Pages/Views)
+      const galleryNav = deckBody.createDiv({ cls: "tpt-cc-chart-tabs-shell" });
+      galleryNav.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "CHART VIEWS" });
+      const chartPills = galleryNav.createDiv({ cls: "tpt-cc-chart-tabs", attr: { role: "tablist" } });
       for (const ch of CommandCenterCore.ANALYTICS_CHARTS) {
+        const isAct = activeChartId === ch.id;
         const cBtn = chartPills.createEl("button", {
           type: "button",
-          cls: `tpt-cc-pill${activeChartId === ch.id ? " is-active" : ""}`,
+          cls: `tpt-cc-chart-tab${isAct ? " is-active" : ""}`,
           text: ch.shortLabel,
+          attr: { role: "tab", "aria-selected": isAct ? "true" : "false" },
         });
         setObsTip(cBtn, `${ch.title} — ${ch.caption}`);
         cBtn.addEventListener("click", () => {

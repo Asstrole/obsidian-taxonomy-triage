@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.19.0 · 2026-12-18
+
+- **🎛️ Command Center V2.1 — Bespoke Bento Page Headers, Interactive Palette Studio, Resizable Objectives Studio & Study Pack Toggle/Uninstall (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.19.0`):**
+  - **Bespoke Mini Bento SVG Page Headers + `? Visual Guide` on All 7 Tabs:** Every Command Center page (`Objectives`, `Study Packs`, `Palettes`, `Share & Diff`, `Cockpit`, `Assets & Stats`, `NotebookLM Studio`) now features a horizontal Bento-style pure-vector graphic banner, concise capability summary, and a **`? Visual Guide`** modal with an interactive visual workflow diagram.
+  - **Prominent Page Navigation Tabs & Quick Constellation Launcher:** Elevated the 7 top-level page tabs with crisp bottom-accent indicators clearly separated from header action buttons, and added a 1-click **`🌌 Constellation`** header button whenever `Taxonomy Constellation` is installed.
+  - **Vault-Fleet-Sync Pill Parity:** Restored exact bordered emerald status capsules and **dashed violet `+ Install` / `+ Apply` / `+ Save .md` capsules** across all Command Center tables.
+  - **Tab 1 Objectives & Authoring Studio Ergonomics:** Fixed Scaffold chip right-edge bleed (`flex-wrap: wrap`), stacked Row Actions cleanly into 2 compact rows, added a **draggable center splitter (`col-resize`)**, a **collapsible left table drawer (`◧`)**, a **Side-by-Side ↔ Stacked (`◫`/`⬓`) toggle**, and a **`⤢ Pop Out` standalone Authoring Modal**.
+  - **Tab 2 Study Packs Toggle / Uninstall & Undo Prominence:** Elevated Study Pack titles for stronger contrast; clicking green **`✓ Active`** on Palette or Objectives now cleanly **deactivates/toggles off** instead of re-installing with duplicate toasts; active packs switch **`Install Full Pack`** → **`✕ Uninstall Full Pack`**; and **`↩ Undo Last Install (N)`** sits prominently in Tab 2's toolbar.
+  - **Tab 3 Interactive Palette Studio & Left Parked Swatches Tray:** Added **`✨ + New / Build Palette`** (supporting 9-slot, 5-slot, or 4-slot starters), inline click-to-edit **Color Picker (`<input type="color">`)**, **Name**, and **Keywords/Meaning**, **drag-and-drop card reordering** (with `←`/`→` fallbacks), **delete-to-left `🅿️ Parked Swatches` tray** with drag-back-over restore for building purpose-built smaller palettes, hover tooltip on saved-palette delete (`×`), and a 1-click **`↩ Undo Delete`** banner.
+  - **Tab 6 Analytics Gallery Visual Upgrade:** Added subtle colored top accents to the 5 KPI cards and elevated the 8 chart selectors into a dedicated segmented **`CHART VIEWS`** tab bar.
+  - **Zotero Local API Health & Graceful Search Fallback:** Added `Zotero-Allowed-Request: 1` + `Zotero-API-Version: 3` headers and `/connector/ping` fallback so Cockpit accurately distinguishes *"Zotero Running — Enable Local API in Zotero Settings → Advanced"* from genuinely Offline; `Search & Attach Zotero Items` now gracefully falls back to Zotero-linked Vault literature notes with a calm info strip instead of flashing a red `net::ERR_EMPTY_RESPONSE` error.
+  - **Settings & Batch Modal Polish:** Fixed the 6 overflowing palette utility buttons in Settings with a clean full-width wrapping button bar; redesigned Batch Triage's Markdown preview into a spacious 2-column row (Options on the left, Live Style Preview on the right) plus a consistent **`👁` 7-second Hover Sample** icon beside `Density` matching Note-Taker's Zing bar.
+
 ## 1.18.2 · 2026-12-17
 
 - **🐛 Anthropic Claude `temperature` Compatibility Hotfix (`triage-core.js`, synced `cmp -s` with Zotero `v1.18.2` — fixes `Asstrole/zotero-taxonomy-triage#1`):**

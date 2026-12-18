@@ -16814,6 +16814,431 @@ const ResearcherCommandCenterCore = (() => {
     };
   }
 
+  /**
+   * Cleanly deactivates or uninstalls an active Study Pack (or its palette / objectives slice),
+   * automatically snapshotting the current state so deactivation is itself 1-click undoable.
+   */
+  function deactivateStudyPackWithSnapshot(currentState, pack, { scope = "full", snapshots = [], nowISO = "" } = {}) {
+    const normPack = normalizeStudyPack(pack);
+    if (!normPack) throw new Error("Invalid study pack to deactivate");
+    const curPalette = normalizePaletteSlots(currentState && (currentState.palette || currentState.slots));
+    const curObjectives = normalizeCommandCenterObjectives(
+      currentState && (currentState.objectives || currentState.researchProfiles)
+    );
+    const curBatch = normalizeBatchDefaults(currentState && currentState.batchDefaults);
+    const curActivePackId = String((currentState && currentState.activeStudyPackId) || "");
+
+    const { snapshots: nextSnapshots, snapshot } = pushWorkspaceSnapshot(
+      snapshots,
+      {
+        palette: curPalette,
+        objectives: curObjectives,
+        batchDefaults: curBatch,
+        activeStudyPackId: curActivePackId,
+      },
+      {
+        reason: `deactivate "${normPack.name}" (${scope})`,
+        nowISO,
+      }
+    );
+
+    const priorSnap = (Array.isArray(snapshots) ? snapshots : []).find(
+      (s) => s && typeof s.label === "string" && s.label.toLowerCase().includes(`install "${normPack.name.toLowerCase()}"`)
+    );
+
+    let nextPalette = curPalette;
+    if (scope === "full" || scope === "palette") {
+      if (priorSnap && Array.isArray(priorSnap.palette) && priorSnap.palette.length) {
+        nextPalette = normalizePaletteSlots(priorSnap.palette);
+      } else {
+        nextPalette = DEFAULT_SLOTS.map((d) => Object.assign({ enabled: true }, d));
+      }
+    }
+
+    let nextObjectives = curObjectives;
+    if (scope === "full" || scope === "objectives") {
+      const packObjIds = new Set((normPack.objectives || []).map((o) => String(o.id)));
+      const remaining = curObjectives.map((o) => {
+        if (!packObjIds.has(String(o.id))) return o;
+        return Object.assign({}, o, {
+          archived: true,
+          enabled: false,
+          enabledInBatch: false,
+          enabledInPreview: false,
+          enabledInConstellation: false,
+          updatedAt: nowIsoString(nowISO),
+        });
+      });
+      const hasAnyActive = remaining.some((o) => !o.archived);
+      if (!hasAnyActive && scope === "full" && priorSnap && Array.isArray(priorSnap.objectives)) {
+        const priorActive = normalizeCommandCenterObjectives(priorSnap.objectives).filter((o) => !o.archived);
+        if (priorActive.length > 0) {
+          const priorIds = new Set(priorActive.map((o) => String(o.id)));
+          const extraArchived = remaining.filter((o) => !priorIds.has(String(o.id)));
+          nextObjectives = [...priorActive, ...extraArchived];
+        } else {
+          nextObjectives = remaining;
+        }
+      } else {
+        nextObjectives = remaining;
+      }
+    }
+
+    const nextBatch =
+      scope === "full" && priorSnap && priorSnap.batchDefaults
+        ? normalizeBatchDefaults(priorSnap.batchDefaults)
+        : curBatch;
+
+    const nextActivePackId =
+      scope === "full" || curActivePackId === normPack.id
+        ? scope === "full" && priorSnap
+          ? String(priorSnap.activeStudyPackId || "")
+          : ""
+        : curActivePackId;
+
+    return {
+      state: {
+        palette: nextPalette,
+        objectives: nextObjectives,
+        batchDefaults: nextBatch,
+        activeStudyPackId: nextActivePackId,
+      },
+      snapshots: nextSnapshots,
+      snapshot,
+      deactivatedPack: normPack,
+      scope,
+      restoredFromPriorSnapshot: Boolean(priorSnap),
+    };
+  }
+
+  /**
+   * Re-indexes a 9-slot palette cleanly so slot numbers stay contiguous "1".."9"
+   * while preserving each slot's hex, name, label, and enabled/parked flag.
+   */
+  function reindexPaletteSlots(list) {
+    const base = Array.isArray(list) ? list.slice(0, 9) : [];
+    while (base.length < 9) {
+      const def = DEFAULT_SLOTS[base.length];
+      base.push(Object.assign({ enabled: true }, def));
+    }
+    return base.map((s, idx) => {
+      const num = String(idx + 1);
+      const def = DEFAULT_SLOTS[idx];
+      return {
+        num,
+        hex: validHex(s && s.hex, def.hex),
+        name: String((s && s.name) || def.name).trim() || def.name,
+        label: String(s && s.label !== undefined ? s.label : def.label).trim(),
+        mark: `hl-slot-${num}`,
+        enabled: s ? s.enabled !== false : true,
+      };
+    });
+  }
+
+  function setPaletteSlotEnabled(slots, slotNum, enabled) {
+    const norm = normalizePaletteSlots(slots);
+    const targetNum = String(slotNum || "").trim();
+    const activeCount = norm.filter((s) => s.enabled !== false).length;
+    if (!enabled && activeCount <= 1) {
+      const target = norm.find((s) => s.num === targetNum);
+      if (target && target.enabled !== false) {
+        return { slots: norm, changed: false, reason: "At least 1 active swatch must remain in the codebook." };
+      }
+    }
+    let changed = false;
+    const next = norm.map((s) => {
+      if (s.num !== targetNum) return Object.assign({}, s);
+      const nextEnabled = Boolean(enabled);
+      if (s.enabled !== nextEnabled) changed = true;
+      return Object.assign({}, s, { enabled: nextEnabled });
+    });
+    return { slots: next, changed, reason: "" };
+  }
+
+  function reorderPaletteSlots(slots, fromNum, toNum, { forceEnable = false } = {}) {
+    const norm = normalizePaletteSlots(slots).map((s) => Object.assign({}, s));
+    const fromIdx = norm.findIndex((s) => s.num === String(fromNum || "").trim());
+    if (fromIdx < 0) return { slots: norm, changed: false };
+    const [moved] = norm.splice(fromIdx, 1);
+    if (forceEnable) moved.enabled = true;
+    let toIdx = norm.findIndex((s) => s.num === String(toNum || "").trim());
+    if (toIdx < 0) toIdx = norm.length;
+    norm.splice(toIdx, 0, moved);
+    return { slots: reindexPaletteSlots(norm), changed: true };
+  }
+
+  function updatePaletteSlotFields(slots, slotNum, patch = {}) {
+    const norm = normalizePaletteSlots(slots);
+    const targetNum = String(slotNum || "").trim();
+    let changed = false;
+    const next = norm.map((s) => {
+      if (s.num !== targetNum) return Object.assign({}, s);
+      const out = Object.assign({}, s);
+      if (patch.hex !== undefined) {
+        const cleanHex = validHex(patch.hex, out.hex);
+        if (cleanHex !== out.hex) { out.hex = cleanHex; changed = true; }
+      }
+      if (patch.name !== undefined) {
+        const cleanName = String(patch.name || "").trim() || out.name;
+        if (cleanName !== out.name) { out.name = cleanName; changed = true; }
+      }
+      if (patch.label !== undefined) {
+        const cleanLabel = String(patch.label || "").trim();
+        if (cleanLabel !== out.label) { out.label = cleanLabel; changed = true; }
+      }
+      if (patch.enabled !== undefined) {
+        const nextEn = Boolean(patch.enabled);
+        if (nextEn !== out.enabled) { out.enabled = nextEn; changed = true; }
+      }
+      return out;
+    });
+    return { slots: next, changed };
+  }
+
+  // ── Command Center V2.1 Bespoke Bento Page Headers & Visual Tab Guides ─────
+
+  const COMMAND_CENTER_TAB_GUIDES = {
+    objectives: {
+      id: "objectives",
+      title: "Research Objectives & Authoring Studio",
+      kicker: "TRACK A LENS CONTROL",
+      accent: "#38bdf8",
+      summary: "Arm objectives across Batch Queue, Single Preview, and Constellation Track A — or author, scaffold, critique, and fork new lines of inquiry.",
+      guideHeadline: "How Research Objectives Power the Suite",
+      guideCards: [
+        { title: "1-Click Channel Arming", desc: "Toggle Batch Queue, Single Preview, and Constellation Track A pills live without leaving the matrix." },
+        { title: "Interactive AI Studio 2.0", desc: "Distill source notes into a full draft, click-cycle & pin a Fill-in-the-Blank Scaffold, run Diagnostic Critique, or fork Neoteric inversions." },
+        { title: "Flexible Workspace Split", desc: "Drag the center splitter, collapse the left matrix drawer, switch Split/Stack layouts, or Pop Out the Studio into a spacious authoring dialog." },
+      ],
+      quickTip: "Click any objective's Vault .md pill to sync standalone reloadable Markdown notes; hover Saturation pills to spot uncovered lenses.",
+    },
+    packs: {
+      id: "packs",
+      title: "Methodology & Study Packs",
+      kicker: "ATOMIC RESEARCH PROFILES",
+      accent: "#a78bfa",
+      summary: "Switch complete research setups — 9-slot color taxonomy, armed objectives, and batch defaults — in one click with automatic rollback snapshots.",
+      guideHeadline: "Managing Study & Discipline Packs",
+      guideCards: [
+        { title: "Install or Deactivate Cleanly", desc: "Click Install Full Pack to arm an entire discipline setup, or click Uninstall / green ✓ Active pills to deactivate back to your prior state." },
+        { title: "Built-In, Saved & Vault .md", desc: "Mix the 5 curated Academic Discipline Presets with your own custom Study Packs or colleague-shared .md files." },
+        { title: "Zero-Risk Undo Snapshots", desc: "Every install or deactivation auto-saves a rolling workspace snapshot — use ↩ Undo Last Install anytime." },
+      ],
+      quickTip: "Use Diff on any pack row to cherry-pick individual colors or objectives before committing.",
+    },
+    palettes: {
+      id: "palettes",
+      title: "Taxonomy Palette Studio & Suite Sync",
+      kicker: "UNIVERSAL TRUE-COLOR CODEBOOK",
+      accent: "#34d399",
+      summary: "Build custom or purpose-built smaller palettes, edit colors and keywords inline, drag cards to reorder, park unused swatches, and broadcast suite-wide.",
+      guideHeadline: "Visual Codebook Authoring & Sync",
+      guideCards: [
+        { title: "Inline Click-to-Edit & Color Picker", desc: "Click any card's swatch dot for a color picker, or click its Name or Keywords directly to edit in place." },
+        { title: "Drag Reorder & Parked Swatches", desc: "Drag cards to rearrange Alt+1..9 order; click × on any card to move it to the left Parked Swatches tray, then drag it back anytime." },
+        { title: "New Palette + 1-Click Broadcast", desc: "Create custom named palettes right here, recover deletions via ↩ Undo Delete, and Broadcast atomically to Note-Taker & Constellation." },
+      ],
+      quickTip: "Build lean 4- or 5-color study palettes by parking unneeded colors on the left — parked colors stay safely preserved for later.",
+    },
+    share: {
+      id: "share",
+      title: "Colleague Share Kit, Diff & Methods",
+      kicker: "PRIVACY-SCRUBBED COLLABORATION",
+      accent: "#f59e0b",
+      summary: "Bundle privacy-scrubbed .zip / .md / REFI-QDA (.qdc) colleague kits, cherry-pick co-author changes side-by-side, and copy publication-ready Methods prose.",
+      guideHeadline: "Transparent Reproducibility & Team Handoff",
+      guideCards: [
+        { title: "Zero-PII Colleague Bundles", desc: "Automatically strips local vault paths, user directories, and API keys before generating shareable .zip or OLED HTML handouts." },
+        { title: "Interactive Co-Author Diff", desc: "Drop or paste any colleague .md, .qdc, or JSON pack to compare slot-by-slot and merge only what you want." },
+        { title: "APA / PRISMA Methods Generator", desc: "Copy reproducible coding methodology & codebook transparency boilerplate straight into manuscripts." },
+      ],
+      quickTip: "All Share Kits include a self-contained START_HERE guide and dark-first OLED HTML codebook handout.",
+    },
+    cockpit: {
+      id: "cockpit",
+      title: "Suite Cockpit · Team & IRR",
+      kicker: "FLEET TELEMETRY & RELIABILITY",
+      accent: "#2ea8e5",
+      summary: "Monitor Zotero Desktop Local API status, suite-wide plugin versions & palette drift, multi-coder Cohen's/Fleiss' κ reliability, and Handyman diagnostics.",
+      guideHeadline: "Birds-Eye Suite Health & Team Coding",
+      guideCards: [
+        { title: "Live Zotero & Fleet Telemetry", desc: "Verifies Zotero 7 Local API reachability, detects Note-Taker / Triage / Constellation / Provenance versions, and repairs drift in 1 click." },
+        { title: "Inter-Rater Reliability (IRR)", desc: "Compute Cohen's κ and Fleiss' κ across #coder-ID notes or REFI-QDA exports, inspect confusion matrices, and adjudicate disagreements." },
+        { title: "Handyman's Workbench", desc: "Run 1-click diagnostics, fix malformed zotero:// URIs, and backfill frontmatter metadata across your vault." },
+      ],
+      quickTip: "If Zotero Desktop is running but shows a warning badge, enable Local API under Zotero → Settings → Advanced.",
+    },
+    assets: {
+      id: "assets",
+      title: "Research Assets & 8-Chart Analytics",
+      kicker: "PURE-VECTOR TELEMETRY & OUTPUT HUB",
+      accent: "#f472b6",
+      summary: "Explore 8 publication-grade pure-vector SVG/PDF analytics charts, compare versioned Triage runs, and bundle, archive, or clean superseded outputs.",
+      guideHeadline: "Analytics Gallery & Asset Lifecycle",
+      guideCards: [
+        { title: "8 Pure-Vector Charts & Posters", desc: "Switch seamlessly between Taxonomy Balance, PRISMA Funnel, Objective Saturation, Temporal Heatmap, Velocity, Author N_eff, IRR, and Executive One-Pager." },
+        { title: "SVG, PDF 1.4 & OLED Brief Export", desc: "Export crisp vector charts for slides or papers with dark OLED (#05070a) and print-ready Light themes." },
+        { title: "Run History & Superseded Cleanup", desc: "Group outputs by Study Run, re-synthesize with upgraded models, diff runs, and archive or bundle deliverables." },
+      ],
+      quickTip: "Use the Chart View Bar directly below the 5 KPI cards to switch chart modes without losing your filter state.",
+    },
+    notebooklm: {
+      id: "notebooklm",
+      title: "NotebookLM Grounded Prompt Studio",
+      kicker: "VERIFIED CITATION PACKETS",
+      accent: "#fbbf24",
+      summary: "Compile delta-synced source packets with [p. X | @citekey] page anchors and generate 10 academic NotebookLM prompts tailored to your armed objectives.",
+      guideHeadline: "Traceable Grounded Synthesis Workflow",
+      guideCards: [
+        { title: "Delta-Synced Source Packets", desc: "Tracks exactly which triaged papers have already been uploaded to NotebookLM so subsequent runs compile only new/changed items." },
+        { title: "10 Academic Prompt Templates", desc: "Generate tailored literature review, dialectical clash, theoretical framing, audio overview, and gap-audit prompts in 1 click." },
+        { title: "Unbroken Page Provenance", desc: "Preserves [p. X | @citekey] anchors end-to-end so every NotebookLM synthesis claim traces straight back to exact PDF pages." },
+      ],
+      quickTip: "Mark your packet synced in the ledger only after uploading or pasting it into Google NotebookLM.",
+    },
+  };
+
+  function renderTabBentoBannerSVG(tabId, { theme = "dark", variant = "banner" } = {}) {
+    const id = COMMAND_CENTER_TAB_GUIDES[tabId] ? tabId : "objectives";
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const cell2 = isLight ? "#f1f5f9" : "#162033";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const fg = isLight ? "#0f172a" : "#e2e8f0";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = COMMAND_CENTER_TAB_GUIDES[id].accent || "#38bdf8";
+    const w = variant === "guide" ? 480 : 144;
+    const h = variant === "guide" ? 120 : 62;
+
+    const wrapSvgWords = (str, maxChars, maxLines) => {
+      const words = String(str || "").trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = "";
+      for (const word of words) {
+        const next = cur ? `${cur} ${word}` : word;
+        if (next.length <= maxChars || !cur) {
+          cur = next;
+        } else {
+          lines.push(cur);
+          cur = word;
+          if (lines.length >= maxLines) break;
+        }
+      }
+      if (cur && lines.length < maxLines) lines.push(cur);
+      if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length + 2) {
+        lines[maxLines - 1] = lines[maxLines - 1].slice(0, Math.max(4, maxChars - 1)).replace(/[,;:.-\s]+$/, "") + "…";
+      }
+      return lines;
+    };
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escapeHtml(COMMAND_CENTER_TAB_GUIDES[id].title)} graphic">`,
+      `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+    ];
+
+    if (variant === "banner") {
+      if (id === "objectives") {
+        parts.push(`<rect x="6" y="6" width="60" height="50" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="13" cy="15" r="3" fill="#FFD400"/><rect x="19" y="13" width="24" height="4" rx="2" fill="${fg}" opacity="0.8"/><rect x="46" y="12.5" width="16" height="5" rx="2.5" fill="#10b981" opacity="0.3" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<circle cx="13" cy="27" r="3" fill="#38bdf8"/><rect x="19" y="25" width="21" height="4" rx="2" fill="${muted}" opacity="0.75"/><rect x="46" y="24.5" width="16" height="5" rx="2.5" fill="#10b981" opacity="0.3" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<circle cx="13" cy="39" r="3" fill="#a78bfa"/><rect x="19" y="37" width="23" height="4" rx="2" fill="${muted}" opacity="0.6"/><rect x="46" y="36.5" width="16" height="5" rx="2.5" fill="none" stroke="#a78bfa" stroke-width="0.8" stroke-dasharray="2 1.5"/>`);
+        parts.push(`<line x1="70" y1="10" x2="70" y2="52" stroke="${acc}" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>`);
+        parts.push(`<rect x="74" y="6" width="64" height="50" rx="6" fill="${cell2}" stroke="${acc}" stroke-opacity="0.55"/>`);
+        parts.push(`<rect x="80" y="12" width="28" height="4" rx="2" fill="${acc}"/><rect x="80" y="20" width="52" height="10" rx="4" fill="${cell}" stroke="${acc}" stroke-opacity="0.45"/><rect x="84" y="23" width="20" height="4" rx="2" fill="${acc}" opacity="0.55"/><rect x="108" y="23" width="18" height="4" rx="2" fill="#34d399" opacity="0.55"/>`);
+        parts.push(`<rect x="80" y="35" width="22" height="5" rx="2.5" fill="#a78bfa" opacity="0.35"/><rect x="106" y="35" width="24" height="5" rx="2.5" fill="#34d399" opacity="0.35"/><rect x="80" y="44" width="46" height="4" rx="2" fill="${muted}" opacity="0.45"/>`);
+      } else if (id === "packs") {
+        parts.push(`<rect x="10" y="10" width="76" height="44" rx="6" fill="${cell2}" stroke="${stroke}" opacity="0.7"/>`);
+        parts.push(`<rect x="6" y="6" width="76" height="44" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.65"/>`);
+        parts.push(`<rect x="13" y="13" width="40" height="5" rx="2.5" fill="${acc}"/><rect x="13" y="22" width="56" height="3.5" rx="1.75" fill="${muted}" opacity="0.6"/>`);
+        const dots = ["#FFD400", "#FF6666", "#2EA8E5", "#5FB236", "#A28AE5", "#F19837", "#EC4899", "#2DD4BF", "#E2E8F0"];
+        dots.forEach((c, i) => parts.push(`<circle cx="${16 + i * 7.2}" cy="34" r="2.5" fill="${c}"/>`));
+        parts.push(`<rect x="13" y="41" width="24" height="4.5" rx="2.2" fill="#10b981" opacity="0.35" stroke="#34d399" stroke-width="0.7"/>`);
+        parts.push(`<rect x="92" y="6" width="46" height="23" rx="6" fill="${cell}" stroke="#34d399" stroke-opacity="0.55"/>`);
+        parts.push(`<rect x="99" y="14" width="32" height="6" rx="3" fill="#10b981" opacity="0.28" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<rect x="92" y="33" width="46" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<path d="M107 47 C107 41 123 41 123 47" fill="none" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/><path d="M104 44 L107 48 L111 45" fill="none" stroke="${acc}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else if (id === "palettes") {
+        parts.push(`<rect x="6" y="6" width="28" height="50" rx="6" fill="${cell2}" stroke="${stroke}" stroke-dasharray="3 2"/>`);
+        parts.push(`<circle cx="20" cy="18" r="4" fill="#A28AE5" opacity="0.7"/><circle cx="20" cy="31" r="4" fill="#F19837" opacity="0.7"/><circle cx="20" cy="44" r="4" fill="#2DD4BF" opacity="0.7"/>`);
+        parts.push(`<path d="M35 31 L42 31" stroke="${acc}" stroke-width="1.5" stroke-linecap="round"/>`);
+        const gridCols = ["#FFD400", "#FF6666", "#2EA8E5", "#5FB236", "#EC4899", "#F59E0B", "#38BDF8", "#A78BFA", "#F8FAFC"];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const gx = 45 + c * 31;
+            const gy = 6 + r * 17;
+            const col = gridCols[r * 3 + c];
+            parts.push(`<rect x="${gx}" y="${gy}" width="28" height="14" rx="4" fill="${cell}" stroke="${col}" stroke-opacity="0.65"/>`);
+            parts.push(`<circle cx="${gx + 7}" cy="${gy + 7}" r="3" fill="${col}"/><rect x="${gx + 13}" y="${gy + 5.5}" width="11" height="3" rx="1.5" fill="${muted}" opacity="0.7"/>`);
+          }
+        }
+      } else if (id === "share") {
+        parts.push(`<rect x="6" y="6" width="58" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="12" y="13" width="32" height="5" rx="2.5" fill="${acc}"/><rect x="12" y="23" width="44" height="8" rx="4" fill="#10b981" opacity="0.22" stroke="#34d399" stroke-width="0.8"/><rect x="12" y="36" width="20" height="12" rx="3" fill="${cell2}" stroke="${stroke}"/><rect x="36" y="36" width="22" height="12" rx="3" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="70" y="6" width="68" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="76" y="12" width="24" height="4" rx="2" fill="#34d399" opacity="0.8"/><rect x="76" y="19" width="42" height="4" rx="2" fill="${acc}" opacity="0.7"/>`);
+        parts.push(`<rect x="70" y="33" width="68" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="76" y="39" width="48" height="3.5" rx="1.75" fill="${muted}" opacity="0.75"/><rect x="76" y="46" width="36" height="3.5" rx="1.75" fill="${muted}" opacity="0.5"/>`);
+      } else if (id === "cockpit") {
+        parts.push(`<rect x="6" y="6" width="70" height="50" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<line x1="22" y1="22" x2="58" y2="22" stroke="${acc}" stroke-width="1.2" opacity="0.55"/><line x1="22" y1="22" x2="40" y2="42" stroke="#a78bfa" stroke-width="1.2" opacity="0.55"/><line x1="58" y1="22" x2="40" y2="42" stroke="#34d399" stroke-width="1.2" opacity="0.55"/>`);
+        parts.push(`<circle cx="22" cy="22" r="5" fill="#FFD400"/><circle cx="58" cy="22" r="5" fill="${acc}"/><circle cx="40" cy="42" r="5.5" fill="#a78bfa"/>`);
+        parts.push(`<rect x="82" y="6" width="56" height="23" rx="6" fill="${cell2}" stroke="#34d399" stroke-opacity="0.6"/>`);
+        parts.push(`<circle cx="91" cy="17.5" r="3.2" fill="#34d399"/><rect x="98" y="15.5" width="32" height="4" rx="2" fill="${fg}" opacity="0.75"/>`);
+        parts.push(`<rect x="82" y="33" width="56" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="88" y="40" width="44" height="5" rx="2.5" fill="${cell2}"/><rect x="88" y="40" width="34" height="5" rx="2.5" fill="${acc}"/><rect x="88" y="48" width="26" height="3" rx="1.5" fill="${muted}" opacity="0.6"/>`);
+      } else if (id === "assets") {
+        parts.push(`<rect x="6" y="6" width="54" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.55"/>`);
+        const bars = [
+          { x: 13, h: 20, c: "#FFD400" },
+          { x: 22, h: 32, c: "#38bdf8" },
+          { x: 31, h: 26, c: "#34d399" },
+          { x: 40, h: 36, c: "#f472b6" },
+          { x: 49, h: 16, c: "#a78bfa" },
+        ];
+        bars.forEach((b) => parts.push(`<rect x="${b.x}" y="${50 - b.h}" width="6" height="${b.h}" rx="2" fill="${b.c}"/>`));
+        parts.push(`<rect x="65" y="6" width="36" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="71" y="11" width="24" height="3.5" rx="1.75" fill="#38bdf8"/><rect x="74" y="16.5" width="18" height="3.5" rx="1.75" fill="#a78bfa"/><rect x="78" y="22" width="10" height="3.5" rx="1.75" fill="#34d399"/>`);
+        parts.push(`<rect x="105" y="6" width="33" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#f472b6" stroke-width="3" stroke-dasharray="16 32"/>`);
+        parts.push(`<rect x="65" y="33" width="73" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<path d="M72 49 L85 41 L98 45 L112 38 L130 40" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else {
+        parts.push(`<rect x="6" y="6" width="46" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="12" y="13" width="26" height="4" rx="2" fill="${acc}"/><rect x="12" y="21" width="34" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="28" width="28" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="39" width="32" height="9" rx="4" fill="#fbbf24" opacity="0.2" stroke="${acc}" stroke-width="0.8"/>`);
+        parts.push(`<path d="M54 31 L63 31" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`);
+        parts.push(`<rect x="65" y="6" width="73" height="50" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="71" y="12" width="28" height="16" rx="4" fill="${cell}" stroke="#38bdf8" stroke-opacity="0.5"/><rect x="103" y="12" width="29" height="16" rx="4" fill="${cell}" stroke="#a78bfa" stroke-opacity="0.5"/>`);
+        parts.push(`<rect x="71" y="33" width="61" height="17" rx="4" fill="${cell}" stroke="#34d399" stroke-opacity="0.5"/><rect x="77" y="39" width="38" height="4" rx="2" fill="#34d399" opacity="0.65"/>`);
+      }
+    } else {
+      const guide = COMMAND_CENTER_TAB_GUIDES[id];
+      const cards = guide.guideCards || [];
+      cards.slice(0, 3).forEach((gc, idx) => {
+        const cx = 12 + idx * 155;
+        const cw = 144;
+        parts.push(`<rect x="${cx}" y="12" width="${cw}" height="96" rx="8" fill="${cell}" stroke="${idx === 0 ? acc : stroke}" stroke-opacity="${idx === 0 ? "0.8" : "1"}"/>`);
+        parts.push(`<circle cx="${cx + 16}" cy="28" r="8.5" fill="${acc}" opacity="${idx === 0 ? "0.28" : "0.16"}" stroke="${acc}" stroke-width="1"/>`);
+        parts.push(`<text x="${cx + 16}" y="31.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fg}">${idx + 1}</text>`);
+        const tLines = wrapSvgWords(gc.title, 20, 2);
+        tLines.forEach((tl, ti) => {
+          parts.push(`<text x="${cx + 10}" y="${49 + ti * 12}" font-size="9.5" font-weight="700" fill="${fg}">${escapeHtml(tl)}</text>`);
+        });
+        const dStartY = tLines.length > 1 ? 74 : 66;
+        const dLines = wrapSvgWords(gc.desc, 25, 2);
+        dLines.forEach((dl, di) => {
+          parts.push(`<text x="${cx + 10}" y="${dStartY + di * 11.5}" font-size="8.2" fill="${muted}">${escapeHtml(dl)}</text>`);
+        });
+        if (idx < 2) {
+          parts.push(`<path d="M${cx + cw + 2} 60 L${cx + cw + 9} 60" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`);
+        }
+      });
+    }
+
+    parts.push("</svg>");
+    return parts.join("");
+  }
+
   // ── Live Evidence Saturation & Corpus Telemetry Engine ─────────────────────
 
   function tokenizeKeywords(text) {
@@ -26632,6 +27057,10 @@ const ResearcherCommandCenterCore = (() => {
     forkObjective,
     buildObjectiveRubricPreview,
     normalizePaletteSlots,
+    reindexPaletteSlots,
+    setPaletteSlotEnabled,
+    reorderPaletteSlots,
+    updatePaletteSlotFields,
     normalizeSavedPalette,
     upsertSavedPalette,
     removeSavedPalette,
@@ -26648,6 +27077,9 @@ const ResearcherCommandCenterCore = (() => {
     pushWorkspaceSnapshot,
     restoreWorkspaceSnapshot,
     installStudyPackWithSnapshot,
+    deactivateStudyPackWithSnapshot,
+    COMMAND_CENTER_TAB_GUIDES,
+    renderTabBentoBannerSVG,
     computeObjectiveSaturation,
     summarizeSaturationPortfolio,
     parseColleagueImportPayload,
@@ -26902,6 +27334,95 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class TabVisualGuideModal extends Modal {
+    constructor(app, { tabId, theme = "dark" }) {
+      super(app);
+      this.tabId = tabId;
+      this.theme = theme;
+    }
+
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      this.modalEl?.addClass("tpt-cc-guide-modal");
+      contentEl.addClass("tpt-cc-modal");
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[this.tabId] || CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.objectives;
+
+      const head = contentEl.createDiv({ cls: "tpt-cc-guide-head" });
+      const kicker = head.createSpan({ cls: "tpt-cc-guide-kicker", text: guide.kicker });
+      setCssVar(kicker, "--tpt-cc-banner-accent", guide.accent);
+      head.createEl("h3", { text: guide.title });
+      contentEl.createDiv({ cls: "tpt-cc-muted tpt-cc-mb-8", text: guide.summary });
+
+      const svgStage = contentEl.createDiv({ cls: "tpt-cc-guide-svg-box" });
+      appendSvgNodeSafely(
+        svgStage,
+        CommandCenterCore.renderTabBentoBannerSVG(this.tabId, { theme: this.theme, variant: "guide" })
+      );
+
+      contentEl.createEl("h4", { cls: "tpt-cc-subhead", text: guide.guideHeadline });
+      const cardsGrid = contentEl.createDiv({ cls: "tpt-cc-guide-cards" });
+      (guide.guideCards || []).forEach((gc, idx) => {
+        const card = cardsGrid.createDiv({ cls: "tpt-cc-guide-card" });
+        setCssVar(card, "--tpt-cc-banner-accent", guide.accent);
+        const top = card.createDiv({ cls: "tpt-cc-title-line" });
+        top.createSpan({ cls: "tpt-cc-guide-num", text: String(idx + 1) });
+        top.createEl("strong", { text: gc.title });
+        card.createDiv({ cls: "tpt-cc-item-desc", text: gc.desc });
+      });
+
+      if (guide.quickTip) {
+        const tipBox = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-mt-8" });
+        tipBox.createEl("strong", { text: "💡 Quick Tip: " });
+        tipBox.createSpan({ text: guide.quickTip });
+      }
+
+      const acts = contentEl.createDiv({ cls: "tpt-cc-btn-row tpt-cc-modal-end tpt-cc-mt-8" });
+      const okBtn = acts.createEl("button", { cls: "mod-cta", text: "Got it" });
+      okBtn.addEventListener("click", () => this.close());
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
+  class ObjectiveAuthoringPopoutModal extends Modal {
+    constructor(app, view) {
+      super(app);
+      this.view = view;
+    }
+
+    onOpen() {
+      this.modalEl?.addClass("tpt-cc-studio-popout-modal");
+      this.rerender();
+    }
+
+    rerender() {
+      const { contentEl } = this;
+      if (!contentEl) return;
+      const scrollEl = contentEl.querySelector(".tpt-cc-studio-body");
+      const savedTop = scrollEl ? scrollEl.scrollTop : 0;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-root tpt-cc-studio-popout-root");
+      if (!this.view.editingDraft) {
+        this.close();
+        return;
+      }
+      this.view.renderObjectiveAuthoringStudio(contentEl, { isPopout: true });
+      const nextScroll = contentEl.querySelector(".tpt-cc-studio-body");
+      if (nextScroll && savedTop > 0) nextScroll.scrollTop = savedTop;
+    }
+
+    onClose() {
+      if (this.view.popoutStudioModal === this) {
+        this.view.popoutStudioModal = null;
+      }
+      this.contentEl.empty();
+      this.view.render();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -26944,6 +27465,14 @@ function createCommandCenterViewClass(deps) {
       this.editingObjectiveId = null;
       this.editingDraft = null;
       this.editingIsNew = false;
+      this.objSplitPct = 50; // Draggable split percentage for Objectives Matrix vs Studio
+      this.objLayoutMode = "split"; // "split" | "stack"
+      this.objTableCollapsed = false;
+      this.popoutStudioModal = null;
+      this.showNewPaletteBar = false;
+      this.deletedPaletteUndo = null; // { palette, deletedAt }
+      this.draggingSlotNum = "";
+      this.editingSlotTarget = null; // { num, field }
       this.showRubricPreview = false;
       this.studioMode = "distill"; // "distill" | "scaffold" | "critique" | "neoteric"
       this.studioTier = ""; // "" -> inherit defaultHighCognitionTier; "bulk" | "frontier"
@@ -27181,6 +27710,17 @@ function createCommandCenterViewClass(deps) {
 
       const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
 
+      if (typeof this.plugin.isConstellationInstalled === "function" && this.plugin.isConstellationInstalled()) {
+        const conBtn = headerActions.createEl("button", {
+          cls: "tpt-cc-btn tpt-cc-btn-constellation",
+          text: "🌌 Constellation",
+        });
+        setObsTip(conBtn, "Launch Taxonomy Constellation (Cross-Corpus Epistemic Synthesis canvas)");
+        conBtn.addEventListener("click", () => {
+          this.plugin.openConstellationWorkspace();
+        });
+      }
+
       const radarBtn = headerActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "📡 Radar",
@@ -27239,8 +27779,8 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
-      // ── 2. Segmented Horizontal Tab Bar ───────────────────────────────────
-      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs" });
+      // ── 2. Prominent Page Navigation Tabs (distinct from top action buttons) ─
+      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
       const tabs = [
         { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
@@ -27254,6 +27794,7 @@ function createCommandCenterViewClass(deps) {
         const btn = nav.createEl("button", {
           cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
           text: tab.label,
+          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false" },
         });
         btn.addEventListener("click", () => {
           this.activeTab = tab.id;
@@ -27267,6 +27808,9 @@ function createCommandCenterViewClass(deps) {
       const body = contentEl.createDiv({
         cls: isMatrixTab ? "tpt-cc-body tpt-cc-body-matrix" : "tpt-cc-body tpt-cc-body-scroll",
       });
+
+      // Bespoke miniature Bento-style SVG Page Header + ? Visual Guide on every tab
+      this.renderTabPageBanner(body, this.activeTab);
 
       if (this.activeTab === "objectives") {
         this.renderObjectivesTab(body, profiles);
@@ -27297,6 +27841,45 @@ function createCommandCenterViewClass(deps) {
           }
         });
       }
+      if (this.popoutStudioModal) {
+        this.popoutStudioModal.rerender();
+      }
+    }
+
+    getUiThemeMode() {
+      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+    }
+
+    renderTabPageBanner(container, tabId) {
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[tabId];
+      if (!guide) return;
+      const banner = container.createDiv({ cls: "tpt-cc-page-banner" });
+      setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#38bdf8");
+
+      const svgBox = banner.createDiv({ cls: "tpt-cc-page-banner-graphic" });
+      appendSvgNodeSafely(
+        svgBox,
+        CommandCenterCore.renderTabBentoBannerSVG(tabId, { theme: this.getUiThemeMode(), variant: "banner" })
+      );
+
+      const copy = banner.createDiv({ cls: "tpt-cc-page-banner-copy" });
+      const topRow = copy.createDiv({ cls: "tpt-cc-title-line" });
+      topRow.createSpan({ cls: "tpt-cc-page-banner-kicker", text: guide.kicker });
+      topRow.createEl("h3", { cls: "tpt-cc-page-banner-title", text: guide.title });
+      copy.createDiv({ cls: "tpt-cc-page-banner-desc", text: guide.summary });
+
+      const right = banner.createDiv({ cls: "tpt-cc-page-banner-actions" });
+      const guideBtn = right.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
+        text: "? Visual Guide",
+      });
+      setObsTip(guideBtn, `Open visual overview & workflow tips for ${guide.title}`);
+      guideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          new TabVisualGuideModal(this.app, { tabId, theme: this.getUiThemeMode() }).open();
+        }
+      });
     }
 
     // ── TAB 1: RESEARCH OBJECTIVES MATRIX + INLINE STUDIO ────────────────────
@@ -27401,16 +27984,102 @@ function createCommandCenterViewClass(deps) {
         text: "Tip: Click any target pill to toggle Batch, Preview, or Constellation Track A arming instantaneously.",
       });
 
-      // Split layout: matrix + optional inline slide-over authoring studio
-      const split = container.createDiv({
-        cls: this.editingDraft ? "tpt-cc-split has-studio" : "tpt-cc-split",
-      });
-      const matrixHost = split.createDiv({ cls: "tpt-cc-matrix-pane" });
-      this.renderObjectivesMatrixBody(matrixHost, profiles);
+      if (this.editingDraft && !this.popoutStudioModal) {
+        const layControls = bar.createDiv({ cls: "tpt-cc-btn-row tpt-cc-layout-controls" });
+        const drawerBtn = layControls.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mini-btn${this.objTableCollapsed ? " tpt-cc-btn-accent" : ""}`,
+          text: this.objTableCollapsed ? "◧ Show Table" : "◧ Collapse Table",
+        });
+        setObsTip(drawerBtn, "Collapse or expand the left Objectives Matrix drawer to give the Authoring Studio full width");
+        drawerBtn.addEventListener("click", () => {
+          this.objTableCollapsed = !this.objTableCollapsed;
+          this.render();
+        });
 
-      if (this.editingDraft) {
+        const modeBtn = layControls.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: this.objLayoutMode === "stack" ? "◫ Side-by-Side" : "⬓ Stacked View",
+        });
+        setObsTip(modeBtn, "Switch between side-by-side split view and stacked top-to-bottom layout");
+        modeBtn.addEventListener("click", () => {
+          this.objLayoutMode = this.objLayoutMode === "stack" ? "split" : "stack";
+          if (this.objLayoutMode === "stack") this.objTableCollapsed = false;
+          this.render();
+        });
+      }
+
+      // Split / Stacked / Drawer layout: matrix + draggable resizer + inline authoring studio
+      const hasInlineStudio = Boolean(this.editingDraft) && !this.popoutStudioModal;
+      const splitCls = [
+        "tpt-cc-split",
+        hasInlineStudio ? "has-studio" : "",
+        hasInlineStudio && this.objLayoutMode === "stack" ? "is-stacked" : "",
+        hasInlineStudio && this.objTableCollapsed && this.objLayoutMode !== "stack" ? "is-matrix-collapsed" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const split = container.createDiv({ cls: splitCls });
+      if (hasInlineStudio && this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
+        setCssVar(split, "--tpt-cc-split-left", `${Math.max(26, Math.min(72, this.objSplitPct || 50))}%`);
+      }
+
+      let matrixHost = null;
+      if (hasInlineStudio && this.objTableCollapsed && this.objLayoutMode !== "stack") {
+        const rail = split.createDiv({ cls: "tpt-cc-collapsed-drawer" });
+        const expBtn = rail.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-drawer-expand-btn",
+          text: "▶",
+        });
+        setObsTip(expBtn, "Expand Objectives Matrix table");
+        expBtn.addEventListener("click", () => {
+          this.objTableCollapsed = false;
+          this.render();
+        });
+        const vLbl = rail.createSpan({ cls: "tpt-cc-drawer-vlabel", text: `Objectives (${profiles.filter((p) => !p.archived).length})` });
+        vLbl.addEventListener("click", () => {
+          this.objTableCollapsed = false;
+          this.render();
+        });
+        matrixHost = container.createDiv({ cls: "tpt-cc-hidden-host" });
+        matrixHost.hidden = true;
+      } else {
+        matrixHost = split.createDiv({ cls: "tpt-cc-matrix-pane" });
+        this.renderObjectivesMatrixBody(matrixHost, profiles);
+      }
+
+      if (hasInlineStudio) {
+        if (this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
+          const resizer = split.createDiv({ cls: "tpt-cc-resizer" });
+          setObsTip(resizer, "Drag left or right to resize Matrix vs. Authoring Studio (double-click to reset 50/50)");
+          resizer.addEventListener("dblclick", () => {
+            this.objSplitPct = 50;
+            setCssVar(split, "--tpt-cc-split-left", "50%");
+          });
+          resizer.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            const splitRect = split.getBoundingClientRect();
+            if (!splitRect || splitRect.width < 200) return;
+            resizer.addClass("is-dragging");
+            const doc = resizer.ownerDocument || document;
+            const onMove = (mEv) => {
+              const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - splitRect.left) / splitRect.width) * 100)));
+              this.objSplitPct = pct;
+              setCssVar(split, "--tpt-cc-split-left", `${pct}%`);
+            };
+            const onUp = () => {
+              resizer.removeClass("is-dragging");
+              doc.removeEventListener("mousemove", onMove);
+              doc.removeEventListener("mouseup", onUp);
+            };
+            doc.addEventListener("mousemove", onMove);
+            doc.addEventListener("mouseup", onUp);
+          });
+        }
         const studioHost = split.createDiv({ cls: "tpt-cc-studio-pane" });
-        this.renderObjectiveAuthoringStudio(studioHost);
+        this.renderObjectiveAuthoringStudio(studioHost, { isPopout: false });
       }
     }
 
@@ -27585,12 +28254,14 @@ function createCommandCenterViewClass(deps) {
             (sat.uncoveredLenses.length ? `\nUncovered lenses: ${sat.uncoveredLenses.join(", ")}` : "\nAll lenses covered!")
         );
 
-        // Col 7: Row actions
+        // Col 7: Stacked Row Actions (reclaims horizontal space for Matrix & Studio)
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
-        const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+        const actStack = actTd.createDiv({ cls: "tpt-cc-actions-stack" });
+        const actRow1 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
+        const actRow2 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
 
         if (!prof.archived) {
-          const qBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Targeted Batch" });
+          const qBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Batch" });
           const targetHint = this.contextFolderPath || prof.linkedFolder || "linked folder / vault corpus";
           setObsTip(
             qBtn,
@@ -27601,7 +28272,11 @@ function createCommandCenterViewClass(deps) {
           });
         }
 
-        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        const editBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "✎ Edit" });
+        setObsTip(editBtn, "Open inline Objective Authoring Studio (supports pop-out dialog)");
+        editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
+
+        const bBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
           const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
@@ -27609,11 +28284,7 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
 
-        const editBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Edit" });
-        setObsTip(editBtn, "Open inline Objective Authoring Studio");
-        editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
-
-        const shBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
+        const shBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
         setObsTip(shBtn, "Open Colleague Share Kit builder pre-selected for this objective");
         shBtn.addEventListener("click", () => {
           this.shareTargetKey = `obj:${prof.id}`;
@@ -27623,7 +28294,16 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
-    renderObjectiveAuthoringStudio(pane) {
+    openObjectivePopoutDialog() {
+      if (!this.editingDraft || typeof Modal !== "function") return;
+      if (this.popoutStudioModal) return;
+      const modal = new ObjectiveAuthoringPopoutModal(this.app, this);
+      this.popoutStudioModal = modal;
+      modal.open();
+      this.render();
+    }
+
+    renderObjectiveAuthoringStudio(pane, { isPopout = false } = {}) {
       const draft = this.editingDraft;
       if (!draft) return;
 
@@ -27633,12 +28313,33 @@ function createCommandCenterViewClass(deps) {
       titleWrap.createEl("h3", {
         text: this.editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`,
       });
-      const closeBtn = top.createEl("button", { cls: "tpt-cc-mini-btn", text: "✕" });
+      const headBtns = top.createDiv({ cls: "tpt-cc-btn-row" });
+      if (!isPopout) {
+        const popBtn = headBtns.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "⤢ Pop Out",
+        });
+        setObsTip(popBtn, "Open this Research Objective Authoring Studio in a spacious stand-alone dialog");
+        popBtn.addEventListener("click", () => this.openObjectivePopoutDialog());
+      } else {
+        const dockBtn = headBtns.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "◫ Dock Inline",
+        });
+        setObsTip(dockBtn, "Return to docked split view inside the Command Center");
+        dockBtn.addEventListener("click", () => {
+          if (this.popoutStudioModal) this.popoutStudioModal.close();
+        });
+      }
+      const closeBtn = headBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "✕" });
       setObsTip(closeBtn, "Close authoring studio");
       closeBtn.addEventListener("click", () => {
         this.editingDraft = null;
         this.editingObjectiveId = null;
-        this.render();
+        if (this.popoutStudioModal) this.popoutStudioModal.close();
+        else this.render();
       });
 
       const scroll = pane.createDiv({ cls: "tpt-cc-studio-body" });
@@ -27943,7 +28644,8 @@ function createCommandCenterViewClass(deps) {
       cancelBtn.addEventListener("click", () => {
         this.editingDraft = null;
         this.editingObjectiveId = null;
-        this.render();
+        if (this.popoutStudioModal) this.popoutStudioModal.close();
+        else this.render();
       });
 
       const saveBtn = rightF.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Objective" });
@@ -28534,6 +29236,7 @@ function createCommandCenterViewClass(deps) {
       this.plugin.syncBodyCssVars();
       this.editingDraft = null;
       this.editingObjectiveId = null;
+      if (this.popoutStudioModal) this.popoutStudioModal.close();
       this.plugin.notifyCommandCenterChanged("objective-saved");
       new Notice(`Saved Research Objective “${nextObj.name}”.`);
     }
@@ -28612,10 +29315,26 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
       }
-      bar.createSpan({
-        cls: "tpt-cc-hint",
-        text: "Installing any pack auto-snapshots your current workspace for 1-click rollback below.",
-      });
+      if (snapshots.length > 0) {
+        const undoPackBtn = bar.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn tpt-cc-btn-undo-prominent",
+          text: `↩ Undo Last Install (${snapshots.length})`,
+        });
+        setObsTip(undoPackBtn, `1-click rollback to previous workspace state: ${snapshots[0].label}`);
+        undoPackBtn.addEventListener("click", async () => {
+          const res = await this.plugin.restoreWorkspaceSnapshotById(snapshots[0].id);
+          if (res) {
+            new Notice(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+            await this.refreshDataAndRender({ rescanVault: false });
+          }
+        });
+      } else {
+        bar.createSpan({
+          cls: "tpt-cc-hint",
+          text: "Click any green ✓ Active pill to deactivate it, or Install Full Pack (auto-snapshotted for 1-click Undo).",
+        });
+      }
 
       const tableHost = container.createDiv({ cls: "tpt-cc-matrix-pane" });
       this.renderPacksTable(tableHost, packs);
@@ -28697,16 +29416,17 @@ function createCommandCenterViewClass(deps) {
           pack.objectives.length > 0 &&
           pack.objectives.every((o) => activeObjIds.has(o.id));
 
-        // Col 1: Pack meta + 9-dot ribbon
+        // Col 1: Pack meta + 9-dot ribbon (elevated high-contrast title styling)
         const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const titleLine = metaTd.createDiv({ cls: "tpt-cc-title-line" });
-        titleLine.createSpan({ cls: "tpt-cc-item-name", text: `${pack.icon || "📦"} ${pack.name}` });
+        titleLine.createSpan({ cls: "tpt-cc-pack-title", text: `${pack.icon || "📦"} ${pack.name}` });
         titleLine.createSpan({ cls: "tpt-cc-item-id", text: `v${pack.version}` });
         titleLine.createSpan({
           cls: "tpt-cc-item-id",
           text: pack.origin === "builtin" ? "Built-In" : pack.origin === "vault" ? "Vault .md" : "Saved",
         });
-        if (isCurrentPack) {
+        const isFullyInstalled = Boolean(isCurrentPack || (palMatches && (pack.objectives.length === 0 || objsMatch)));
+        if (isFullyInstalled) {
           titleLine.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "★ Active" });
         }
         const ribRow = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
@@ -28719,40 +29439,76 @@ function createCommandCenterViewClass(deps) {
           metaTd.createDiv({ cls: "tpt-cc-item-desc", text: pack.description });
         }
 
-        // Col 2: Palette (9)
+        // Col 2: Palette (9) — true toggle: click ✓ Active to deactivate/restore prior palette
         const palTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const palBtn = palTd.createEl("button", {
           cls: `tpt-cc-cell-pill ${palMatches ? "is-ok" : "is-missing"}`,
           text: palMatches ? "✓ Active" : "+ Install",
         });
-        setObsTip(palBtn, "Install only this pack's 9-slot color palette (auto-snapshots current state)");
+        setObsTip(
+          palBtn,
+          palMatches
+            ? "Active — click to deactivate this pack's palette and restore your previous palette (or defaults)"
+            : "Install only this pack's 9-slot color palette (auto-snapshots current state)"
+        );
         palBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "palette");
-          new Notice(`🎨 Installed 9-slot palette from “${pack.name}” (previous state snapshotted).`);
+          if (palMatches) {
+            const res = await this.plugin.deactivateStudyPack(pack, "palette");
+            new Notice(
+              res.restoredFromPriorSnapshot
+                ? `↩ Deactivated “${pack.name}” palette and restored prior palette.`
+                : `↩ Deactivated “${pack.name}” palette (reset to defaults; previous state snapshotted).`
+            );
+          } else {
+            await this.plugin.installStudyPack(pack, "palette");
+            new Notice(`🎨 Installed 9-slot palette from “${pack.name}” (previous state snapshotted — use ↩ Undo Last Install anytime).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
-        // Col 3: Objectives
+        // Col 3: Objectives — true toggle: click ✓ Active (N) to deactivate/archive those pack objectives
         const objTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const objBtn = objTd.createEl("button", {
           cls: `tpt-cc-cell-pill ${objsMatch ? "is-ok" : "is-missing"}`,
           text: objsMatch ? `✓ Active (${pack.objectives.length})` : `+ Install (${pack.objectives.length})`,
         });
-        setObsTip(objBtn, "Install only this pack's Research Objectives (auto-snapshots current state)");
+        setObsTip(
+          objBtn,
+          objsMatch
+            ? `Active — click to deactivate these ${pack.objectives.length} objective(s) from your workspace (auto-snapshots current state)`
+            : `Install this pack's ${pack.objectives.length} Research Objective(s) (auto-snapshots current state)`
+        );
         objBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "objectives");
-          new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}”.`);
+          if (objsMatch) {
+            await this.plugin.deactivateStudyPack(pack, "objectives");
+            new Notice(`○ Deactivated ${pack.objectives.length} objective(s) from “${pack.name}” (archived safely — ↩ Undo available).`);
+          } else {
+            await this.plugin.installStudyPack(pack, "objectives");
+            new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}” (↩ Undo available).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
         // Col 4: Batch Defaults
+        const curBd = this.plugin.getCurrentBatchDefaults();
+        const bdMatches =
+          curBd.layout === pack.batchDefaults.layout && curBd.theme === pack.batchDefaults.theme;
         const bdTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const bdBtn = bdTd.createEl("button", {
-          cls: "tpt-cc-cell-pill is-missing",
-          text: "+ Apply",
+          cls: `tpt-cc-cell-pill ${bdMatches ? "is-ok" : "is-missing"}`,
+          text: bdMatches ? "✓ Applied" : "+ Apply",
         });
-        setObsTip(bdBtn, `Apply batch defaults: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`);
+        setObsTip(
+          bdBtn,
+          bdMatches
+            ? `Already applied: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`
+            : `Apply batch defaults: layout=${pack.batchDefaults.layout}, theme=${pack.batchDefaults.theme}`
+        );
         bdBtn.addEventListener("click", async () => {
+          if (bdMatches) {
+            new Notice(`✓ Batch defaults from “${pack.name}” (${pack.batchDefaults.layout} · ${pack.batchDefaults.theme}) are already active.`);
+            return;
+          }
           await this.plugin.installStudyPack(pack, "batchDefaults");
           new Notice(`⚙️ Applied batch defaults from “${pack.name}”.`);
           await this.refreshDataAndRender({ rescanVault: false });
@@ -28779,18 +29535,34 @@ function createCommandCenterViewClass(deps) {
           await this.refreshDataAndRender({ rescanVault: true });
         });
 
-        // Col 6: Row Actions
+        // Col 6: Row Actions (toggles cleanly between Install Full Pack and Uninstall Full Pack)
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
         const instBtn = actRow.createEl("button", {
-          cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
-          text: "Install Full Pack",
+          cls: isFullyInstalled
+            ? "tpt-cc-mini-btn tpt-cc-btn-uninstall"
+            : "tpt-cc-mini-btn tpt-cc-btn-accent",
+          text: isFullyInstalled ? "✕ Uninstall Full Pack" : "Install Full Pack",
         });
-        setObsTip(instBtn, "Atomically activate Palette, Research Objectives, and Batch Defaults (auto-snapshots current state first)");
+        setObsTip(
+          instBtn,
+          isFullyInstalled
+            ? "Deactivate & uninstall this active pack, restoring your previous palette & objectives (auto-snapshotted)"
+            : "Atomically activate Palette, Research Objectives, and Batch Defaults (auto-snapshots current state first)"
+        );
         instBtn.addEventListener("click", async () => {
-          await this.plugin.installStudyPack(pack, "full");
-          new Notice(`📦 Installed full pack “${pack.name}” (previous workspace snapshotted for 1-click rollback).`);
+          if (isFullyInstalled) {
+            const res = await this.plugin.deactivateStudyPack(pack, "full");
+            new Notice(
+              res.restoredFromPriorSnapshot
+                ? `↩ Uninstalled “${pack.name}” and restored your prior workspace state.`
+                : `↩ Uninstalled “${pack.name}” (previous state snapshotted for 1-click restore).`
+            );
+          } else {
+            await this.plugin.installStudyPack(pack, "full");
+            new Notice(`📦 Installed full pack “${pack.name}” (click ↩ Undo Last Install above anytime to roll back).`);
+          }
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
@@ -28828,37 +29600,152 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
-    // ── TAB 3: TAXONOMY PALETTES & SUITE DRIFT ───────────────────────────────
+    // ── TAB 3: INTERACTIVE TAXONOMY PALETTE STUDIO & SUITE SYNC ──────────────
+
+    async commitActivePaletteSlots(nextSlots, { notice = "" } = {}) {
+      const clean = CommandCenterCore.normalizePaletteSlots(nextSlots);
+      await this.plugin.applyPaletteLocally(clean);
+      this.plugin.notifyCommandCenterChanged("palette-studio-edit");
+      if (notice) new Notice(notice);
+      this.render();
+    }
 
     renderPalettesTab(container, savedPalettes, driftInfo) {
       const topBar = container.createDiv({ cls: "tpt-cc-filter-bar" });
       const leftBtns = topBar.createDiv({ cls: "tpt-cc-btn-row" });
 
-      const savePalBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Save Active Palette" });
+      const newPalBtn = leftBtns.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: "✨ + New / Build Palette",
+      });
+      setObsTip(newPalBtn, "Create a new custom or compact purpose-built palette right inside Palette Studio");
+      newPalBtn.addEventListener("click", () => {
+        this.showNewPaletteBar = !this.showNewPaletteBar;
+        if (this.showNewPaletteBar) this.showSavePaletteBar = false;
+        this.render();
+      });
+
+      const savePalBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "💾 Save Active Palette" });
+      setObsTip(savePalBtn, "Save a snapshot of your current Active Codebook into the Saved Palettes list");
       savePalBtn.addEventListener("click", () => {
         this.showSavePaletteBar = !this.showSavePaletteBar;
+        if (this.showSavePaletteBar) this.showNewPaletteBar = false;
         this.render();
       });
 
       const broadcastAllBtn = leftBtns.createEl("button", {
+        type: "button",
         cls: "mod-cta tpt-cc-mini-btn",
         text: "Broadcast Active Palette → Suite",
       });
-      setObsTip(broadcastAllBtn, "Push active 9-slot semantic palette atomically to Note-Taker, PDF Triage, Constellation & registered suite plugins");
+      setObsTip(broadcastAllBtn, "Push active color palette (including custom order & parked swatches) atomically to Note-Taker, PDF Triage & Constellation");
       broadcastAllBtn.addEventListener("click", async () => {
         const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
-        new Notice(`🎨 Broadcast 9-slot taxonomy palette to ${n} suite plugin(s).`);
+        new Notice(`🎨 Broadcast active taxonomy palette to ${n} suite plugin(s).`);
         this.render();
       });
 
-      const expMdBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .md" });
+      const expMdBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Export .md" });
       expMdBtn.addEventListener("click", () => this.plugin.exportPaletteCodebookMarkdown({ openAfter: true }));
 
-      const expQdcBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Export .qdc" });
+      const expQdcBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Export .qdc" });
       expQdcBtn.addEventListener("click", () => this.plugin.exportRefiQdaCodebookQdc());
 
-      const copyJsonBtn = leftBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "Copy .json" });
+      const copyJsonBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Copy .json" });
       copyJsonBtn.addEventListener("click", () => this.plugin.copyPaletteJson());
+
+      // 1-Click Undo Delete Banner for Saved Palettes
+      if (this.deletedPaletteUndo && this.deletedPaletteUndo.palette) {
+        const undoBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-undo-banner" });
+        const undoLeft = undoBar.createDiv({ cls: "tpt-cc-title-line" });
+        undoLeft.createEl("strong", { text: `🗑️ Deleted saved palette “${this.deletedPaletteUndo.palette.name}”` });
+        undoLeft.createSpan({ cls: "tpt-cc-muted", text: " — Recover it in 1 click:" });
+        const undoBtns = undoBar.createDiv({ cls: "tpt-cc-btn-row" });
+        const undoBtn = undoBtns.createEl("button", {
+          type: "button",
+          cls: "mod-cta tpt-cc-mini-btn",
+          text: "↩ Undo Delete",
+        });
+        undoBtn.addEventListener("click", async () => {
+          const restored = this.deletedPaletteUndo.palette;
+          this.plugin.settings.savedPalettes = CommandCenterCore.upsertSavedPalette(
+            this.plugin.settings.savedPalettes,
+            restored
+          );
+          this.deletedPaletteUndo = null;
+          await this.plugin.saveSettings();
+          new Notice(`↩ Restored saved palette “${restored.name}”.`);
+          this.render();
+        });
+        const dismissUndo = undoBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Dismiss" });
+        dismissUndo.addEventListener("click", () => {
+          this.deletedPaletteUndo = null;
+          this.render();
+        });
+      }
+
+      // Inline New / Build Custom Palette Builder Bar
+      if (this.showNewPaletteBar) {
+        const bar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-new-palette-bar" });
+        bar.createDiv({
+          cls: "tpt-cc-field-label",
+          text: "✨ Build New Custom Palette (saves & activates immediately for inline editing below)",
+        });
+        const row = bar.createDiv({ cls: "tpt-cc-save-bar" });
+        const nameIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input",
+          placeholder: "New Palette name (e.g., Dissertation 5-Color Coding)",
+        });
+        const templateSel = row.createEl("select", { cls: "dropdown" });
+        for (const [val, lbl] of [
+          ["clone", "Start from Active Codebook"],
+          ["default9", "Academic 9-Slot Defaults"],
+          ["compact5", "Purpose-Built 5-Slot (4 parked)"],
+          ["minimal4", "Minimal 4-Slot (5 parked)"],
+        ]) {
+          templateSel.createEl("option", { value: val, text: lbl });
+        }
+        const descIn = row.createEl("input", {
+          type: "text",
+          cls: "tpt-cc-input tpt-cc-flex-grow",
+          placeholder: "Optional purpose / study note…",
+        });
+        const buildBtn = row.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "Create & Edit" });
+        buildBtn.addEventListener("click", async () => {
+          const name = String(nameIn.value || "").trim();
+          if (!name) {
+            new Notice("Give your new custom palette a title first.");
+            return;
+          }
+          const tpl = templateSel.value;
+          const activeTaxNow = this.plugin.resolveActiveTaxonomy();
+          let baseSlots =
+            tpl === "clone"
+              ? CommandCenterCore.normalizePaletteSlots(activeTaxNow.slots)
+              : CommandCenterCore.normalizePaletteSlots(CommandCenterCore.DEFAULT_SLOTS);
+          if (tpl === "compact5") {
+            baseSlots = baseSlots.map((s, i) => Object.assign({}, s, { enabled: i < 5 }));
+          } else if (tpl === "minimal4") {
+            baseSlots = baseSlots.map((s, i) => Object.assign({}, s, { enabled: i < 4 }));
+          }
+          this.plugin.settings.savedPalettes = CommandCenterCore.upsertSavedPalette(
+            this.plugin.settings.savedPalettes,
+            { name, description: descIn.value, slots: baseSlots }
+          );
+          await this.plugin.applyPaletteLocally(baseSlots);
+          await this.plugin.saveSettings();
+          this.showNewPaletteBar = false;
+          new Notice(`✨ Created & activated custom palette “${name}” — edit colors, names, keywords & order below.`);
+          this.render();
+        });
+        const cancelNew = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Cancel" });
+        cancelNew.addEventListener("click", () => {
+          this.showNewPaletteBar = false;
+          this.render();
+        });
+      }
 
       if (this.showSavePaletteBar) {
         const bar = container.createDiv({ cls: "tpt-cc-callout" });
@@ -28873,7 +29760,7 @@ function createCommandCenterViewClass(deps) {
           cls: "tpt-cc-input tpt-cc-flex-grow",
           placeholder: "Optional notes…",
         });
-        const okBtn = row.createEl("button", { cls: "mod-cta tpt-cc-mini-btn", text: "Save Palette" });
+        const okBtn = row.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "Save Palette" });
         okBtn.addEventListener("click", async () => {
           const name = String(nameIn.value || "").trim();
           if (!name) {
@@ -28890,9 +29777,15 @@ function createCommandCenterViewClass(deps) {
           new Notice(`🎨 Saved named palette “${name}”.`);
           this.render();
         });
+        const cancelSave = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Cancel" });
+        cancelSave.addEventListener("click", () => {
+          this.showSavePaletteBar = false;
+          this.render();
+        });
       }
 
       const activeTax = this.plugin.resolveActiveTaxonomy();
+      const activeNormSlots = CommandCenterCore.normalizePaletteSlots(activeTax.slots);
       const peers = this.plugin.getSuitePalettePeers();
 
       const paletteRows = [
@@ -28900,7 +29793,7 @@ function createCommandCenterViewClass(deps) {
           id: "__active__",
           name: "Active Workspace Palette",
           description: `Source: ${activeTax.source}`,
-          slots: activeTax.slots,
+          slots: activeNormSlots,
           isActive: true,
         },
         ...savedPalettes.map((p) => Object.assign({}, p, { isActive: false })),
@@ -28909,7 +29802,7 @@ function createCommandCenterViewClass(deps) {
       const wrap = container.createDiv({ cls: "tpt-cc-table-wrap" });
       const table = wrap.createEl("table", { cls: "tpt-cc-table" });
       const hr = table.createEl("thead").createEl("tr");
-      hr.createEl("th", { text: "Palette (9-Color Ribbon)" });
+      hr.createEl("th", { text: "Palette (Active Color Ribbon)" });
       for (const peer of peers) {
         hr.createEl("th", { text: peer.name });
       }
@@ -28918,20 +29811,24 @@ function createCommandCenterViewClass(deps) {
       const tbody = table.createEl("tbody");
       for (const row of paletteRows) {
         const tr = tbody.createEl("tr");
-        const rowDrift = CommandCenterCore.computeSuitePaletteDrift(row.slots, peers);
+        const rowSlots = CommandCenterCore.normalizePaletteSlots(row.slots);
+        const rowActiveCount = rowSlots.filter((s) => s.enabled !== false).length;
+        const rowDrift = CommandCenterCore.computeSuitePaletteDrift(rowSlots, peers);
 
         const metaTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const tl = metaTd.createDiv({ cls: "tpt-cc-title-line" });
         tl.createSpan({ cls: "tpt-cc-item-name", text: row.name });
         if (row.isActive) {
-          tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: "Active" });
+          tl.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-ok", text: `Active (${rowActiveCount}/9)` });
+        } else {
+          tl.createSpan({ cls: "tpt-cc-item-id", text: `${rowActiveCount} active` });
         }
         if (rowDrift.driftedCount > 0) {
           const dd = tl.createSpan({ cls: "tpt-cc-dot-drift" });
           setObsTip(dd, `${rowDrift.driftedCount} installed suite plugin(s) differ from this palette`);
         }
         const ribLine = metaTd.createDiv({ cls: "tpt-cc-pack-sub" });
-        this.makeDotRibbon(ribLine, row.slots);
+        this.makeDotRibbon(ribLine, rowSlots.filter((s) => s.enabled !== false));
 
         for (const peerRes of rowDrift.peers) {
           const td = tr.createEl("td", { cls: "tpt-cc-status-cell" });
@@ -28941,6 +29838,7 @@ function createCommandCenterViewClass(deps) {
             td.createSpan({ cls: "tpt-cc-cell-pill is-ok", text: "✓ Synced" });
           } else {
             const btn = td.createEl("button", {
+              type: "button",
               cls: "tpt-cc-cell-pill is-outdated",
               text: `↻ Drift (${peerRes.driftedSlots.length})`,
             });
@@ -28949,7 +29847,7 @@ function createCommandCenterViewClass(deps) {
               `Differs on slot(s): ${peerRes.driftedSlots.join(", ")}. Click to push this palette to ${peerRes.name}.`
             );
             btn.addEventListener("click", async () => {
-              await this.plugin.broadcastPaletteToSuite(row.slots, { targetPluginId: peerRes.id });
+              await this.plugin.broadcastPaletteToSuite(rowSlots, { targetPluginId: peerRes.id });
               new Notice(`Synced palette to ${peerRes.name}.`);
               this.render();
             });
@@ -28959,41 +29857,353 @@ function createCommandCenterViewClass(deps) {
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
-        const bBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        const bBtn = actRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Broadcast →" });
         setObsTip(bBtn, "Make active and push to all installed Researcher Suite plugins");
         bBtn.addEventListener("click", async () => {
-          const n = await this.plugin.broadcastPaletteToSuite(row.slots);
+          const n = await this.plugin.broadcastPaletteToSuite(rowSlots);
           new Notice(`🎨 Broadcast “${row.name}” across ${n} suite plugin(s).`);
           this.render();
         });
 
         if (!row.isActive) {
-          const delBtn = actRow.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-danger", text: "×" });
+          const loadBtn = actRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Edit" });
+          setObsTip(loadBtn, `Load “${row.name}” into the Active Codebook editor below`);
+          loadBtn.addEventListener("click", async () => {
+            await this.commitActivePaletteSlots(rowSlots, {
+              notice: `🎨 Loaded “${row.name}” into Active Codebook Studio below.`,
+            });
+          });
+
+          const delBtn = actRow.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+            text: "×",
+          });
+          setObsTip(delBtn, `Delete saved palette “${row.name}” (1-click ↩ Undo Delete available)`);
           delBtn.addEventListener("click", async () => {
+            this.deletedPaletteUndo = {
+              palette: JSON.parse(JSON.stringify(row)),
+              deletedAt: Date.now(),
+            };
             this.plugin.settings.savedPalettes = CommandCenterCore.removeSavedPalette(
               this.plugin.settings.savedPalettes,
               row.id
             );
             await this.plugin.saveSettings();
+            new Notice(`Deleted saved palette “${row.name}” — click ↩ Undo Delete to restore.`);
             this.render();
           });
         }
       }
 
-      // Live 9-slot codebook preview table
-      const det = container.createEl("details", { cls: "tpt-cc-snapshots-tray tpt-cc-mt-12" });
-      det.open = true;
-      det.createEl("summary", { text: "Active 9-Slot Codebook Reference" });
-      const slotGrid = det.createDiv({ cls: "tpt-cc-slot-grid" });
-      for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
-        const card = slotGrid.createDiv({ cls: "tpt-cc-slot-card" });
-        const top = card.createDiv({ cls: "tpt-cc-title-line" });
-        this.makeDotEl(top, s.hex);
-        top.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
-        top.createSpan({ cls: "tpt-cc-item-name", text: s.name });
-        top.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
-        card.createDiv({ cls: "tpt-cc-item-desc", text: s.label || "—" });
+      // ── Interactive Active Codebook Studio + Left Parked Swatches Tray ─────
+      const activeSlots = activeNormSlots.filter((s) => s.enabled !== false);
+      const parkedSlots = activeNormSlots.filter((s) => s.enabled === false);
+
+      const studioWrap = container.createDiv({ cls: "tpt-cc-palette-studio-wrap tpt-cc-mt-12" });
+      const studioHead = studioWrap.createDiv({ cls: "tpt-cc-palette-studio-head" });
+      const shLeft = studioHead.createDiv({ cls: "tpt-cc-title-line" });
+      shLeft.createEl("h3", {
+        cls: "tpt-cc-card-title",
+        text: `Active Codebook Studio (${activeSlots.length} Active${parkedSlots.length ? ` · ${parkedSlots.length} Parked` : ""})`,
+      });
+      shLeft.createSpan({
+        cls: "tpt-cc-muted",
+        text: "Click any dot for color picker · Click Name or Keywords to edit inline · Drag cards to reorder or park on left",
+      });
+      const shRight = studioHead.createDiv({ cls: "tpt-cc-btn-row" });
+      if (parkedSlots.length > 0) {
+        const restoreAllBtn = shRight.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: `↺ Restore All (${parkedSlots.length})`,
+        });
+        setObsTip(restoreAllBtn, "Move all parked swatches back into the Active Codebook");
+        restoreAllBtn.addEventListener("click", async () => {
+          const allOn = activeNormSlots.map((s) => Object.assign({}, s, { enabled: true }));
+          await this.commitActivePaletteSlots(allOn, { notice: "↺ Restored all 9 swatches to Active Codebook." });
+        });
       }
+
+      const studioGrid = studioWrap.createDiv({ cls: "tpt-cc-palette-studio-layout" });
+
+      // LEFT: Parked Swatches Dropzone & Restore Tray
+      const parkedTray = studioGrid.createDiv({
+        cls: `tpt-cc-parked-tray${parkedSlots.length ? " has-parked" : ""}`,
+      });
+      const ptHead = parkedTray.createDiv({ cls: "tpt-cc-parked-head" });
+      ptHead.createSpan({ cls: "tpt-cc-field-label", text: `🅿️ Parked Swatches (${parkedSlots.length})` });
+      parkedTray.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        parkedTray.addClass("is-drag-over");
+      });
+      parkedTray.addEventListener("dragleave", () => parkedTray.removeClass("is-drag-over"));
+      parkedTray.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        parkedTray.removeClass("is-drag-over");
+        const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+        this.draggingSlotNum = "";
+        if (!fromNum) return;
+        const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, fromNum, false);
+        if (!res.changed && res.reason) {
+          new Notice(res.reason);
+          return;
+        }
+        if (res.changed) {
+          await this.commitActivePaletteSlots(res.slots, { notice: `🅿️ Parked Slot ${fromNum} — drag it back anytime.` });
+        }
+      });
+
+      if (!parkedSlots.length) {
+        parkedTray.createDiv({
+          cls: "tpt-cc-parked-empty",
+          text: "Drag any card here (or click × on a card) to build a smaller purpose-built palette. Drag parked swatches back right anytime.",
+        });
+      } else {
+        const ptList = parkedTray.createDiv({ cls: "tpt-cc-parked-list" });
+        for (const ps of parkedSlots) {
+          const chip = ptList.createDiv({ cls: "tpt-cc-parked-card", attr: { draggable: "true" } });
+          setCssVar(chip, "--tpt-cc-dot-color", ps.hex);
+          chip.addEventListener("dragstart", (ev) => {
+            this.draggingSlotNum = ps.num;
+            chip.addClass("is-dragging");
+            try { ev.dataTransfer?.setData("text/plain", ps.num); } catch (_) {}
+          });
+          chip.addEventListener("dragend", () => {
+            chip.removeClass("is-dragging");
+            this.draggingSlotNum = "";
+          });
+
+          const pTop = chip.createDiv({ cls: "tpt-cc-parked-row" });
+          this.makeDotEl(pTop, ps.hex);
+          pTop.createSpan({ cls: "tpt-cc-item-name", text: ps.name });
+          const addBackBtn = pTop.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-parked-restore",
+            text: "+ Add",
+          });
+          setObsTip(addBackBtn, `Restore “${ps.name}” back into the Active Codebook (or drag it over)`);
+          addBackBtn.addEventListener("click", async () => {
+            const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, ps.num, true);
+            if (res.changed) {
+              await this.commitActivePaletteSlots(res.slots, { notice: `✓ Restored “${ps.name}” to Active Codebook.` });
+            }
+          });
+          if (ps.label) {
+            chip.createDiv({ cls: "tpt-cc-parked-sub", text: ps.label });
+          }
+        }
+      }
+
+      // RIGHT: Active Interactive Codebook Cards Grid (Drag-to-Reorder + Drag-in from Parked + Inline Click-to-Edit!)
+      const slotGrid = studioGrid.createDiv({ cls: "tpt-cc-slot-grid tpt-cc-interactive-slot-grid" });
+      slotGrid.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        slotGrid.addClass("is-grid-drop-active");
+      });
+      slotGrid.addEventListener("dragleave", (ev) => {
+        if (!slotGrid.contains(ev.relatedTarget)) slotGrid.removeClass("is-grid-drop-active");
+      });
+      slotGrid.addEventListener("drop", async (ev) => {
+        slotGrid.removeClass("is-grid-drop-active");
+        // Only handle drops directly onto empty grid space (card-level drop handles positional insertion)
+        if (ev.target && ev.target.closest && ev.target.closest(".tpt-cc-slot-card")) return;
+        ev.preventDefault();
+        const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+        this.draggingSlotNum = "";
+        if (!fromNum) return;
+        const srcSlot = activeNormSlots.find((x) => x.num === fromNum);
+        if (srcSlot && srcSlot.enabled === false) {
+          const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, fromNum, true);
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: `✓ Restored “${srcSlot.name}” to Active Codebook.` });
+          }
+        }
+      });
+
+      activeSlots.forEach((s, activeIdx) => {
+        const card = slotGrid.createDiv({
+          cls: "tpt-cc-slot-card tpt-cc-interactive-slot-card",
+          attr: { draggable: "true" },
+        });
+        setCssVar(card, "--tpt-cc-slot-accent", s.hex);
+
+        card.addEventListener("dragstart", (ev) => {
+          if (ev.target && ["INPUT", "TEXTAREA"].includes(ev.target.tagName)) {
+            ev.preventDefault();
+            return;
+          }
+          this.draggingSlotNum = s.num;
+          card.addClass("is-dragging");
+          try { ev.dataTransfer?.setData("text/plain", s.num); } catch (_) {}
+        });
+        card.addEventListener("dragend", () => {
+          card.removeClass("is-dragging");
+          this.draggingSlotNum = "";
+        });
+        card.addEventListener("dragover", (ev) => {
+          ev.preventDefault();
+          if (this.draggingSlotNum && this.draggingSlotNum !== s.num) {
+            card.addClass("is-drag-over");
+          }
+        });
+        card.addEventListener("dragleave", () => card.removeClass("is-drag-over"));
+        card.addEventListener("drop", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          card.removeClass("is-drag-over");
+          const fromNum = ev.dataTransfer?.getData("text/plain") || this.draggingSlotNum;
+          this.draggingSlotNum = "";
+          if (!fromNum || fromNum === s.num) return;
+          const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, fromNum, s.num, { forceEnable: true });
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: "🎨 Updated Active Codebook order (Alt+1..9 synced)." });
+          }
+        });
+
+        const top = card.createDiv({ cls: "tpt-cc-slot-card-top" });
+        const topLeft = top.createDiv({ cls: "tpt-cc-title-line" });
+
+        const grip = topLeft.createSpan({ cls: "tpt-cc-drag-grip", text: "⋮⋮" });
+        setObsTip(grip, "Drag card to reorder palette slots (or drag to Parked Swatches on the left)");
+
+        // Clickable true-color dot with native <input type="color"> picker
+        const dotLabel = topLeft.createEl("label", { cls: "tpt-cc-color-dot-picker" });
+        setObsTip(dotLabel, `Click to pick a custom color for Slot ${s.num} (${s.hex})`);
+        this.makeDotEl(dotLabel, s.hex, "tpt-cc-dot-lg");
+        const colorIn = dotLabel.createEl("input", {
+          type: "color",
+          cls: "tpt-cc-sr-color-input",
+        });
+        colorIn.value = CommandCenterCore.validHex(s.hex, "#FFD400");
+        colorIn.addEventListener("change", async () => {
+          const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { hex: colorIn.value });
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots);
+          }
+        });
+
+        topLeft.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
+
+        // Inline Click-to-Edit Name
+        const isEditingName = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "name";
+        if (isEditingName) {
+          const nameIn = topLeft.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-input tpt-cc-slot-inline-input",
+            value: s.name,
+          });
+          const commitName = async () => {
+            const val = String(nameIn.value || "").trim();
+            this.editingSlotTarget = null;
+            if (val && val !== s.name) {
+              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
+              if (res.changed) {
+                await this.commitActivePaletteSlots(res.slots);
+                return;
+              }
+            }
+            this.render();
+          };
+          nameIn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); commitName(); }
+            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
+          });
+          nameIn.addEventListener("blur", commitName);
+          setTimeout(() => { nameIn.focus(); nameIn.select(); }, 10);
+        } else {
+          const nameSpan = topLeft.createSpan({ cls: "tpt-cc-item-name tpt-cc-editable-text", text: s.name });
+          setObsTip(nameSpan, "Click to rename this color slot inline");
+          nameSpan.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.editingSlotTarget = { num: s.num, field: "name" };
+            this.render();
+          });
+        }
+
+        topLeft.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
+
+        // Top-right micro controls: ← / → reorder & × Park Swatch
+        const cardTools = top.createDiv({ cls: "tpt-cc-slot-card-tools" });
+        if (activeIdx > 0) {
+          const prevSlot = activeSlots[activeIdx - 1];
+          const mvL = cardTools.createEl("button", { type: "button", cls: "tpt-cc-slot-micro-btn", text: "←" });
+          setObsTip(mvL, "Move slot earlier");
+          mvL.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, s.num, prevSlot.num);
+            if (res.changed) await this.commitActivePaletteSlots(res.slots);
+          });
+        }
+        if (activeIdx < activeSlots.length - 1) {
+          const nextSlot = activeSlots[activeIdx + 1];
+          const mvR = cardTools.createEl("button", { type: "button", cls: "tpt-cc-slot-micro-btn", text: "→" });
+          setObsTip(mvR, "Move slot later");
+          mvR.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const res = CommandCenterCore.reorderPaletteSlots(activeNormSlots, nextSlot.num, s.num);
+            if (res.changed) await this.commitActivePaletteSlots(res.slots);
+          });
+        }
+        const parkBtn = cardTools.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-slot-micro-btn is-park",
+          text: "×",
+        });
+        setObsTip(parkBtn, `Remove “${s.name}” from active codebook into Parked Swatches on the left`);
+        parkBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const res = CommandCenterCore.setPaletteSlotEnabled(activeNormSlots, s.num, false);
+          if (!res.changed && res.reason) {
+            new Notice(res.reason);
+            return;
+          }
+          if (res.changed) {
+            await this.commitActivePaletteSlots(res.slots, { notice: `🅿️ Parked “${s.name}” on the left tray — drag back anytime.` });
+          }
+        });
+
+        // Inline Click-to-Edit Semantic Meaning / Keywords
+        const isEditingLabel = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "label";
+        if (isEditingLabel) {
+          const lblIn = card.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-input tpt-cc-slot-inline-desc",
+            placeholder: "Type keywords or semantic meaning (e.g., Main thesis, core claim, key terms)…",
+            value: s.label || "",
+          });
+          const commitLabel = async () => {
+            const val = String(lblIn.value || "").trim();
+            this.editingSlotTarget = null;
+            if (val !== (s.label || "")) {
+              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { label: val });
+              if (res.changed) {
+                await this.commitActivePaletteSlots(res.slots);
+                return;
+              }
+            }
+            this.render();
+          };
+          lblIn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); commitLabel(); }
+            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
+          });
+          lblIn.addEventListener("blur", commitLabel);
+          setTimeout(() => { lblIn.focus(); lblIn.setSelectionRange(lblIn.value.length, lblIn.value.length); }, 10);
+        } else {
+          const descEl = card.createDiv({
+            cls: "tpt-cc-item-desc tpt-cc-editable-desc",
+            text: s.label || "+ Click to add keywords or semantic meaning…",
+          });
+          setObsTip(descEl, "Click directly inside this card to add or edit keywords / semantic meaning");
+          descEl.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.editingSlotTarget = { num: s.num, field: "label" };
+            this.render();
+          });
+        }
+      });
+
       void driftInfo;
     }
 
@@ -29597,10 +30807,16 @@ function createCommandCenterViewClass(deps) {
       const zCls =
         this.zoteroPing.status === "online"
           ? "tpt-cc-badge tpt-cc-badge-ok"
-          : this.zoteroPing.status === "offline"
+          : this.zoteroPing.status === "limited" || this.zoteroPing.status === "offline"
           ? "tpt-cc-badge tpt-cc-badge-warn"
           : "tpt-cc-badge";
-      zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      const zBadge = zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      if (this.zoteroPing.status === "limited") {
+        setObsTip(
+          zBadge,
+          "Zotero Desktop IS running on port 23119! To unlock live item search, enable 'Allow other applications on this computer to communicate with Zotero' under Zotero → Settings → Advanced."
+        );
+      }
       const pingBtn = zBar.createEl("button", { cls: "tpt-cc-mini-btn", text: "↻ Re-Ping" });
       pingBtn.addEventListener("click", () => this.runZoteroPing());
 
@@ -30124,28 +31340,32 @@ function createCommandCenterViewClass(deps) {
 
       const deckBody = deck.createDiv({ cls: "tpt-cc-analytics-body" });
 
-      // Live KPI Strip
+      // Live KPI Strip (subtle colored top accents for scannability without clutter)
       const kpiGrid = deckBody.createDiv({ cls: "tpt-cc-kpi-grid" });
       const kpiCards = [
         {
           label: "Papers Triaged",
           value: String(stats.totalPapers),
           sub: `🔥 T1: ${stats.tier1Count} · ⚡ T2: ${stats.tier2Count} · 💤 T3: ${stats.tier3Count}`,
+          tone: "is-kpi-blue",
         },
         {
           label: "Verified Passages",
           value: String(stats.totalPassages),
           sub: `Avg ${stats.avgPassagesPerPaper} passages / paper`,
+          tone: "is-kpi-amber",
         },
         {
           label: "Self-Audit Health",
           value: `${stats.auditHealthyPct}%`,
           sub: stats.auditCheckedCount > 0 ? `${stats.auditHealthyCount}/${stats.auditCheckedCount} audited clean` : "Verbatim text-layer anchored",
+          tone: "is-kpi-green",
         },
         {
           label: "Objective Saturation",
           value: `${stats.saturationPortfolio?.avgSaturationPct || 0}%`,
           sub: `${stats.saturationPortfolio?.saturatedCount || 0} sat · ${stats.saturationPortfolio?.growingCount || 0} growing · ${stats.saturationPortfolio?.gapCount || 0} gap`,
+          tone: "is-kpi-purple",
         },
         {
           label: "Author Diversity (N_eff)",
@@ -30156,23 +31376,27 @@ function createCommandCenterViewClass(deps) {
                 ? `Echo risk (<5.0 · ${ac.uniqueAuthors} voices)`
                 : `Healthy (${ac.uniqueAuthors} distinct voices)`
               : "Add @citekey / author metadata",
+          tone: "is-kpi-pink",
         },
       ];
       for (const kc of kpiCards) {
-        const c = kpiGrid.createDiv({ cls: "tpt-cc-kpi-card" });
+        const c = kpiGrid.createDiv({ cls: `tpt-cc-kpi-card ${kc.tone}` });
         c.createDiv({ cls: "tpt-cc-kpi-label", text: kc.label });
         c.createDiv({ cls: "tpt-cc-kpi-val", text: kc.value });
         c.createDiv({ cls: "tpt-cc-kpi-sub", text: kc.sub });
       }
 
-      // 8-Chart Pill Selector Bar
-      const galleryNav = deckBody.createDiv({ cls: "tpt-cc-chart-gallery-bar" });
-      const chartPills = galleryNav.createDiv({ cls: "tpt-cc-pill-group tpt-cc-chart-pills" });
+      // Prominent Segmented Chart View Mode Tabs (unmistakably reads as Chart Pages/Views)
+      const galleryNav = deckBody.createDiv({ cls: "tpt-cc-chart-tabs-shell" });
+      galleryNav.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "CHART VIEWS" });
+      const chartPills = galleryNav.createDiv({ cls: "tpt-cc-chart-tabs", attr: { role: "tablist" } });
       for (const ch of CommandCenterCore.ANALYTICS_CHARTS) {
+        const isAct = activeChartId === ch.id;
         const cBtn = chartPills.createEl("button", {
           type: "button",
-          cls: `tpt-cc-pill${activeChartId === ch.id ? " is-active" : ""}`,
+          cls: `tpt-cc-chart-tab${isAct ? " is-active" : ""}`,
           text: ch.shortLabel,
+          attr: { role: "tab", "aria-selected": isAct ? "true" : "false" },
         });
         setObsTip(cBtn, `${ch.title} — ${ch.caption}`);
         cBtn.addEventListener("click", () => {
@@ -32124,15 +33348,19 @@ class MultiSelectContextSourceModal extends Modal {
     const seq = ++this.searchSeq;
     if (this.countEl) this.countEl.setText("Searching…");
     try {
-      const items = await this.onSearch(String(q || "").trim(), this.activeFilter);
+      const res = await this.onSearch(String(q || "").trim(), this.activeFilter);
       if (seq !== this.searchSeq) return;
-      this.visibleItems = Array.isArray(items) ? items : [];
+      const items = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+      const notice = !Array.isArray(res) && res?.notice ? String(res.notice) : "";
+      const isErr = !Array.isArray(res) && Boolean(res?.isError);
+      this.setStatus(notice, isErr);
+      this.visibleItems = items;
       for (const it of this.visibleItems) this.itemById.set(it.id, it);
       this.lastAnchorIdx = -1;
       this.renderList();
     } catch (e) {
       if (seq !== this.searchSeq) return;
-      this.setStatus(`Search failed: ${e?.message || e}`, true);
+      this.setStatus(`Search unavailable: ${e?.message || e}`, true);
     }
   }
 
@@ -34027,22 +35255,35 @@ class BatchTriageModal extends Modal {
       }
       this.mdDensitySel.value = this.plugin.settings.mdHighlightDensity || "balanced";
 
-      const tipLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      // Consistent 7-second Hover Sample Eye Icon beside Density (mirrors Note-Taker AI Zing bar)
+      const eyeBtn = mdRow.createEl("button", { type: "button", cls: "tpt-mini-btn tpt-batch-eye-btn", text: "👁" });
+      setObsTip(eyeBtn, "Hover or click to pop up a 7-second Live Style Sample overlay (consistent with Note-Taker Zing bar)");
+
+      // Spacious 2-Column Layout: Options stacked cleanly on the Left, Live Style Preview breathing on the Right
+      const optPreviewGrid = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-options-preview-grid" });
+      const optionsCol = optPreviewGrid.createDiv({ cls: "tpt-md-options-col" });
+
+      const tipLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
       setObsTip(tipLbl, "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter");
       this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
       this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
-      tipLbl.createSpan({ text: "💬 Hover Rationales" });
+      const tipCopy = tipLbl.createDiv({ cls: "tpt-md-opt-copy" });
+      tipCopy.createSpan({ cls: "tpt-md-opt-title", text: "💬 Hover Rationales" });
+      tipCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Tooltip category + reason" });
 
-      const layerManLbl = mdRow.createEl("label", { cls: "tpt-batch-check" });
+      const layerManLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
       setObsTip(layerManLbl, "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights");
       this.mdPermitLayerCb = layerManLbl.createEl("input", { type: "checkbox" });
       this.mdPermitLayerCb.checked = !!this.plugin.settings.mdPermitLayering;
-      layerManLbl.createSpan({ text: "🔀 Layer Over Manual" });
+      const layerCopy = layerManLbl.createDiv({ cls: "tpt-md-opt-copy" });
+      layerCopy.createSpan({ cls: "tpt-md-opt-title", text: "🔀 Layer Over Manual" });
+      layerCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Preserve existing manual colors" });
 
-      // Live Visual Sample Preview reflecting Style / Layered / Density with active palette colors
-      const sampleBox = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-sample-box" });
+      // Live Visual Sample Preview on the Right reflecting Style / Layered / Density with active palette colors
+      const sampleBox = optPreviewGrid.createDiv({ cls: "tpt-md-sample-box" });
       const sampleHead = sampleBox.createDiv({ cls: "tpt-md-sample-head" });
       const sampleText = sampleBox.createDiv({ cls: "tpt-md-sample-text" });
+      const sampleFoot = sampleBox.createDiv({ cls: "tpt-md-sample-foot" });
       const activeSlots = (taxonomy.slots || []).filter((s) => s && s.enabled !== false);
       const slotA = activeSlots[0] || { num: 1, name: "Core Claim", hex: "#FFD400" };
       const slotB = activeSlots[3] || activeSlots[1] || { num: 4, name: "Methods & Evidence", hex: "#3B82F6" };
@@ -34055,7 +35296,7 @@ class BatchTriageModal extends Modal {
         const b = parseInt(c.slice(4, 6), 16);
         return `rgba(${r}, ${g}, ${b}, ${a})`;
       };
-      const renderSamplePreview = () => {
+      const populateSampleContent = (headEl, bodyEl, footEl) => {
         const st = this.mdStyleSel.value;
         const lm = this.mdLayeredSel.value;
         const den = this.mdDensitySel.value;
@@ -34065,8 +35306,8 @@ class BatchTriageModal extends Modal {
               ? `✨ Layered · ⇄ Cross-Code · ${den}`
               : `✨ Layered · == Same-Color · ${den}`
             : `${st === "highlight" ? "🖍️ Highlights" : st === "text" ? "🎨 Text Color" : "🖊️ Underlines"} · ${den}`;
-        sampleHead.setText(`LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`);
-        sampleText.empty();
+        headEl.setText(`LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`);
+        bodyEl.empty();
 
         const makeSpan = (parent, text, slot, role) => {
           const sp = parent.createSpan({ cls: "tpt-sample-span", text });
@@ -34084,9 +35325,9 @@ class BatchTriageModal extends Modal {
           return sp;
         };
 
-        sampleText.appendText("In this study, ");
+        bodyEl.appendText("In this study, ");
         if (st === "layered") {
-          const wrap = makeSpan(sampleText, "", slotA, "layered-base");
+          const wrap = makeSpan(bodyEl, "", slotA, "layered-base");
           wrap.appendText("provenance cues ");
           makeSpan(
             wrap,
@@ -34096,37 +35337,129 @@ class BatchTriageModal extends Modal {
           );
           wrap.appendText(" across observers");
         } else {
-          makeSpan(sampleText, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
+          makeSpan(bodyEl, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
         }
 
         if (den === "sparse") {
-          sampleText.appendText(", while qualitative field studies remain under-explored.");
+          bodyEl.appendText(", while qualitative field studies remain under-explored.");
         } else if (den === "balanced") {
-          sampleText.appendText(", while ");
+          bodyEl.appendText(", while ");
           makeSpan(
-            sampleText,
+            bodyEl,
             "qualitative field studies remain scarce",
             slotC,
             st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
           );
-          sampleText.appendText(" across domains.");
+          bodyEl.appendText(" across domains.");
         } else {
-          sampleText.appendText(" (");
+          bodyEl.appendText(" (");
           makeSpan(
-            sampleText,
+            bodyEl,
             "N = 240, p < .01",
             slotB,
             st === "text" ? "text" : st === "underline" ? "ul" : "hl"
           );
-          sampleText.appendText("), yet ");
+          bodyEl.appendText("), yet ");
           makeSpan(
-            sampleText,
+            bodyEl,
             "longitudinal replication remains absent",
             slotC,
             st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
           );
-          sampleText.appendText(".");
+          bodyEl.appendText(".");
         }
+
+        if (footEl) {
+          footEl.empty();
+          const shownKeys =
+            den === "sparse" && !(st === "layered" && lm === "cross-code")
+              ? [slotA]
+              : st === "layered" && lm === "cross-code"
+              ? den === "sparse"
+                ? [slotA, slotB]
+                : [slotA, slotB, slotC]
+              : den === "thorough"
+              ? [slotA, slotB, slotC]
+              : [slotA, slotC];
+          const seen = new Set();
+          for (const sl of shownKeys) {
+            if (!sl || seen.has(sl.num)) continue;
+            seen.add(sl.num);
+            const chip = footEl.createSpan({ cls: "tpt-md-sample-key" });
+            const dot = chip.createSpan({ cls: "tpt-swatch-dot" });
+            setCssVar(dot, "--tpt-dot-color", sl.hex || "#FFD400");
+            chip.appendText(sl.name || `Slot ${sl.num}`);
+          }
+        }
+      };
+
+      const hideEyePopover = () => {
+        if (this._eyeFadeTimer) { window.clearTimeout(this._eyeFadeTimer); this._eyeFadeTimer = null; }
+        if (this._eyeRemoveTimer) { window.clearTimeout(this._eyeRemoveTimer); this._eyeRemoveTimer = null; }
+        if (this._eyePopoverEl) { this._eyePopoverEl.remove(); this._eyePopoverEl = null; }
+        eyeBtn.removeClass("is-active");
+      };
+      this._hideEyePopover = hideEyePopover;
+
+      const showEyePopover = (autoFadeMs = 7000) => {
+        hideEyePopover();
+        const doc = eyeBtn.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const pop = doc.createElement("div");
+        pop.className = "tpt-batch-eye-popover";
+        const pHeadRow = pop.createDiv({ cls: "tpt-batch-eye-headrow" });
+        const pHead = pHeadRow.createDiv({ cls: "tpt-md-sample-head" });
+        const pClose = pHeadRow.createEl("button", { type: "button", cls: "tpt-batch-eye-close", text: "×" });
+        pClose.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); hideEyePopover(); });
+        const pBody = pop.createDiv({ cls: "tpt-md-sample-text" });
+        const pFoot = pop.createDiv({ cls: "tpt-md-sample-foot" });
+        populateSampleContent(pHead, pBody, pFoot);
+
+        const scheduleFade = (ms) => {
+          if (this._eyeFadeTimer) window.clearTimeout(this._eyeFadeTimer);
+          if (this._eyeRemoveTimer) window.clearTimeout(this._eyeRemoveTimer);
+          this._eyeFadeTimer = window.setTimeout(() => {
+            if (this._eyePopoverEl !== pop) return;
+            pop.addClass("is-fading");
+            this._eyeRemoveTimer = window.setTimeout(() => {
+              if (this._eyePopoverEl === pop) hideEyePopover();
+            }, 360);
+          }, ms);
+        };
+        pop.addEventListener("mouseenter", () => {
+          if (this._eyeFadeTimer) { window.clearTimeout(this._eyeFadeTimer); this._eyeFadeTimer = null; }
+          if (this._eyeRemoveTimer) { window.clearTimeout(this._eyeRemoveTimer); this._eyeRemoveTimer = null; }
+          pop.removeClass("is-fading");
+        });
+        pop.addEventListener("mouseleave", () => scheduleFade(2800));
+
+        doc.body.appendChild(pop);
+        this._eyePopoverEl = pop;
+        eyeBtn.addClass("is-active");
+        const br = eyeBtn.getBoundingClientRect();
+        const pw = pop.offsetWidth || 380;
+        const ph = pop.offsetHeight || 110;
+        const left = Math.max(10, Math.min(win.innerWidth - pw - 10, br.left + br.width / 2 - pw / 2));
+        let top = br.top - ph - 8;
+        if (top < 10) top = Math.min(win.innerHeight - ph - 10, br.bottom + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+        scheduleFade(autoFadeMs);
+      };
+
+      eyeBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (this._eyePopoverEl) hideEyePopover();
+        else showEyePopover(7000);
+      });
+      eyeBtn.addEventListener("mouseenter", () => {
+        if (!this._eyePopoverEl) showEyePopover(7000);
+      });
+
+      const renderSamplePreview = () => {
+        populateSampleContent(sampleHead, sampleText, sampleFoot);
+        if (this._eyePopoverEl) showEyePopover(7000);
       };
       this.mdStyleSel.addEventListener("change", renderSamplePreview);
       this.mdLayeredSel.addEventListener("change", renderSamplePreview);
@@ -36043,6 +37376,10 @@ class BatchTriageModal extends Modal {
   onClose() {
     this.cancelled = true;
     this.paused = false;
+    if (typeof this._hideEyePopover === "function") {
+      this._hideEyePopover();
+      this._hideEyePopover = null;
+    }
     if (typeof this._unsubCommandCenter === "function") {
       this._unsubCommandCenter();
       this._unsubCommandCenter = null;
@@ -36688,46 +38025,42 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       }
     }
 
-    new Setting(containerEl)
+    const palSyncSetting = new Setting(containerEl)
       .setName("Palette sync & shareable codebook")
-      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md), REFI-QDA Codebook (.qdc), or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, REFI-QDA (.qdc / .qdpx), or JSON.")
-      .addButton((b) =>
-        b.setButtonText("📄 Export codebook (.md)").onClick(async () => {
-          await this.plugin.exportPaletteCodebookMarkdown();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("🔬 Export REFI-QDA (.qdc)").onClick(async () => {
-          await this.plugin.exportRefiQdaCodebookQdc();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Copy palette JSON").onClick(async () => {
-          await this.plugin.copyPaletteJson();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("📚 Discipline Presets…").onClick(() => {
-          this.plugin.openDisciplinePresetsModal(() => this.display());
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…").onClick(() => {
-          new MethodologyImportModal(this.app, this.plugin, {
-            defaultScope: "ask",
-            onComplete: () => this.display(),
-          }).open();
-        })
-      )
-      .addButton((b) =>
-        b.setButtonText("Reset defaults").onClick(async () => {
-          this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
-          this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-          await this.plugin.saveSettings();
-          this.display();
-          new Notice("Reset built-in taxonomy palette to defaults.");
-        })
-      );
+      .setDesc("Export a human-readable & reloadable Taxonomy Codebook (.md), REFI-QDA Codebook (.qdc), or Palette JSON, or import from .md Codebook, Methodology Pack, Triage Report, REFI-QDA (.qdc / .qdpx), or JSON.");
+    palSyncSetting.settingEl.addClass("tpt-settings-stacked-item");
+    const palActionBar = containerEl.createDiv({ cls: "tpt-settings-btn-bar" });
+    const addPalActionBtn = (label, tip, handler) => {
+      const btn = palActionBar.createEl("button", { type: "button", text: label });
+      if (tip) setObsTip(btn, tip);
+      btn.addEventListener("click", handler);
+      return btn;
+    };
+    addPalActionBtn("📄 Export codebook (.md)", "Save a reloadable Markdown Taxonomy Codebook to your vault", async () => {
+      await this.plugin.exportPaletteCodebookMarkdown();
+    });
+    addPalActionBtn("🔬 Export REFI-QDA (.qdc)", "Export standard REFI-QDA Codebook XML for ATLAS.ti, NVivo & MAXQDA", async () => {
+      await this.plugin.exportRefiQdaCodebookQdc();
+    });
+    addPalActionBtn("📋 Copy palette JSON", "Copy active taxonomy palette JSON to clipboard", async () => {
+      await this.plugin.copyPaletteJson();
+    });
+    addPalActionBtn("📚 Discipline Presets…", "Browse curated academic discipline methodology packs", () => {
+      this.plugin.openDisciplinePresetsModal(() => this.display());
+    });
+    addPalActionBtn("📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…", "Import codebook or methodology pack from Markdown, REFI-QDA, or JSON", () => {
+      new MethodologyImportModal(this.app, this.plugin, {
+        defaultScope: "ask",
+        onComplete: () => this.display(),
+      }).open();
+    });
+    addPalActionBtn("↺ Reset defaults", "Restore the default 9-slot academic taxonomy palette", async () => {
+      this.plugin.settings.ownSlots = TriageCore.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+      this.plugin.settings.enabledSlots = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+      await this.plugin.saveSettings();
+      this.display();
+      new Notice("Reset built-in taxonomy palette to defaults.");
+    });
 
     // ── Long Document Chunking ─────────────────────────────────────────────
     new Setting(containerEl).setName("Long documents").setHeading();
@@ -38834,32 +40167,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
 
       const addZotBtn = actRow.createEl("button", { text: "+ Attach Zotero Item(s)…" });
-      setObsTip(addZotBtn, "Search your running Zotero Desktop library live and multi-select articles or notes without closing");
+      setObsTip(addZotBtn, "Search your running Zotero Desktop library live (or Zotero-linked vault literature notes) and multi-select without closing");
       addZotBtn.addEventListener("click", () => {
-        const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
-        new MultiSelectContextSourceModal(this.app, {
-          title: "🔎 Search & Attach Zotero Items",
-          objectiveName: prof.name || "Research Objective",
-          placeholder: "Type author, title, year, or keyword to query Zotero live…",
-          existingIds,
-          initialQuery: "",
-          onSearch: async (q) => {
-            const hits = await this.searchZoteroLocalItems(q);
-            return hits.map((h) => ({
-              id: h.key,
-              icon: h.itemType === "note" ? "📝" : "📚",
-              title: h.label || h.title || h.key,
-              subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
-              raw: h,
-            }));
-          },
-          onAttachItems: async (picked) => {
-            for (const item of picked) {
-              if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
-            }
-            refresh();
-          },
-        }).open();
+        this.openProfileZoteroSourcePicker(prof, () => refresh());
       });
 
       const autoFindBtn = actRow.createEl("button", { text: "🔎 Auto-Find Notes" });
@@ -38965,25 +40275,80 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     await this.saveSettings();
   }
 
+  getZoteroLocalApiHeaders() {
+    return {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+    };
+  }
+
+  searchVaultZoteroFallbackNotes(query = "") {
+    const q = String(query || "").trim().toLowerCase();
+    const out = [];
+    const mdFiles = this.app.vault.getMarkdownFiles() || [];
+    for (const f of mdFiles) {
+      const cache = this.app.metadataCache.getFileCache(f) || {};
+      const fm = cache.frontmatter || {};
+      const zKey = String(fm.zotero_key || fm.zoteroKey || fm["zotero-key"] || "").trim();
+      const citekey = String(fm.citekey || fm.citationKey || fm["citation-key"] || "").trim();
+      const isLit = Boolean(zKey || citekey || /^@/.test(f.basename));
+      if (!isLit) continue;
+      const title = String(fm.title || f.basename || "").trim();
+      const author = Array.isArray(fm.authors) ? String(fm.authors[0] || "") : String(fm.author || "");
+      const yr = /\b(19|20)\d{2}\b/.exec(String(fm.year || fm.date || f.basename || ""))?.[0] || "";
+      const hay = `${title} ${author} ${yr} ${citekey} ${zKey} ${f.path}`.toLowerCase();
+      if (q && !hay.includes(q)) continue;
+      const label = author ? `${author}${yr ? ` (${yr})` : ""} — ${title}` : citekey ? `${citekey} — ${title}` : title;
+      out.push({
+        id: f.path,
+        icon: "📄",
+        title: label,
+        subtitle: `Vault Literature Note · ${f.parent?.path && f.parent.path !== "/" ? f.parent.path : "Vault root"}${zKey ? ` · Zotero ${zKey}` : ""}`,
+        fallbackFile: f,
+        mtime: f.stat?.mtime || 0,
+      });
+    }
+    out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    return out.slice(0, 60);
+  }
+
   async searchZoteroLocalItems(query = "") {
     const q = String(query || "").trim();
-    const url = q
-      ? `http://localhost:23119/api/users/0/items/top?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`
-      : "http://localhost:23119/api/users/0/items/top?limit=40&sort=dateModified&direction=desc";
-    const res = await httpObsidian({ url, method: "GET" });
-    if (res.status < 200 || res.status >= 300 || !Array.isArray(res.json)) return [];
-    return res.json
-      .filter((it) => it && it.data && it.data.itemType !== "attachment")
-      .map((it) => {
-        const d = it.data;
-        const c0 = Array.isArray(d.creators) && d.creators[0] ? (d.creators[0].lastName || d.creators[0].name || "") : "";
-        const yr = /\b(19|20)\d{2}\b/.exec(String(d.date || ""))?.[0] || "";
-        const title = d.itemType === "note"
-          ? String(d.note || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 72) || "Zotero Note"
-          : String(d.title || it.key).trim();
-        const label = c0 ? `${c0}${yr ? " (" + yr + ")" : ""} — ${title}` : title;
-        return { key: it.key, itemType: d.itemType, title, label, data: d };
-      });
+    const headers = this.getZoteroLocalApiHeaders();
+    const urls = q
+      ? [
+          `http://localhost:23119/api/users/0/items/top?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`,
+          `http://localhost:23119/api/users/0/items?limit=40&q=${encodeURIComponent(q.slice(0, 60))}`,
+        ]
+      : [
+          "http://localhost:23119/api/users/0/items/top?limit=25&sort=dateModified&direction=desc",
+          "http://localhost:23119/api/users/0/items/top?limit=25",
+        ];
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const res = await httpObsidian({ url, method: "GET", headers });
+        if (res.status >= 200 && res.status < 300 && Array.isArray(res.json)) {
+          return res.json
+            .filter((it) => it && it.data && it.data.itemType !== "attachment")
+            .map((it) => {
+              const d = it.data;
+              const c0 = Array.isArray(d.creators) && d.creators[0] ? (d.creators[0].lastName || d.creators[0].name || "") : "";
+              const yr = /\b(19|20)\d{2}\b/.exec(String(d.date || ""))?.[0] || "";
+              const title = d.itemType === "note"
+                ? String(d.note || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 72) || "Zotero Note"
+                : String(d.title || it.key).trim();
+              const label = c0 ? `${c0}${yr ? " (" + yr + ")" : ""} — ${title}` : title;
+              return { key: it.key, itemType: d.itemType, title, label, data: d };
+            });
+        }
+        lastErr = new Error(`HTTP ${res.status || 0}`);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (lastErr) throw lastErr;
+    return [];
   }
 
   async attachZoteroLocalItemToProfile(prof, picked) {
@@ -38997,6 +40362,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const chRes = await httpObsidian({
         url: `http://localhost:23119/api/users/0/items/${encodeURIComponent(picked.key)}/children?limit=25`,
         method: "GET",
+        headers: this.getZoteroLocalApiHeaders(),
       });
       if (chRes.status >= 200 && chRes.status < 300 && Array.isArray(chRes.json)) {
         for (const ch of chRes.json) {
@@ -43156,6 +44522,48 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return res;
   }
 
+  async deactivateStudyPack(pack, scope = "full") {
+    const curState = this.getCommandCenterWorkspaceState();
+    const res = CommandCenterCore.deactivateStudyPackWithSnapshot(curState, pack, {
+      scope,
+      snapshots: this.settings.workspaceSnapshots || [],
+    });
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.applyCommandCenterWorkspaceState(res.state, {
+      syncSuite: scope === "full" || scope === "palette",
+      reason: `deactivate-pack:${scope}`,
+    });
+    return res;
+  }
+
+  isConstellationInstalled() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins["taxonomy-constellation"]);
+  }
+
+  openConstellationWorkspace() {
+    const plugins = this.app?.plugins?.plugins || {};
+    const con = plugins["taxonomy-constellation"];
+    if (!con) {
+      new Notice("Install Taxonomy Constellation to open the Cross-Corpus Epistemic Canvas.");
+      return false;
+    }
+    if (typeof con.activateConstellationView === "function") {
+      con.activateConstellationView();
+      return true;
+    }
+    if (typeof con.openConstellation === "function") {
+      con.openConstellation();
+      return true;
+    }
+    const cmds = this.app?.commands;
+    if (cmds && typeof cmds.executeCommandById === "function") {
+      cmds.executeCommandById("taxonomy-constellation:open-constellation");
+      return true;
+    }
+    return false;
+  }
+
   async restoreWorkspaceSnapshotById(snapshotId = "") {
     const res = CommandCenterCore.restoreWorkspaceSnapshot(
       this.settings.workspaceSnapshots || [],
@@ -44213,30 +45621,64 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   async pingZoteroLocalApi() {
+    const headers = this.getZoteroLocalApiHeaders();
     try {
       const res = await httpObsidian({
         url: "http://localhost:23119/api/users/0/items/top?limit=1",
         method: "GET",
+        headers,
       });
       if (res.status >= 200 && res.status < 300) {
         return {
           status: "online",
-          label: "✓ Online (Zotero 7 Local API reachable)",
+          label: "✓ Online (Zotero 7 Local API Ready)",
           itemCount: Array.isArray(res.json) ? res.json.length : 0,
         };
       }
+      // API endpoint responded non-2xx (often 403 when Local API toggle is off) — confirm whether Zotero itself is running
+      const pingOk = await this.probeZoteroConnectorPing();
+      if (pingOk) {
+        return {
+          status: "limited",
+          label: "⚠ Zotero Running — Enable Local API in Zotero Settings → Advanced",
+          itemCount: 0,
+        };
+      }
       return {
-        status: "offline",
-        label: `○ HTTP ${res.status} — Enable Local API in Zotero Settings → Advanced`,
+        status: "limited",
+        label: `⚠ Zotero HTTP ${res.status} — Enable Local API in Zotero Settings → Advanced`,
         itemCount: 0,
       };
     } catch (_) {
+      // Local API dropped or refused — check /connector/ping to tell "Zotero running (Local API off)" from "Zotero closed"
+      const pingOk = await this.probeZoteroConnectorPing();
+      if (pingOk) {
+        return {
+          status: "limited",
+          label: "⚠ Zotero Running — Enable Local API in Zotero Settings → Advanced",
+          itemCount: 0,
+        };
+      }
       return {
         status: "offline",
         label: "○ Offline — Start Zotero Desktop (port 23119)",
         itemCount: 0,
       };
     }
+  }
+
+  async probeZoteroConnectorPing() {
+    const probes = [
+      "http://localhost:23119/connector/ping",
+      "http://localhost:23119/better-bibtex/cayw?probe=true",
+    ];
+    for (const url of probes) {
+      try {
+        const res = await httpObsidian({ url, method: "GET", headers: { "Zotero-Allowed-Request": "1" } });
+        if (res.status >= 200 && res.status < 400) return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
   getSuitePalettePeers() {
@@ -44324,9 +45766,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           dst.hex = s.hex;
           dst.name = s.name;
           dst.label = s.label || "";
+          dst.enabled = s.enabled !== false;
         }
       }
       if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      if (typeof nt.injectDynamicStyles === "function") nt.injectDynamicStyles();
       synced++;
     }
 
@@ -44598,26 +46042,44 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   openProfileZoteroSourcePicker(prof, onDone) {
-    const existingIds = (prof.sources || []).filter((s) => s.key).map((s) => s.key);
+    const existingIds = (prof.sources || []).map((s) => s.key || s.path).filter(Boolean);
     new MultiSelectContextSourceModal(this.app, {
       title: "🔎 Search & Attach Zotero Items",
       objectiveName: prof.name || "Research Objective",
       placeholder: "Type author, title, year, or keyword to query Zotero live…",
+      emptyText: "No matching Zotero items or Zotero-linked literature notes found. Try a shorter surname or keyword.",
       existingIds,
       initialQuery: "",
       onSearch: async (q) => {
-        const hits = await this.searchZoteroLocalItems(q);
-        return hits.map((h) => ({
-          id: h.key,
-          icon: h.itemType === "note" ? "📝" : "📚",
-          title: h.label || h.title || h.key,
-          subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
-          raw: h,
-        }));
+        try {
+          const hits = await this.searchZoteroLocalItems(q);
+          return {
+            items: hits.map((h) => ({
+              id: h.key,
+              icon: h.itemType === "note" ? "📝" : "📚",
+              title: h.label || h.title || h.key,
+              subtitle: `${h.itemType === "note" ? "Zotero Note" : "Library Item"} · Key: ${h.key}`,
+              raw: h,
+            })),
+            notice: hits.length ? "" : q ? "" : "Zotero Local API returned 0 recent items — type a keyword to search.",
+            isError: false,
+          };
+        } catch (_) {
+          // Graceful zero-error fallback: populate Zotero-linked Vault literature notes & explain Local API calmly
+          const fallbackItems = this.searchVaultZoteroFallbackNotes(q);
+          const zotRunning = await this.probeZoteroConnectorPing();
+          const notice = zotRunning
+            ? "ℹ Zotero Desktop is running, but its Local Read API is off — showing Zotero-linked Vault literature notes instead. (Enable 'Allow other applications on this computer to communicate with Zotero' in Zotero → Settings → Advanced for live Zotero DB search.)"
+            : fallbackItems.length
+            ? "ℹ Zotero Desktop (port 23119) is not reachable right now — showing your Zotero-linked Vault literature notes instead."
+            : "ℹ Start Zotero Desktop (and enable Local API in Zotero → Settings → Advanced) to search your live Zotero library directly.";
+          return { items: fallbackItems, notice, isError: false };
+        }
       },
       onAttachItems: async (picked) => {
         for (const item of picked) {
           if (item.raw) await this.attachZoteroLocalItemToProfile(prof, item.raw);
+          else if (item.fallbackFile) await this.attachVaultNoteToProfile(prof, item.fallbackFile);
         }
         if (typeof onDone === "function") onDone();
       },
