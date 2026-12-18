@@ -232,6 +232,73 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class TextPopoutModal extends Modal {
+    constructor(app, { title = "Expanded Editor", subtitle = "", text = "", editable = false, placeholder = "", onInput = null, onCopy = null, onSave = null, saveLabel = "💾 Save as Vault .md" } = {}) {
+      super(app);
+      this.modalTitle = title;
+      this.subtitle = subtitle;
+      this.textValue = String(text || "");
+      this.editable = Boolean(editable);
+      this.placeholder = placeholder;
+      this.onInput = onInput;
+      this.onCopy = onCopy;
+      this.onSave = onSave;
+      this.saveLabel = saveLabel;
+    }
+
+    onOpen() {
+      this.modalEl?.addClass("tpt-cc-text-popout-modal");
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-root");
+      contentEl.addClass("tpt-cc-text-popout-root");
+
+      const head = contentEl.createDiv({ cls: "tpt-cc-studio-head" });
+      const titleBox = head.createDiv({ cls: "tpt-cc-title-line" });
+      titleBox.createEl("h3", { text: this.modalTitle });
+      const actions = head.createDiv({ cls: "tpt-cc-btn-row" });
+
+      const copyBtn = actions.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "📋 Copy" });
+      copyBtn.addEventListener("click", async () => {
+        if (typeof this.onCopy === "function") {
+          await this.onCopy(this.textValue);
+        } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(this.textValue);
+          new Notice(`📋 Copied ${this.modalTitle} to clipboard.`);
+        }
+      });
+
+      if (typeof this.onSave === "function") {
+        const saveBtn = actions.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: this.saveLabel });
+        saveBtn.addEventListener("click", async () => {
+          await this.onSave(this.textValue);
+        });
+      }
+
+      const closeBtn = actions.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "◫ Dock" });
+      closeBtn.addEventListener("click", () => this.close());
+
+      const body = contentEl.createDiv({ cls: "tpt-cc-text-popout-body" });
+      if (this.subtitle) {
+        body.createDiv({ cls: "tpt-cc-muted tpt-cc-mb-8", text: this.subtitle });
+      }
+      const ta = body.createEl("textarea", {
+        cls: "tpt-cc-textarea tpt-cc-text-popout-ta",
+        placeholder: this.placeholder || "",
+      });
+      ta.value = this.textValue;
+      ta.readOnly = !this.editable;
+      ta.addEventListener("input", () => {
+        this.textValue = ta.value;
+        if (typeof this.onInput === "function") this.onInput(ta.value);
+      });
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -788,6 +855,16 @@ function createCommandCenterViewClass(deps) {
         });
       }
 
+      const filterNewBtn = bar.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-filter-cta",
+        text: "+ New Objective",
+      });
+      setObsTip(filterNewBtn, "Author a fresh Research Objective with structured analytical lenses");
+      filterNewBtn.addEventListener("click", () => {
+        this.openObjectiveStudio(null);
+      });
+
       bar.createSpan({
         cls: "tpt-cc-hint",
         text: "Tip: Click any target pill to toggle Batch, Preview, or Constellation Track A arming instantaneously.",
@@ -966,46 +1043,91 @@ function createCommandCenterViewClass(deps) {
           : `${prof.lensEntries.length} analytical lens${prof.lensEntries.length === 1 ? "" : "es"}`;
         metaTd.createDiv({ cls: "tpt-cc-item-desc", text: subText });
 
+        const fieldLabels = {
+          enabledInBatch: "Batch Queue",
+          enabledInPreview: "Single Preview",
+          enabledInConstellation: "Constellation Track A",
+        };
         const toggleField = async (field) => {
           const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
           const item = list.find((x) => x.id === prof.id);
-          if (!item || item.archived) return;
-          item[field] = !item[field];
-          item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+          if (!item) return;
+          let restored = false;
+          if (item.archived) {
+            item.archived = false;
+            item[field] = true;
+            item.enabled = true;
+            restored = true;
+          } else {
+            item[field] = !item[field];
+            item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+          }
           item.updatedAt = new Date().toISOString();
           this.plugin.settings.researchProfiles = list;
           await this.plugin.saveSettings();
           this.plugin.syncBodyCssVars();
           this.plugin.notifyCommandCenterChanged(`objective-toggle:${field}`);
+          if (restored) {
+            new Notice(`♻️ Restored “${item.name}” from Archive & armed in ${fieldLabels[field] || field}.`);
+          }
+        };
+
+        const restoreArchivedObjective = async () => {
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+          const item = list.find((x) => x.id === prof.id);
+          if (!item) return;
+          item.archived = false;
+          item.enabled = true;
+          item.enabledInBatch = true;
+          item.enabledInPreview = true;
+          item.enabledInConstellation = true;
+          item.updatedAt = new Date().toISOString();
+          this.plugin.settings.researchProfiles = list;
+          await this.plugin.saveSettings();
+          this.plugin.syncBodyCssVars();
+          this.plugin.notifyCommandCenterChanged("objective-restore");
+          new Notice(`♻️ Restored “${item.name}” to active objectives.`);
         };
 
         // Col 2: Batch Queue
         const batchTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const batchPill = batchTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInBatch ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInBatch ? "✓ Armed" : "○ Off",
+          cls: `tpt-cc-cell-pill ${prof.enabledInBatch && !prof.archived ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInBatch && !prof.archived ? "✓ Armed" : "○ Off",
         });
-        setObsTip(batchPill, "Toggle whether this objective is armed by default in Batch Triage Queue");
+        setObsTip(
+          batchPill,
+          prof.archived
+            ? "Archived — click to restore from Archive & arm in Batch Triage Queue"
+            : "Toggle whether this objective is armed by default in Batch Triage Queue"
+        );
         batchPill.addEventListener("click", () => toggleField("enabledInBatch"));
 
         // Col 3: Single Preview
         const prevTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const prevPill = prevTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInPreview ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInPreview ? "✓ Default" : "○ Off",
+          cls: `tpt-cc-cell-pill ${prof.enabledInPreview && !prof.archived ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInPreview && !prof.archived ? "✓ Default" : "○ Off",
         });
-        setObsTip(prevPill, "Toggle whether this objective is pre-checked in single-paper Triage Preview");
+        setObsTip(
+          prevPill,
+          prof.archived
+            ? "Archived — click to restore from Archive & enable in Single Preview"
+            : "Toggle whether this objective is pre-checked in single-paper Triage Preview"
+        );
         prevPill.addEventListener("click", () => toggleField("enabledInPreview"));
 
         // Col 4: Constellation (Track A vs Epoché)
         const conTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const conPill = conTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInConstellation ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInConstellation ? "✓ Track A" : "○ Epoché",
+          cls: `tpt-cc-cell-pill ${prof.enabledInConstellation && !prof.archived ? "is-ok" : "is-disabled"}`,
+          text: prof.enabledInConstellation && !prof.archived ? "✓ Track A" : "○ Epoché",
         });
         setObsTip(
           conPill,
-          prof.enabledInConstellation
+          prof.archived
+            ? "Archived — click to restore from Archive & arm for Constellation Track A"
+            : prof.enabledInConstellation
             ? "Armed for Taxonomy Constellation Track A (Objective-Guided synthesis) — click to bracket (Epoché)"
             : "Bracketed out of Taxonomy Constellation Track A — click to arm"
         );
@@ -1079,6 +1201,10 @@ function createCommandCenterViewClass(deps) {
           qBtn.addEventListener("click", () => {
             this.plugin.launchTargetedBatchForObjective(prof, { folderPath: this.contextFolderPath || "" });
           });
+        } else {
+          const restBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-ok", text: "♻️ Restore" });
+          setObsTip(restBtn, `Restore “${prof.name}” from Archive and re-arm across Batch, Preview & Constellation`);
+          restBtn.addEventListener("click", restoreArchivedObjective);
         }
 
         const editBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "✎ Edit" });
@@ -1123,13 +1249,53 @@ function createCommandCenterViewClass(deps) {
         text: this.editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`,
       });
       const headBtns = top.createDiv({ cls: "tpt-cc-btn-row" });
+      if (!this.editingIsNew) {
+        const forkBtn = headBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "🧬 Fork" });
+        setObsTip(forkBtn, "Clone this objective into a fresh editable v1.0 fork");
+        forkBtn.addEventListener("click", async () => {
+          const forked = CommandCenterCore.forkObjective(draft);
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
+          list.unshift(forked);
+          this.plugin.settings.researchProfiles = list;
+          await this.plugin.saveSettings();
+          this.openObjectiveStudio(forked);
+          new Notice(`🧬 Forked “${forked.name}”.`);
+        });
+
+        const archBtn = headBtns.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-mini-btn${draft.archived ? " tpt-cc-btn-ok" : ""}`,
+          text: draft.archived ? "♻️ Restore" : "📦 Archive",
+        });
+        setObsTip(
+          archBtn,
+          draft.archived
+            ? "Restore this objective from Archive and re-arm it"
+            : "Move this objective to Archive (non-destructive; restore anytime)"
+        );
+        archBtn.addEventListener("click", async () => {
+          draft.archived = !draft.archived;
+          if (draft.archived) {
+            draft.enabled = false;
+            draft.enabledInBatch = false;
+            draft.enabledInPreview = false;
+            draft.enabledInConstellation = false;
+          } else {
+            draft.enabled = true;
+            draft.enabledInBatch = true;
+            draft.enabledInPreview = true;
+            draft.enabledInConstellation = true;
+          }
+          await this.saveEditingObjective();
+        });
+      }
       if (!isPopout) {
         const popBtn = headBtns.createEl("button", {
           type: "button",
           cls: "tpt-cc-mini-btn",
           text: "⤢ Pop Out",
         });
-        setObsTip(popBtn, "Open this Research Objective Authoring Studio in a spacious stand-alone dialog");
+        setObsTip(popBtn, "Open this Research Objective Authoring Studio in a resizable stand-alone dialog");
         popBtn.addEventListener("click", () => this.openObjectivePopoutDialog());
       } else {
         const dockBtn = headBtns.createEl("button", {
@@ -1413,40 +1579,10 @@ function createCommandCenterViewClass(deps) {
       // Studio Footer
       const foot = pane.createDiv({ cls: "tpt-cc-studio-footer" });
       const leftF = foot.createDiv({ cls: "tpt-cc-btn-row" });
-
-      if (!this.editingIsNew) {
-        const forkBtn = leftF.createEl("button", { cls: "tpt-cc-mini-btn", text: "🧬 Fork" });
-        setObsTip(forkBtn, "Clone this objective into a fresh editable v1.0 fork");
-        forkBtn.addEventListener("click", async () => {
-          const forked = CommandCenterCore.forkObjective(draft);
-          const list = CommandCenterCore.normalizeCommandCenterObjectives(this.plugin.settings.researchProfiles);
-          list.unshift(forked);
-          this.plugin.settings.researchProfiles = list;
-          await this.plugin.saveSettings();
-          this.openObjectiveStudio(forked);
-          new Notice(`🧬 Forked “${forked.name}”.`);
-        });
-
-        const archBtn = leftF.createEl("button", {
-          cls: "tpt-cc-mini-btn",
-          text: draft.archived ? "♻️ Restore" : "📦 Archive",
-        });
-        archBtn.addEventListener("click", async () => {
-          draft.archived = !draft.archived;
-          if (draft.archived) {
-            draft.enabled = false;
-            draft.enabledInBatch = false;
-            draft.enabledInPreview = false;
-            draft.enabledInConstellation = false;
-          } else {
-            draft.enabled = true;
-            draft.enabledInBatch = true;
-            draft.enabledInPreview = true;
-            draft.enabledInConstellation = true;
-          }
-          await this.saveEditingObjective();
-        });
-      }
+      leftF.createSpan({
+        cls: "tpt-cc-muted",
+        text: isPopout ? "Drag bottom-right corner to resize" : "Use 🧬 Fork / 📦 Archive / ⤢ Pop Out above",
+      });
 
       const rightF = foot.createDiv({ cls: "tpt-cc-btn-row" });
       const cancelBtn = rightF.createEl("button", { cls: "tpt-cc-mini-btn", text: "Cancel" });
@@ -2323,15 +2459,38 @@ function createCommandCenterViewClass(deps) {
           await this.refreshDataAndRender({ rescanVault: false });
         });
 
-        // Col 5: Vault .md
+        // Col 5: Vault .md — click + Save .md to save, click 🗑 Delete .md (when saved) to move note to Trash
         const vmTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
-        const hasVaultCopy = Boolean(pack.sourcePath);
+        const matchedVaultPack =
+          pack.sourcePath
+            ? { sourcePath: pack.sourcePath }
+            : (this.vaultPacks || []).find(
+                (vp) => vp && vp.sourcePath && String(vp.name || "").trim().toLowerCase() === String(pack.name || "").trim().toLowerCase()
+              ) || null;
+        const resolvedVaultPath = (matchedVaultPack && matchedVaultPack.sourcePath) || "";
+        const hasVaultCopy = Boolean(resolvedVaultPath && this.app.vault.getAbstractFileByPath(resolvedVaultPath));
         const vmBtn = vmTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${hasVaultCopy ? "is-ok" : "is-missing"}`,
-          text: hasVaultCopy ? "✓ Saved" : "+ Save .md",
+          type: "button",
+          cls: `tpt-cc-cell-pill ${hasVaultCopy ? "is-ok tpt-cc-pill-deletable" : "is-missing"}`,
+          text: hasVaultCopy ? "✓ Saved · ✕" : "+ Save .md",
         });
-        setObsTip(vmBtn, "Save a human-readable, reloadable Methodology Pack .md note into your objectives folder");
+        setObsTip(
+          vmBtn,
+          hasVaultCopy
+            ? `Saved at ${resolvedVaultPath} — click to move this Methodology Pack .md note to Trash`
+            : "Save a human-readable, reloadable Methodology Pack .md note into your objectives folder"
+        );
         vmBtn.addEventListener("click", async () => {
+          if (hasVaultCopy) {
+            const existing = this.app.vault.getAbstractFileByPath(resolvedVaultPath);
+            if (existing) {
+              await this.app.vault.trash(existing, true);
+              if (pack.sourcePath === resolvedVaultPath) pack.sourcePath = "";
+              new Notice(`🗑 Moved Methodology Pack note to Trash: ${resolvedVaultPath}`);
+            }
+            await this.refreshDataAndRender({ rescanVault: true });
+            return;
+          }
           const md = CommandCenterCore.formatStudyPackMD(pack, { triageCore: TriageCore });
           const file = await this.plugin.writeVaultMarkdownFile(
             this.plugin.settings.objectivesFolder || "_Research_Objectives",
@@ -2893,43 +3052,6 @@ function createCommandCenterViewClass(deps) {
         });
 
         topLeft.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${s.num}` });
-
-        // Inline Click-to-Edit Name
-        const isEditingName = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "name";
-        if (isEditingName) {
-          const nameIn = topLeft.createEl("input", {
-            type: "text",
-            cls: "tpt-cc-input tpt-cc-slot-inline-input",
-            value: s.name,
-          });
-          const commitName = async () => {
-            const val = String(nameIn.value || "").trim();
-            this.editingSlotTarget = null;
-            if (val && val !== s.name) {
-              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
-              if (res.changed) {
-                await this.commitActivePaletteSlots(res.slots);
-                return;
-              }
-            }
-            this.render();
-          };
-          nameIn.addEventListener("keydown", (ev) => {
-            if (ev.key === "Enter") { ev.preventDefault(); commitName(); }
-            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
-          });
-          nameIn.addEventListener("blur", commitName);
-          setTimeout(() => { nameIn.focus(); nameIn.select(); }, 10);
-        } else {
-          const nameSpan = topLeft.createSpan({ cls: "tpt-cc-item-name tpt-cc-editable-text", text: s.name });
-          setObsTip(nameSpan, "Click to rename this color slot inline");
-          nameSpan.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            this.editingSlotTarget = { num: s.num, field: "name" };
-            this.render();
-          });
-        }
-
         topLeft.createSpan({ cls: "tpt-cc-item-id", text: s.hex });
 
         // Top-right micro controls: ← / → reorder & × Park Swatch
@@ -2971,6 +3093,43 @@ function createCommandCenterViewClass(deps) {
             await this.commitActivePaletteSlots(res.slots, { notice: `🅿️ Parked “${s.name}” on the left tray — drag back anytime.` });
           }
         });
+
+        // Row 2: Dedicated full-width inline editable slot name for uniform 2-col & 3-col rhythm
+        const nameRow = card.createDiv({ cls: "tpt-cc-slot-card-name-row" });
+        const isEditingName = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "name";
+        if (isEditingName) {
+          const nameIn = nameRow.createEl("input", {
+            type: "text",
+            cls: "tpt-cc-input tpt-cc-slot-inline-input",
+            value: s.name,
+          });
+          const commitName = async () => {
+            const val = String(nameIn.value || "").trim();
+            this.editingSlotTarget = null;
+            if (val && val !== s.name) {
+              const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
+              if (res.changed) {
+                await this.commitActivePaletteSlots(res.slots);
+                return;
+              }
+            }
+            this.render();
+          };
+          nameIn.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); commitName(); }
+            else if (ev.key === "Escape") { this.editingSlotTarget = null; this.render(); }
+          });
+          nameIn.addEventListener("blur", commitName);
+          setTimeout(() => { nameIn.focus(); nameIn.select(); }, 10);
+        } else {
+          const nameSpan = nameRow.createSpan({ cls: "tpt-cc-item-name tpt-cc-editable-text", text: s.name });
+          setObsTip(nameSpan, "Click to rename this color slot inline");
+          nameSpan.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.editingSlotTarget = { num: s.num, field: "name" };
+            this.render();
+          });
+        }
 
         // Inline Click-to-Edit Semantic Meaning / Keywords
         const isEditingLabel = this.editingSlotTarget && this.editingSlotTarget.num === s.num && this.editingSlotTarget.field === "label";
@@ -3129,7 +3288,7 @@ function createCommandCenterViewClass(deps) {
 
       // Live Privacy Pre-Flight banner
       const privBox = shareCard.createDiv({
-        cls: privacy.strippedCount > 0 ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout tpt-cc-callout-ok",
+        cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10",
       });
       privBox.createEl("strong", { text: "🛡️ Privacy Pre-Flight: " });
       privBox.createSpan({
@@ -3377,6 +3536,32 @@ function createCommandCenterViewClass(deps) {
           { openAfter: true }
         );
         new Notice(`Saved Methods Transparency note: ${file.path}`);
+      });
+
+      const popMethBtn = methBtns.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "⤢ Pop Out",
+      });
+      setObsTip(popMethBtn, "Open Methods-Section Transparency Boilerplate in a spacious, resizable editor dialog");
+      popMethBtn.addEventListener("click", () => {
+        new TextPopoutModal(this.app, {
+          title: "Methods-Section Transparency Boilerplate",
+          subtitle: "Edit, copy, or save your publication-ready Methods protocol (drag bottom-right corner to resize).",
+          text: methodsMd,
+          editable: true,
+          saveLabel: "💾 Save as Vault .md",
+          onSave: async (editedText) => {
+            const dateStr = new Date().toISOString().slice(0, 10);
+            const file = await this.plugin.writeVaultMarkdownFile(
+              this.plugin.settings.objectivesFolder || "_Research_Objectives",
+              `Methods_Coding_Protocol_${dateStr}`,
+              editedText,
+              { openAfter: true }
+            );
+            new Notice(`Saved Methods Transparency note: ${file.path}`);
+          },
+        }).open();
       });
 
       methCard.createEl("pre", { cls: "tpt-cc-rubric-pre tpt-cc-methods-pre", text: methodsMd });
@@ -5048,6 +5233,31 @@ function createCommandCenterViewClass(deps) {
         }
       });
 
+      const popPrmBtn = prmActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "⤢ Pop Out",
+      });
+      setObsTip(popPrmBtn, "Open this NotebookLM prompt in a resizable stand-alone editor dialog");
+      popPrmBtn.addEventListener("click", () => {
+        new TextPopoutModal(this.app, {
+          title: `NotebookLM Prompt — ${activeTplMeta.label}`,
+          subtitle: activeTplMeta.description,
+          text: livePromptText,
+          editable: true,
+          saveLabel: "💾 Save Prompt (.md)",
+          onSave: async (editedText) => {
+            const f = await this.plugin.saveNotebookLMPromptToVault(editedText, {
+              templateId: activeTplId,
+              templateLabel: activeTplMeta.label,
+              scopeName: scopeCtx.scopeName,
+            });
+            new Notice(`💾 Saved NotebookLM Prompt to Tab 6 Assets: ${f.path}`);
+            await this.refreshDataAndRender({ rescanVault: true });
+          },
+        }).open();
+      });
+
       prmActs.createSpan({ cls: "tpt-cc-muted", text: activeTplMeta.description });
       prmCard.createEl("pre", { cls: "tpt-cc-rubric-pre tpt-cc-nlm-pre", text: livePromptText });
 
@@ -5072,6 +5282,25 @@ function createCommandCenterViewClass(deps) {
       titleIn.value = this.nlmSynthesisTitle;
       titleIn.addEventListener("input", () => {
         this.nlmSynthesisTitle = titleIn.value;
+      });
+      const popSynthBtn = titleRow.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "⤢ Pop Out",
+      });
+      setObsTip(popSynthBtn, "Open the NotebookLM synthesis paste/editor box in a resizable stand-alone dialog");
+      popSynthBtn.addEventListener("click", () => {
+        new TextPopoutModal(this.app, {
+          title: "Capture & Verify NotebookLM Synthesis",
+          subtitle: "Paste or refine NotebookLM's response with [p. X | @citekey] anchors (changes sync live back to the studio).",
+          text: this.nlmSynthesisRaw,
+          editable: true,
+          placeholder: 'Paste NotebookLM response containing [p. 14 | @author2024] anchors and verbatim "..." quotes…',
+          onInput: (val) => {
+            this.nlmSynthesisRaw = val;
+            synthArea.value = val;
+          },
+        }).open();
       });
 
       const synthArea = retCard.createEl("textarea", {

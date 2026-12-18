@@ -2319,9 +2319,28 @@ class BatchTriageModal extends Modal {
       text: hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style",
     });
 
-    // Always build Markdown Coding Style deck (shown dynamically whenever >=1 Markdown note is in the queue!)
+    // When only PDFs are queued, keep Markdown Coding Style & Live Preview discoverable via a compact toggle bar
+    this.showMdStyleWhenPdfOnly = false;
+    this.mdStyleToggleBarEl = outDeck.createDiv({ cls: "tpt-note-style-toggle-bar" });
+    this.mdStyleToggleBarEl.hidden = hasMarkdown;
+    this.mdStyleToggleBarEl.createSpan({
+      cls: "tpt-muted",
+      text: "📝 Markdown Coding Style & Live Preview (PDF-only queue — PDFs use native color annotations; applies when .md notes are queued)",
+    });
+    this.mdStyleToggleBtnEl = this.mdStyleToggleBarEl.createEl("button", {
+      type: "button",
+      cls: "tpt-mini-btn",
+      text: "▸ Configure Note Defaults",
+    });
+    this.mdStyleToggleBtnEl.addEventListener("click", () => {
+      this.showMdStyleWhenPdfOnly = !this.showMdStyleWhenPdfOnly;
+      if (this.mdStyleSectionEl) this.mdStyleSectionEl.hidden = !this.hasMarkdown && !this.showMdStyleWhenPdfOnly;
+      this.mdStyleToggleBtnEl.setText(this.showMdStyleWhenPdfOnly ? "▾ Hide Note Defaults" : "▸ Configure Note Defaults");
+    });
+
+    // Always build Markdown Coding Style deck (shown automatically when >=1 Markdown note is queued, or on-demand for PDF-only queues)
     this.mdStyleSectionEl = outDeck.createDiv({ cls: "tpt-md-style-deck" });
-    this.mdStyleSectionEl.hidden = !hasMarkdown;
+    this.mdStyleSectionEl.hidden = !hasMarkdown && !this.showMdStyleWhenPdfOnly;
     {
       const mdRow = this.mdStyleSectionEl.createDiv({ cls: "tpt-batch-cfg-row tpt-md-style-row" });
       const stLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
@@ -3122,7 +3141,8 @@ class BatchTriageModal extends Modal {
     this.itemNoun = this.allMarkdown ? "note" : this.hasMarkdown ? "file" : "PDF";
     const itemPlural = this.allMarkdown ? "notes" : this.hasMarkdown ? "files" : "PDFs";
 
-    if (this.mdStyleSectionEl) this.mdStyleSectionEl.hidden = !this.hasMarkdown;
+    if (this.mdStyleToggleBarEl) this.mdStyleToggleBarEl.hidden = this.hasMarkdown;
+    if (this.mdStyleSectionEl) this.mdStyleSectionEl.hidden = !this.hasMarkdown && !this.showMdStyleWhenPdfOnly;
     if (this.outDeckLabelEl) {
       this.outDeckLabelEl.setText(this.hasMarkdown ? "Markdown Coding Style & Visual Outputs" : "Outputs & Visual Book Style");
     }

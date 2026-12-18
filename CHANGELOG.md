@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.0 · 2026-12-18
+
+- **🎛️ Command Center V2.2 & Batch Ergonomics (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.20.0`):**
+  - **Resizable Pop-Out Authoring & Text Editor Dialogs:** Made the standalone Research Objective Authoring Studio modal smoothly resizable (`resize: both`), and added matching **`⤢ Pop Out`** resizable editor modals for **Tab 4 Methods-Section Transparency Boilerplate** and **Tab 7 NotebookLM Prompts & Synthesis Capture** (with live two-way sync).
+  - **Archived Objectives Auto-Restore & Header Action Placement:** Added a direct 1-click **`♻️ Restore`** button in Row Actions for archived objectives; clicking `○ Off` / `○ Epoché` on an archived row now auto-restores and arms that channel immediately with a confirmation toast; moved **`🧬 Fork`** and **`📦 Archive` / `♻️ Restore`** up into the Authoring Studio header beside **`⤢ Pop Out`**.
+  - **Distinct `+ New Objective` Button on Tab 1 Filter Bar:** Placed a clear right-aligned **`+ New Objective`** button directly on the Objectives filter bar.
+  - **Tab 2 Study Packs `✓ Saved · ✕` Trash Toggle:** Clicking a saved Methodology Pack's green `Vault .md` pill now moves the saved `.md` pack note safely to Obsidian Trash and reverts the pill to `+ Save .md`.
+  - **Tab 3 Palette Studio Card Alignment & Multi-Line Wrapping:** Dedicated a clean full-width row for inline slot names and enabled clean multi-line keyword wrapping on both active codebook cards and left-tray parked swatches.
+  - **Tab 4, Tab 6 & Tab 7 Polish:** Added breathing room below the green Privacy Pre-Flight banner, widened 9-Color Coding Balance SVG labels on the Executive One-Pager (eliminating premature truncation), and aligned NotebookLM Studio banner copy with its 8 live context-aware templates.
+  - **Batch Triage PDF-Only Note Style Discoverability:** When only PDFs are queued, displays a sleek collapsible **`📝 Markdown Coding Style & Live Preview`** strip so note coding defaults remain visible and configurable on demand (and auto-expand whenever Markdown notes are queued).
+
 ## 1.19.1 · 2026-12-18
 
 - **🐛 Fixed Pop-Out Research Objective Authoring Modal (`src/command-center-view.js`, `styles.css`):**
