@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.1 · 2026-12-18
+
+- **🐛 Fixed Pop-Out Research Objective Authoring Modal (`src/command-center-view.js`, `styles.css`):**
+  - Split `contentEl.addClass("tpt-cc-root tpt-cc-studio-popout-root")` into separate `.addClass()` calls (`DOMTokenList.add` rejects space-delimited tokens, which prevented `ObjectiveAuthoringPopoutModal.onOpen()` from rendering its body).
+  - Added right-side header clearance (`padding-right: 42px`) inside the Pop-Out Studio modal so `◫ Dock Inline` / `✕` never overlap Obsidian's modal close icon.
+  - Slightly tightened Command Center Page Tab horizontal padding (`6px 9px 7px`) so all 7 page tabs fit on a single row at standard workspace widths.
+
 ## 1.19.0 · 2026-12-18
 
 - **🎛️ Command Center V2.1 — Bespoke Bento Page Headers, Interactive Palette Studio, Resizable Objectives Studio & Study Pack Toggle/Uninstall (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.19.0`):**

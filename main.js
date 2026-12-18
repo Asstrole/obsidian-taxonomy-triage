@@ -27404,7 +27404,8 @@ function createCommandCenterViewClass(deps) {
       const scrollEl = contentEl.querySelector(".tpt-cc-studio-body");
       const savedTop = scrollEl ? scrollEl.scrollTop : 0;
       contentEl.empty();
-      contentEl.addClass("tpt-cc-root tpt-cc-studio-popout-root");
+      contentEl.addClass("tpt-cc-root");
+      contentEl.addClass("tpt-cc-studio-popout-root");
       if (!this.view.editingDraft) {
         this.close();
         return;

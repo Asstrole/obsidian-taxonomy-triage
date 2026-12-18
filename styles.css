@@ -2129,10 +2129,10 @@
   border-bottom: 2.5px solid transparent;
   background: transparent;
   box-shadow: none;
-  padding: 7px 12px 8px;
+  padding: 6px 9px 7px;
   border-radius: 8px 8px 0 0;
   margin-bottom: -2px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
   cursor: pointer;
@@ -4317,6 +4317,10 @@
   display: flex;
   flex-direction: column;
   padding: 0;
+}
+
+.tpt-cc-studio-popout-root .tpt-cc-studio-head {
+  padding-right: 42px;
 }
 
 /* Tab 2 Popping Study Pack Titles, Uninstall & Prominent Undo */
