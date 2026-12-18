@@ -1304,7 +1304,6 @@ const TriageCore = (() => {
     const bodyObj = {
       model: String(cfg.model || DEFAULT_ANTHROPIC_MODEL).trim() || DEFAULT_ANTHROPIC_MODEL,
       max_tokens: 16384,
-      temperature: 0.2,
       system: prompt.system + "\n\n" + jsonExample,
       messages: [
         { role: "user", content: prompt.user },
@@ -1471,6 +1470,32 @@ const TriageCore = (() => {
     }
   }
 
+  function isTemperatureUnsupportedError(status, msg) {
+    if (status !== 400 && status !== 422) return false;
+    const s = String(msg || "");
+    return /temperature/i.test(s) && /(deprecat|unsupport|not\s+support|does\s+not\s+support|invalid|unrecognized|not\s+allowed|forbidden)/i.test(s);
+  }
+
+  function stripTemperatureFromBody(bodyStr) {
+    if (typeof bodyStr !== "string" || !bodyStr.includes("temperature")) return null;
+    try {
+      const obj = JSON.parse(bodyStr);
+      if (!obj || typeof obj !== "object") return null;
+      let changed = false;
+      if (Object.prototype.hasOwnProperty.call(obj, "temperature")) {
+        delete obj.temperature;
+        changed = true;
+      }
+      if (obj.generationConfig && typeof obj.generationConfig === "object" && Object.prototype.hasOwnProperty.call(obj.generationConfig, "temperature")) {
+        delete obj.generationConfig.temperature;
+        changed = true;
+      }
+      return changed ? JSON.stringify(obj) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function callLLM(cfg, prompt, http, opts = {}) {
     if (typeof http !== "function") throw new Error("http adapter is required");
     const provider = String(cfg && cfg.provider ? cfg.provider : "gemini").toLowerCase();
@@ -1480,6 +1505,7 @@ const TriageCore = (() => {
         : provider === "anthropic"
         ? buildAnthropicRequest(cfg, prompt)
         : buildGeminiRequest(cfg, prompt);
+    let strippedTemp = false;
 
     const maxRetriesRaw =
       opts && opts.maxRetries != null
@@ -1537,6 +1563,15 @@ const TriageCore = (() => {
           || (res && res.text ? res.text.slice(0, 300) : "")
           || `HTTP ${status}`;
         const safeMsg = redactKey(errMsg, cfg && cfg.apiKey);
+        if (!strippedTemp && isTemperatureUnsupportedError(status, safeMsg)) {
+          const nextBody = stripTemperatureFromBody(req.body);
+          if (nextBody) {
+            req.body = nextBody;
+            strippedTemp = true;
+            attempt--;
+            continue;
+          }
+        }
         if (attempt < maxRetries && (RETRYABLE_HTTP_STATUS.has(status) || status === 0)) {
           const retryAfter = parseRetryAfterMs(res && res.headers, maxDelayMs);
           const backoff =
@@ -42454,7 +42489,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.18.1",
+        version: this.manifest?.version || "1.18.2",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {

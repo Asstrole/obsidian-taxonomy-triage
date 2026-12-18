@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.2 · 2026-12-17
+
+- **🐛 Anthropic Claude `temperature` Compatibility Hotfix (`triage-core.js`, synced `cmp -s` with Zotero `v1.18.2` — fixes `Asstrole/zotero-taxonomy-triage#1`):**
+  - Removed hardcoded `temperature: 0.2` from `buildAnthropicRequest()` so newer Anthropic Claude models (e.g., `claude-sonnet-5-5`, Opus 4.7+) no longer fail with HTTP 400 (`temperature is deprecated for this model`).
+  - Added automatic self-healing 1-shot retry without `temperature` in `callLLM()` whenever any provider/model returns HTTP 400/422 rejecting `temperature` (also covering reasoning models such as OpenAI o-series / GPT-5).
+
 ## 1.18.1 · 2026-12-17
 
 - **🐛 Post-Audit Remediation (`P15` Live Boundary & Theme Fixes):**

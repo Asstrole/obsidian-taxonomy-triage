@@ -10829,7 +10829,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy PDF Triage",
         layer: 2,
-        version: this.manifest?.version || "1.18.1",
+        version: this.manifest?.version || "1.18.2",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
