@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.2 · 2026-12-18
+
+- **🔑 Seamless Vault Fleet Sync SecretStorage Bridge (`src/main.js`):**
+  - When `Vault Fleet Sync` (`v1.2.0+`) is installed and its opt-in device-local SecretStorage relay is enabled, `Taxonomy PDF Triage` automatically pulls missing API keys (`Gemini`, `Anthropic`, `OpenAI`, `Frontier`, `Zotero`) into the current vault's Obsidian `SecretStorage` on demand and optionally pushes newly saved/rotated keys back to the relay.
+  - Added a direct **Cross-vault API key sync (Vault Fleet Sync)** control in **Settings → AI provider** (`↓ Pull keys` / `🔑 Open Secrets & keys`) and clarified missing-key notices when switching between local vaults.
+
 ## 1.21.1 · 2026-12-18
 
 - **🎛️ Tab 6 Dual Left Drawer Rail (Charts & Assets) + Layout Controls (`command-center-view.js`, `styles.css`):**

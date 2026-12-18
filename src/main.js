@@ -4648,6 +4648,44 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("AI provider").setHeading();
 
+    const fleetPlugin = this.plugin.getVaultFleetSyncPlugin();
+    if (fleetPlugin && typeof fleetPlugin.openSecretsTab === "function") {
+      const relayInfo =
+        typeof fleetPlugin.getSecretRelayStatus === "function"
+          ? fleetPlugin.getSecretRelayStatus()
+          : null;
+      const descText =
+        relayInfo && relayInfo.pullableCount > 0
+          ? `${relayInfo.pullableCount} shared key(s) ready to pull from Vault Fleet Sync into this vault's SecretStorage.`
+          : "API keys are stored per-vault in Obsidian SecretStorage. Use Vault Fleet Sync → Secrets & keys to copy keys across your local vaults without storing them in vault files.";
+      const fleetRow = new Setting(containerEl)
+        .setName("Cross-vault API key sync (Vault Fleet Sync)")
+        .setDesc(descText);
+      if (
+        relayInfo &&
+        relayInfo.pullableCount > 0 &&
+        typeof fleetPlugin.pullSharedSecretsIntoCurrentVault === "function"
+      ) {
+        fleetRow.addButton((b) =>
+          b
+            .setButtonText(`↓ Pull keys (${relayInfo.pullableCount})`)
+            .setCta()
+            .onClick(() => {
+              fleetPlugin.pullSharedSecretsIntoCurrentVault({
+                silent: false,
+                force: true,
+              });
+              this.display();
+            })
+        );
+      }
+      fleetRow.addButton((b) =>
+        b.setButtonText("🔑 Open Secrets & keys").onClick(async () => {
+          await fleetPlugin.openSecretsTab();
+        })
+      );
+    }
+
     new Setting(containerEl)
       .setName("Provider")
       .setDesc("Choose Google Gemini, Anthropic Claude, or an OpenAI-compatible / local Ollama / LM Studio / OpenRouter / Groq endpoint.")
@@ -6422,6 +6460,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     this.syncBodyCssVars();
   }
 
+  getVaultFleetSyncPlugin() {
+    return this.app?.plugins?.plugins?.["vault-fleet-sync"] || null;
+  }
+
   hasSecretStorage() {
     return !!(
       this.app.secretStorage &&
@@ -6435,7 +6477,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const val = this.app.secretStorage.getSecret(secretId);
       if (val) return String(val);
     }
-    return String(this.settings[fallbackKey] || "");
+    const localFallback = String(this.settings[fallbackKey] || "");
+    if (localFallback) return localFallback;
+
+    // Optional on-demand pull if Vault Fleet Sync is installed and user enabled its local relay
+    if (this.hasSecretStorage()) {
+      const now = Date.now();
+      if (!this._lastFleetSecretPullMs || now - this._lastFleetSecretPullMs > 5000) {
+        this._lastFleetSecretPullMs = now;
+        try {
+          const fleet = this.getVaultFleetSyncPlugin();
+          if (fleet && typeof fleet.pullSharedSecretsIntoCurrentVault === "function") {
+            const pulled = fleet.pullSharedSecretsIntoCurrentVault({
+              secretIds: [secretId],
+              silent: true,
+              force: false,
+            });
+            if (pulled && Array.isArray(pulled.pulledIds) && pulled.pulledIds.includes(secretId)) {
+              const refreshed = this.app.secretStorage.getSecret(secretId);
+              if (refreshed) return String(refreshed);
+            }
+          }
+        } catch (_) {
+          // Non-fatal: continue with empty key
+        }
+      }
+    }
+    return "";
   }
 
   async setSecret(secretId, fallbackKey, val) {
@@ -6446,6 +6514,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.settings[fallbackKey] = val;
     }
     await this.saveSettings();
+    if (val && this.hasSecretStorage()) {
+      try {
+        const fleet = this.getVaultFleetSyncPlugin();
+        if (
+          fleet &&
+          typeof fleet.getSecretRelayStatus === "function" &&
+          typeof fleet.pushCurrentVaultSecretsToRelay === "function"
+        ) {
+          const st = fleet.getSecretRelayStatus();
+          if (st && st.enabled && st.autoPushOnSave && !st.currentVaultExcluded) {
+            fleet.pushCurrentVaultSecretsToRelay([secretId], { silent: true });
+          }
+        }
+      } catch (_) {
+        // Non-fatal
+      }
+    }
   }
 
   getZoteroApiKey() {
@@ -7613,11 +7698,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   }
 
   ensureLlmReady(cfg) {
+    const fleet = this.getVaultFleetSyncPlugin();
+    const fleetHint =
+      fleet && typeof fleet.openSecretsTab === "function"
+        ? " (or sync it across vaults via Vault Fleet Sync → Secrets & keys)"
+        : "";
     if (cfg.provider === "gemini" && !cfg.apiKey) {
-      throw new Error("Set your Gemini API key in Taxonomy PDF Triage settings first.");
+      throw new Error(`Set your Gemini API key in Taxonomy PDF Triage settings first${fleetHint}.`);
     }
     if (cfg.provider === "anthropic" && !cfg.apiKey) {
-      throw new Error("Set your Anthropic API key in Taxonomy PDF Triage settings first.");
+      throw new Error(`Set your Anthropic API key in Taxonomy PDF Triage settings first${fleetHint}.`);
     }
     if (cfg.provider === "openai" && !cfg.baseURL && !cfg.baseUrl) {
       throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
