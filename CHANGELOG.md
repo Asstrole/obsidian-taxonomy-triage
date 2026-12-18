@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.0 · 2026-12-18
+
+- **🎛️ Command Center V2.3 — Stacked-Default Studio, Always-Visible Left Drawer Rail & Color-Coded Asset Types (`command-center-view.js`, `styles.css`):**
+  - **Tab 1 Objectives Studio Defaults to Stacked View & Always-Visible Left Drawer Rail:** Clicking `+ New Objective` or `Edit` now opens in Stacked View by default with zero empty gap below the table, paired with an always-visible slim left vertical drawer rail (`◀` / `▶ Objectives (N)`) for 1-click collapse/expand in both Stacked and Side-by-Side layouts.
+  - **Tab 6 Assets Sub-Item Hierarchy & Color-Coded `Type` Column:** Kept expand chevrons (`▸`/`▾`), objective accent dots, and sub-item ticks (`↳`) strictly inline beside long titles; differentiated nested sub-item rows with a tinted surface, left indent guide bar, and softer typography; and added a tight color-coded **`Type`** column (`PDF`, `SVG`, `HTML`, `MD`, `CSV`, `QDPX`) beside **`Linked Outputs`**.
+  - **Visual Polish:** Added `white-space: nowrap` to `? Visual Guide` buttons so labels stay cleanly on a single line across all viewport widths.
+
 ## 1.20.0 · 2026-12-18
 
 - **🎛️ Command Center V2.2 & Batch Ergonomics (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.20.0`):**
