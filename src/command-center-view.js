@@ -4906,8 +4906,6 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderCockpitTab(container, driftInfo) {
-      this.renderTeamIrrPanel(container);
-
       // Standalone ✨ AI Zing Discoverability Banner for Triage-only users
       if (!this.plugin.hasTaxonomyNoteTakerActive()) {
         const zingTip = container.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10" });
@@ -4995,6 +4993,9 @@ function createCommandCenterViewClass(deps) {
           btn.addEventListener("click", () => act.run());
         }
       }
+
+      // Team & IRR panel positioned below the Researcher Suite Plugin matrix
+      this.renderTeamIrrPanel(container);
 
       // Suite-Wide Craft Controls (Atelier Themes & Studio Focus Chime)
       const craftCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-mt-12" });

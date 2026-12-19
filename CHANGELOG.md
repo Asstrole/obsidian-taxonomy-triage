@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.3 · 2026-12-19
+
+- **Suite Cockpit — Full-Height Plugin Table & Section Hierarchy (`command-center-view.js`, `styles.css`, synced with Zotero `v1.24.3`):**
+  - **Fixed Plugin Table Collapse on Shorter Windows:** Added `flex-shrink: 0` on `.tpt-cc-body-scroll > *` and `flex: 0 0 auto` on `.tpt-cc-body-scroll > .tpt-cc-table-wrap` (with `scrollbar-width: thin`, `overscroll-behavior: contain`, and bottom padding) so the Cockpit plugin matrix never squishes inside the scrollable tab container.
+  - **Promoted Plugin Matrix Above Team & IRR:** Moved the **Researcher Suite Plugin** table above the **Team & IRR** panel so suite plugin health and quick actions appear immediately at the top of the Cockpit tab.
+
 ## 1.24.2 · 2026-12-19
 
 - **Suite Cockpit — Vault Fleet Sync Companion Row (`main.js`, `command-center-view.js`, synced with Zotero `v1.24.2`):**
