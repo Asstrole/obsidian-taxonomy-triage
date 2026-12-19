@@ -988,9 +988,9 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       view.clearStagedAssets();
       assert.ok(view.contentEl.querySelectorAll(".tpt-cc-transfer-add-btn").length >= 1);
 
-      // Clicking header Restore Snapshot opens Time-Machine Modal WITHOUT mutating workspace state
+      // Clicking header Time-Machine… opens Snapshot Time-Machine Modal WITHOUT mutating workspace state
       const snapsBefore = plugin.settings.workspaceSnapshots.length;
-      const restoreHeaderBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Restore Snapshot"));
+      const restoreHeaderBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Time-Machine…"));
       assert.ok(restoreHeaderBtn);
       restoreHeaderBtn.click();
       assert.equal(plugin.settings.activeStudyPackId, builtin.id, "Opening modal must NOT silently restore workspace");

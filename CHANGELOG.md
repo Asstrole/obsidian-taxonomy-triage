@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.24.1 · 2026-12-19
+
+- **Snapshot Time-Machine Scrolling, Header Naming & Archived Diff Clarity (`command-center-view.js`, `styles.css`, synced with Zotero `v1.24.1`):**
+  - **Fixed Obsidian Snapshot Time-Machine Scrolling (Left Timeline & Right Diff Pane):** Set explicit `grid-template-rows: minmax(0, 1fr)` and bounded height (`height: min(56vh, 520px)`) on `.tpt-cc-snapshot-split`, `height: 100%; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain` on both panes, and `flex-shrink: 0` on snapshot items & diff sections so Chromium/Electron reliably displays scrollbars and responds to mousewheel scrolling in both panes. Preserves left timeline scroll position when selecting snapshots.
+  - **Clearer Non-Destructive Header Button Label:** Renamed `↩ Restore Snapshot (N)` → **`↩ Time-Machine… (N)`** so the `…` ellipsis clearly indicates opening the inspection dialog rather than executing an immediate rollback.
+  - **Archived Pill in Objectives Diff:** Added a subtle muted `archived` badge on archived objective rows inside `OBJECTIVES DIFF` so `0 obj` active counts vs. unchanged archived objectives read at a glance.
+
 ## 1.24.0 · 2026-12-19
 
 - **🕰️ Snapshot Time-Machine Modal, Tab Hierarchy Reorder, Compact Assets Table, Cart Polish & Visual Audit Fixes (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.24.0`):**

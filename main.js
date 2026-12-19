@@ -28596,6 +28596,8 @@ function createCommandCenterViewClass(deps) {
     rerender() {
       const { contentEl } = this;
       if (!contentEl || !this.view) return;
+      const prevTimeline = contentEl.querySelector(".tpt-cc-snapshot-timeline");
+      const savedTimelineTop = prevTimeline ? prevTimeline.scrollTop : 0;
       contentEl.empty();
       contentEl.addClass("tpt-cc-modal");
       contentEl.addClass("tpt-cc-snapshot-modal-body");
@@ -28754,12 +28756,14 @@ function createCommandCenterViewClass(deps) {
           r.createSpan({ cls: "tpt-cc-diff-badge is-added", text: "+ Added" });
           this.view.makeDotEl(r, o.color);
           r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+          if (o.archived) r.createSpan({ cls: "tpt-cc-diff-badge is-archived", text: "archived" });
         }
         for (const o of currentDiff.objectivesRemoved) {
           const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
           r.createSpan({ cls: "tpt-cc-diff-badge is-removed", text: "- Removed" });
           this.view.makeDotEl(r, o.color);
           r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+          if (o.archived) r.createSpan({ cls: "tpt-cc-diff-badge is-archived", text: "archived" });
         }
         for (const o of currentDiff.objectivesChanged) {
           const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
@@ -28771,6 +28775,7 @@ function createCommandCenterViewClass(deps) {
           this.view.makeDotEl(r, o.colorAfter);
           const nameTxt = o.nameBefore !== o.nameAfter ? `${o.nameBefore} → ${o.nameAfter}` : o.nameAfter;
           r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: nameTxt });
+          if (o.archivedBefore && o.archivedAfter) r.createSpan({ cls: "tpt-cc-diff-badge is-archived", text: "archived" });
           const detail = [];
           if (o.archivedBefore !== o.archivedAfter) {
             detail.push(o.archivedAfter ? "Active → Archived" : "Archived → Active");
@@ -28792,6 +28797,7 @@ function createCommandCenterViewClass(deps) {
           r.createSpan({ cls: "tpt-cc-diff-badge is-unchanged", text: "✓ Unchanged" });
           this.view.makeDotEl(r, o.color);
           r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+          if (o.archived) r.createSpan({ cls: "tpt-cc-diff-badge is-archived", text: "archived" });
         }
         if (
           !currentDiff.objectivesAdded.length &&
@@ -28870,6 +28876,10 @@ function createCommandCenterViewClass(deps) {
           await this.view.refreshDataAndRender({ rescanVault: false });
         }
       });
+
+      if (savedTimelineTop > 0 && timeline) {
+        timeline.scrollTop = savedTimelineTop;
+      }
     }
 
     onClose() {
@@ -29414,9 +29424,9 @@ function createCommandCenterViewClass(deps) {
       if (snapshots.length > 0) {
         const restoreBtn = headerActions.createEl("button", {
           cls: "tpt-cc-btn",
-          text: `↩ Restore Snapshot (${snapshots.length})`,
+          text: `↩ Time-Machine… (${snapshots.length})`,
         });
-        setObsTip(restoreBtn, "Inspect & compare workspace snapshots before restoring (never modifies vault notes or PDFs)");
+        setObsTip(restoreBtn, "Open Snapshot Time-Machine to inspect & compare saved workspace states before restoring (never modifies vault notes or PDFs)");
         restoreBtn.addEventListener("click", () => {
           this.openSnapshotTimeMachineModal(snapshots[0].id);
         });
