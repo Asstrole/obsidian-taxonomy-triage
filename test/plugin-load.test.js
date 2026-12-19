@@ -137,6 +137,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
     };
 
     try {
+      delete require.cache[require.resolve("../main.js")];
       const PluginClass = require("../main.js");
       const listeners = {};
       const mockApp = {
@@ -725,6 +726,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
     };
 
     try {
+      delete require.cache[require.resolve("../main.js")];
       const PluginClass = require("../main.js");
       const mockApp = {
         vault: { getName: () => "MyTestVault", getFiles: () => [], getMarkdownFiles: () => [] },
@@ -732,7 +734,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         metadataCache: { getFileCache: () => null },
         plugins: { plugins: {} },
       };
-      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.23.0" });
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.24.0" });
       await plugin.onload();
       const viewFactory = plugin._views["taxonomy-command-center"];
       assert.equal(typeof viewFactory, "function");
@@ -816,6 +818,196 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       view.shareSubTab = "methods";
       view.render();
       assert.equal(view.contentEl.querySelectorAll(".tpt-cc-methods-pre").length, 1);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      globalThis.document = origDoc;
+    }
+  });
+
+  it("v1.24.0 verifies 8-tab order, compact Assets table, Cart staged list, Share + Add class & Snapshot Time-Machine Modal safety", async () => {
+    function makeMockEl(tag = "div", opts = {}) {
+      const classes = new Set();
+      if (opts && opts.cls) {
+        String(opts.cls).split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      }
+      const attrs = {};
+      if (opts && opts.attr) {
+        for (const [k, v] of Object.entries(opts.attr)) attrs[k] = String(v);
+      }
+      const listeners = {};
+      const el = {
+        tagName: String(tag).toUpperCase(),
+        children: [],
+        childNodes: [],
+        textContent: opts && opts.text != null ? String(opts.text) : "",
+        value: opts && opts.value != null ? String(opts.value) : "",
+        checked: false,
+        disabled: false,
+        hidden: false,
+        scrollTop: 0,
+        scrollLeft: 0,
+        style: {
+          _vars: {},
+          setProperty(k, v) { this._vars[k] = v; },
+          removeProperty(k) { delete this._vars[k]; },
+        },
+        classList: {
+          add(...cs) {
+            for (const c of cs) {
+              if (/\s/.test(String(c))) throw new Error(`Invalid space token in classList.add: ${c}`);
+              classes.add(String(c));
+            }
+          },
+          remove(...cs) { cs.forEach((c) => classes.delete(String(c))); },
+          contains(c) { return classes.has(String(c)); },
+          toggle(c, on) { if (on) classes.add(String(c)); else classes.delete(String(c)); },
+        },
+        addClass(c) { el.classList.add(c); return el; },
+        removeClass(c) { el.classList.remove(c); return el; },
+        hasClass(c) { return classes.has(String(c)); },
+        setText(t) { el.textContent = String(t); return el; },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k]; },
+        empty() { el.children = []; el.childNodes = []; el.textContent = ""; },
+        remove() {},
+        appendChild(child) { el.children.push(child); el.childNodes.push(child); return child; },
+        append(...xs) { xs.forEach((x) => el.appendChild(x)); },
+        addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+        removeEventListener() {},
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, target: el })); },
+        getBoundingClientRect() { return { left: 0, top: 0, width: 1200, height: 800 }; },
+        createEl(t, o) { const c = makeMockEl(t, o); el.appendChild(c); return c; },
+        createDiv(o) { return el.createEl("div", o); },
+        createSpan(o) { return el.createEl("span", o); },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const wantClass = sel.startsWith(".") ? sel.slice(1) : null;
+          const walk = (node) => {
+            for (const ch of node.children || []) {
+              if (wantClass ? ch.hasClass && ch.hasClass(wantClass) : ch.tagName === sel.toUpperCase()) {
+                out.push(ch);
+              }
+              walk(ch);
+            }
+          };
+          walk(el);
+          return out;
+        },
+      };
+      return el;
+    }
+
+    const stubObsidian = createStubObsidian();
+    stubObsidian.Modal = class Modal {
+      constructor(app) {
+        this.app = app;
+        this.modalEl = makeMockEl("div");
+        this.contentEl = makeMockEl("div");
+      }
+      open() { if (typeof this.onOpen === "function") this.onOpen(); }
+      close() { if (typeof this.onClose === "function") this.onClose(); }
+    };
+
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: {
+        classList: { contains: () => false },
+        style: { setProperty() {}, removeProperty() {} },
+      },
+      createElement: (t) => makeMockEl(t),
+      importNode: (n) => n,
+    };
+    Module._load = function (request) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const mockApp = {
+        vault: { getName: () => "MyTestVault", getFiles: () => [], getMarkdownFiles: () => [] },
+        workspace: { on: () => ({}), onLayoutReady: (cb) => cb(), getActiveFile: () => null, getActiveViewOfType: () => null, getMostRecentLeaf: () => null },
+        metadataCache: { getFileCache: () => null },
+        plugins: { plugins: {} },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.24.0" });
+      await plugin.onload();
+      const savedPack = await plugin.saveCurrentAsStudyPack({ name: "Pilot Study", version: "1.0" });
+      const builtin = require("../src/core/triage-core.js").BUILTIN_DISCIPLINE_PACKS[0];
+      await plugin.installStudyPack(builtin, "full");
+      assert.equal(plugin.settings.activeStudyPackId, builtin.id);
+      assert.ok(plugin.settings.workspaceSnapshots.length >= 1);
+
+      const view = plugin._views["taxonomy-command-center"]({});
+      view.contentEl = makeMockEl("div");
+      const cc = require("../src/core/command-center-core.js");
+      view.researchAssets = [
+        cc.classifyResearchAsset({
+          id: "a1",
+          fileName: "Vance 2024 AI Taxonomy Summary.md",
+          ext: ".md",
+          frontmatter: { citekey: "vance2024", year: "2024" },
+          sizeBytes: 4096,
+          mtime: Date.parse("2026-12-18T10:00:00Z"),
+        }),
+        cc.classifyResearchAsset({
+          id: "a2",
+          fileName: "VS — Vance 2024 (vance2024).excalidraw.md",
+          ext: ".excalidraw.md",
+          frontmatter: { citekey: "vance2024", year: "2024" },
+          sizeBytes: 8192,
+          mtime: Date.parse("2026-12-18T11:00:00Z"),
+        }),
+      ];
+      view.recomputeTriageAnalytics();
+      view.selectTab("assets");
+
+      // Exact 8-tab progression order
+      const tabIds = view.contentEl.querySelectorAll(".tpt-cc-tab-btn").map((b) => b.getAttribute("data-tab-id"));
+      assert.deepEqual(tabIds, cc.COMMAND_CENTER_TAB_ORDER);
+
+      // Compact Research Assets headers, stacked Visual Book pill, MM-DD-YY date & Cart staged list
+      assert.ok(view.contentEl.querySelectorAll("th").some((th) => th.textContent === "Yr."));
+      assert.ok(view.contentEl.querySelectorAll(".tpt-cc-th-stack").length === 1);
+      assert.ok(view.contentEl.querySelectorAll(".is-stacked-chip").length >= 1);
+      const dateTd = view.contentEl.querySelectorAll("td").find((td) => td.textContent === "12-18-26");
+      assert.ok(dateTd, "Compact MM-DD-YY date must render");
+      assert.equal(dateTd.getAttribute("aria-label"), "2026-12-18");
+
+      const latestBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Select Latest Only"));
+      latestBtn.click();
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-cart-staged-list").length, 1);
+
+      // Share Builder + Add buttons carry non-wrap class
+      view.selectTab("share");
+      view.clearStagedAssets();
+      assert.ok(view.contentEl.querySelectorAll(".tpt-cc-transfer-add-btn").length >= 1);
+
+      // Clicking header Restore Snapshot opens Time-Machine Modal WITHOUT mutating workspace state
+      const snapsBefore = plugin.settings.workspaceSnapshots.length;
+      const restoreHeaderBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Restore Snapshot"));
+      assert.ok(restoreHeaderBtn);
+      restoreHeaderBtn.click();
+      assert.equal(plugin.settings.activeStudyPackId, builtin.id, "Opening modal must NOT silently restore workspace");
+      assert.ok(view.lastSnapshotModal && view.lastSnapshotModal.modalEl.hasClass("tpt-cc-snapshot-modal"));
+      assert.ok(view.lastSnapshotModal.contentEl.querySelector(".tpt-cc-snapshot-safety"));
+      assert.ok(view.lastSnapshotModal.contentEl.querySelectorAll(".tpt-cc-snapshot-item").length >= 1);
+
+      // Confirming inside modal restores state AND auto-saves pre-restore safety snapshot
+      const confirmBtn = view.lastSnapshotModal.contentEl
+        .querySelectorAll("button")
+        .find((b) => b.textContent.includes("Restore Selected Snapshot"));
+      assert.ok(confirmBtn);
+      confirmBtn.click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(plugin.settings.activeStudyPackId, savedPack.id, "Confirming restores previous study pack");
+      assert.equal(plugin.settings.workspaceSnapshots.length, snapsBefore + 1, "Safety snapshot auto-saved");
+      assert.ok(plugin.settings.workspaceSnapshots[0].label.startsWith("Before restore:"));
 
       plugin.onunload();
     } finally {

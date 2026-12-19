@@ -11947,15 +11947,47 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return false;
   }
 
-  async restoreWorkspaceSnapshotById(snapshotId = "") {
-    const res = CommandCenterCore.restoreWorkspaceSnapshot(
-      this.settings.workspaceSnapshots || [],
-      snapshotId
-    );
+  async restoreWorkspaceSnapshotById(snapshotId = "", { saveSafetySnapshot = true } = {}) {
+    const existing = this.settings.workspaceSnapshots || [];
+    let res;
+    if (saveSafetySnapshot) {
+      res = CommandCenterCore.restoreWorkspaceSnapshotWithSafety(
+        this.getCommandCenterWorkspaceState(),
+        existing,
+        snapshotId
+      );
+      this.settings.workspaceSnapshots = res.snapshots;
+    } else {
+      res = CommandCenterCore.restoreWorkspaceSnapshot(existing, snapshotId);
+    }
     await this.applyCommandCenterWorkspaceState(res, {
       syncSuite: true,
       reason: "restore-snapshot",
     });
+    return res;
+  }
+
+  async saveManualWorkspaceSnapshot(label = "") {
+    const cleanLabel = String(label || "").trim();
+    const res = CommandCenterCore.pushWorkspaceSnapshot(
+      this.settings.workspaceSnapshots || [],
+      this.getCommandCenterWorkspaceState(),
+      { reason: "manual checkpoint", label: cleanLabel || "" }
+    );
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.saveSettings();
+    this.notifyCommandCenterChanged("snapshot-saved");
+    return res;
+  }
+
+  async deleteWorkspaceSnapshotById(snapshotId = "") {
+    const res = CommandCenterCore.deleteWorkspaceSnapshot(
+      this.settings.workspaceSnapshots || [],
+      snapshotId
+    );
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.saveSettings();
+    this.notifyCommandCenterChanged("snapshot-deleted");
     return res;
   }
 

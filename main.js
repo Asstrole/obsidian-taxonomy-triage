@@ -16722,7 +16722,7 @@ const ResearcherCommandCenterCore = (() => {
     const batchDefaults = normalizeBatchDefaults(src.batchDefaults);
     const activeStudyPackId = String(src.activeStudyPackId || "").trim();
     const cleanReason = String(reason || "manual").trim();
-    const snapId = id || `snap_${stamp.replace(/[^0-9]/g, "").slice(0, 14)}_${fnv1aHash(stamp + cleanReason + objectives.length).slice(0, 6)}`;
+    const snapId = id || `snap_${stamp.replace(/[^0-9]/g, "").slice(0, 14)}_${fnv1aHash(stamp + cleanReason + String(label || "") + objectives.length).slice(0, 6)}`;
     const autoLabel =
       String(label || "").trim() ||
       `Before ${cleanReason} (${objectives.filter((o) => !o.archived).length} obj · ${stamp.slice(0, 16).replace("T", " ")})`;
@@ -16758,6 +16758,256 @@ const ResearcherCommandCenterCore = (() => {
       batchDefaults: normalizeBatchDefaults(cloneDeep(target.batchDefaults)),
       activeStudyPackId: String(target.activeStudyPackId || ""),
       restoredSnapshot: cloneDeep(target),
+    };
+  }
+
+  function deleteWorkspaceSnapshot(snapshots, snapshotId) {
+    const list = Array.isArray(snapshots) ? snapshots.filter((s) => s && typeof s === "object" && s.id) : [];
+    const targetId = String(snapshotId || "");
+    const found = targetId ? list.find((s) => String(s.id) === targetId) || null : null;
+    const nextList = found ? list.filter((s) => String(s.id) !== targetId) : list.slice();
+    return {
+      snapshots: nextList,
+      removed: found ? cloneDeep(found) : null,
+    };
+  }
+
+  function restoreWorkspaceSnapshotWithSafety(currentState, snapshots, snapshotId = "", { nowISO = "" } = {}) {
+    const restored = restoreWorkspaceSnapshot(snapshots, snapshotId);
+    const target = restored.restoredSnapshot;
+    const targetLabel = String((target && (target.label || target.id)) || "snapshot");
+    const safetyOpts = {
+      reason: `restore "${targetLabel}"`,
+      label: `Before restore: ${targetLabel}`,
+      nowISO,
+    };
+    const previewSafety = createWorkspaceSnapshot(currentState, safetyOpts);
+    if (String(previewSafety.id) === String(target.id)) {
+      safetyOpts.id = `${previewSafety.id}_safe`;
+    }
+    const { snapshots: nextSnapshots, snapshot: safetySnapshot } = pushWorkspaceSnapshot(
+      snapshots,
+      currentState,
+      safetyOpts
+    );
+    return {
+      palette: restored.palette,
+      objectives: restored.objectives,
+      batchDefaults: restored.batchDefaults,
+      activeStudyPackId: restored.activeStudyPackId,
+      restoredSnapshot: target,
+      snapshots: nextSnapshots,
+      safetySnapshot,
+    };
+  }
+
+  function computeSnapshotRollbackDiff(currentState, targetSnapshot, { packs = [] } = {}) {
+    const cur = currentState && typeof currentState === "object" ? currentState : {};
+    const tgt = targetSnapshot && typeof targetSnapshot === "object" ? targetSnapshot : {};
+    const curSlots = normalizePaletteSlots(cur.palette || cur.slots);
+    const tgtSlots = normalizePaletteSlots(tgt.palette || tgt.slots);
+    const curRawObjs = Array.isArray(cur.objectives || cur.researchProfiles) ? (cur.objectives || cur.researchProfiles) : [];
+    const tgtRawObjs = Array.isArray(tgt.objectives || tgt.researchProfiles) ? (tgt.objectives || tgt.researchProfiles) : [];
+    const curObjs = normalizeCommandCenterObjectives(curRawObjs);
+    const tgtObjs = normalizeCommandCenterObjectives(tgtRawObjs);
+    const curBatch = normalizeBatchDefaults(cur.batchDefaults);
+    const tgtBatch = normalizeBatchDefaults(tgt.batchDefaults);
+
+    const packMap = new Map();
+    if (Array.isArray(packs)) {
+      for (const p of packs) {
+        if (p && p.id) packMap.set(String(p.id), String(p.name || p.id));
+      }
+    }
+
+    const paletteSlotsChanged = [];
+    for (let i = 0; i < 9; i++) {
+      const c = curSlots[i];
+      const t = tgtSlots[i];
+      const num = String(i + 1);
+      const cHex = validHex(c && c.hex, DEFAULT_SLOTS[i].hex);
+      const tHex = validHex(t && t.hex, DEFAULT_SLOTS[i].hex);
+      const cName = String((c && c.name) || DEFAULT_SLOTS[i].name);
+      const tName = String((t && t.name) || DEFAULT_SLOTS[i].name);
+      const cLabel = String((c && c.label) || "");
+      const tLabel = String((t && t.label) || "");
+      const cEnabled = c ? c.enabled !== false : true;
+      const tEnabled = t ? t.enabled !== false : true;
+      const hexChanged = cHex !== tHex;
+      const nameChanged = cName !== tName;
+      const labelChanged = cLabel !== tLabel;
+      const enabledChanged = cEnabled !== tEnabled;
+      if (hexChanged || nameChanged || labelChanged || enabledChanged) {
+        paletteSlotsChanged.push({
+          num,
+          before: { num, hex: cHex, name: cName, label: cLabel, enabled: cEnabled },
+          after: { num, hex: tHex, name: tName, label: tLabel, enabled: tEnabled },
+          hexChanged,
+          nameChanged,
+          labelChanged,
+          enabledChanged,
+        });
+      }
+    }
+
+    const curById = new Map();
+    const curByName = new Map();
+    curObjs.forEach((o, idx) => {
+      const idKey = String(o.id || "");
+      const rawHasId = Boolean(curRawObjs[idx] && String(curRawObjs[idx].id || "").trim());
+      if (idKey) curById.set(idKey, o);
+      if (!rawHasId && o.name) curByName.set(String(o.name).trim().toLowerCase(), o);
+    });
+    const matchedCurIds = new Set();
+
+    const objectivesAdded = [];
+    const objectivesRemoved = [];
+    const objectivesChanged = [];
+    const objectivesUnchanged = [];
+
+    tgtObjs.forEach((tgtObj, idx) => {
+      const idKey = String(tgtObj.id || "");
+      const rawHasId = Boolean(tgtRawObjs[idx] && String(tgtRawObjs[idx].id || "").trim());
+      let curObj = idKey && curById.has(idKey) ? curById.get(idKey) : null;
+      if (!curObj && !rawHasId && tgtObj.name) {
+        const byName = curByName.get(String(tgtObj.name).trim().toLowerCase());
+        if (byName && !matchedCurIds.has(byName.id)) curObj = byName;
+      }
+      if (!curObj) {
+        objectivesAdded.push({
+          id: tgtObj.id,
+          name: tgtObj.name,
+          color: tgtObj.color,
+          archived: Boolean(tgtObj.archived),
+          enabledInBatch: tgtObj.enabledInBatch !== false,
+          enabledInPreview: tgtObj.enabledInPreview !== false,
+          enabledInConstellation: tgtObj.enabledInConstellation !== false,
+          objective: cloneDeep(tgtObj),
+        });
+        return;
+      }
+      matchedCurIds.add(curObj.id);
+      const archivedChanged = Boolean(curObj.archived) !== Boolean(tgtObj.archived);
+      const armingChanged =
+        Boolean(curObj.enabled) !== Boolean(tgtObj.enabled) ||
+        Boolean(curObj.enabledInBatch) !== Boolean(tgtObj.enabledInBatch) ||
+        Boolean(curObj.enabledInPreview) !== Boolean(tgtObj.enabledInPreview) ||
+        Boolean(curObj.enabledInConstellation) !== Boolean(tgtObj.enabledInConstellation);
+      const nameChanged = String(curObj.name || "") !== String(tgtObj.name || "");
+      const colorChanged =
+        validHex(curObj.color, DEFAULT_OBJECTIVE_COLOR) !== validHex(tgtObj.color, DEFAULT_OBJECTIVE_COLOR);
+      const lensChanged = JSON.stringify(curObj.lensEntries || []) !== JSON.stringify(tgtObj.lensEntries || []);
+      const contentChanged =
+        computeObjectiveContentHash(curObj) !== computeObjectiveContentHash(tgtObj) ||
+        String(curObj.objective || "") !== String(tgtObj.objective || "") ||
+        String(curObj.contextBrief || "") !== String(tgtObj.contextBrief || "");
+
+      const changes = [];
+      if (archivedChanged) changes.push("archived");
+      if (armingChanged) changes.push("arming");
+      if (nameChanged) changes.push("name");
+      if (colorChanged) changes.push("color");
+      if (lensChanged) changes.push("lenses");
+      if (contentChanged) changes.push("content");
+
+      if (changes.length > 0) {
+        objectivesChanged.push({
+          id: tgtObj.id,
+          nameBefore: curObj.name,
+          nameAfter: tgtObj.name,
+          colorBefore: curObj.color,
+          colorAfter: tgtObj.color,
+          archivedBefore: Boolean(curObj.archived),
+          archivedAfter: Boolean(tgtObj.archived),
+          armingBefore: {
+            enabled: curObj.enabled !== false,
+            batch: curObj.enabledInBatch !== false,
+            preview: curObj.enabledInPreview !== false,
+            constellation: curObj.enabledInConstellation !== false,
+          },
+          armingAfter: {
+            enabled: tgtObj.enabled !== false,
+            batch: tgtObj.enabledInBatch !== false,
+            preview: tgtObj.enabledInPreview !== false,
+            constellation: tgtObj.enabledInConstellation !== false,
+          },
+          changes,
+          kind:
+            (archivedChanged || armingChanged) && !(nameChanged || colorChanged || lensChanged || contentChanged)
+              ? "arming"
+              : "modified",
+          before: cloneDeep(curObj),
+          after: cloneDeep(tgtObj),
+        });
+      } else {
+        objectivesUnchanged.push({
+          id: tgtObj.id,
+          name: tgtObj.name,
+          color: tgtObj.color,
+          archived: Boolean(tgtObj.archived),
+        });
+      }
+    });
+
+    for (const curObj of curObjs) {
+      if (!matchedCurIds.has(curObj.id)) {
+        objectivesRemoved.push({
+          id: curObj.id,
+          name: curObj.name,
+          color: curObj.color,
+          archived: Boolean(curObj.archived),
+          enabledInBatch: curObj.enabledInBatch !== false,
+          enabledInPreview: curObj.enabledInPreview !== false,
+          enabledInConstellation: curObj.enabledInConstellation !== false,
+          objective: cloneDeep(curObj),
+        });
+      }
+    }
+
+    const activePackBefore = String(cur.activeStudyPackId || "").trim();
+    const activePackAfter = String(tgt.activeStudyPackId || "").trim();
+    const packChanged = activePackBefore !== activePackAfter;
+    const activePackBeforeName = packMap.get(activePackBefore) || activePackBefore || "Custom / None";
+    const activePackAfterName = packMap.get(activePackAfter) || activePackAfter || "Custom / None";
+    const batchDefaultsChanged = JSON.stringify(curBatch) !== JSON.stringify(tgtBatch);
+
+    const hasAnyChange = Boolean(
+      objectivesAdded.length ||
+        objectivesRemoved.length ||
+        objectivesChanged.length ||
+        paletteSlotsChanged.length ||
+        packChanged ||
+        batchDefaultsChanged
+    );
+
+    let summaryLine = "No differences — current workspace matches this snapshot.";
+    if (hasAnyChange) {
+      const parts = [];
+      if (paletteSlotsChanged.length) {
+        parts.push(`${paletteSlotsChanged.length} palette slot${paletteSlotsChanged.length === 1 ? "" : "s"}`);
+      }
+      if (objectivesAdded.length) parts.push(`+${objectivesAdded.length} obj added`);
+      if (objectivesRemoved.length) parts.push(`-${objectivesRemoved.length} obj removed`);
+      if (objectivesChanged.length) parts.push(`${objectivesChanged.length} obj changed`);
+      if (packChanged) parts.push("pack changed");
+      if (batchDefaultsChanged) parts.push("batch defaults changed");
+      summaryLine = parts.join(" · ");
+    }
+
+    return {
+      objectivesAdded,
+      objectivesRemoved,
+      objectivesChanged,
+      objectivesUnchanged,
+      paletteSlotsChanged,
+      activePackBefore,
+      activePackAfter,
+      activePackBeforeName,
+      activePackAfterName,
+      packChanged,
+      batchDefaultsChanged,
+      hasAnyChange,
+      summaryLine,
     };
   }
 
@@ -16996,6 +17246,17 @@ const ResearcherCommandCenterCore = (() => {
   }
 
   // ── Command Center V2.1 Bespoke Bento Page Headers & Visual Tab Guides ─────
+
+  const COMMAND_CENTER_TAB_ORDER = [
+    "cockpit",
+    "palettes",
+    "objectives",
+    "packs",
+    "assets",
+    "notebooklm",
+    "share",
+    "analytics",
+  ];
 
   const COMMAND_CENTER_TAB_GUIDES = {
     objectives: {
@@ -18981,6 +19242,15 @@ const ResearcherCommandCenterCore = (() => {
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(n >= 100 * 1024 ? 0 : 1)} KB`;
     if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
     return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatCompactAssetDate(dateISO) {
+    if (dateISO === null || dateISO === undefined) return "—";
+    const s = String(dateISO).trim();
+    if (!s || s === "—") return "—";
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(s);
+    if (m) return `${m[2]}-${m[3]}-${m[1].slice(2)}`;
+    return s;
   }
 
   function normalizeTagsList(rawTags, frontmatter = null) {
@@ -27687,6 +27957,7 @@ const ResearcherCommandCenterCore = (() => {
     escapeHtml,
     formatSlotDotHTML,
     formatBytesHuman,
+    formatCompactAssetDate,
     fnv1aHash,
     bumpSemverMinor,
     parseLensEntries,
@@ -27716,8 +27987,12 @@ const ResearcherCommandCenterCore = (() => {
     createWorkspaceSnapshot,
     pushWorkspaceSnapshot,
     restoreWorkspaceSnapshot,
+    deleteWorkspaceSnapshot,
+    restoreWorkspaceSnapshotWithSafety,
+    computeSnapshotRollbackDiff,
     installStudyPackWithSnapshot,
     deactivateStudyPackWithSnapshot,
+    COMMAND_CENTER_TAB_ORDER,
     COMMAND_CENTER_TAB_GUIDES,
     renderTabBentoBannerSVG,
     computeObjectiveSaturation,
@@ -28282,6 +28557,326 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class SnapshotTimeMachineModal extends Modal {
+    constructor(app, { view, initialSnapshotId = "" }) {
+      super(app);
+      this.view = view;
+      this.selectedId = String(initialSnapshotId || "");
+      this.manualLabel = "";
+    }
+
+    onOpen() {
+      this.modalEl?.addClass("tpt-cc-snapshot-modal");
+      this.rerender();
+    }
+
+    renderSlotRibbon(host, slots, changedNums = null, { compact = false } = {}) {
+      const rib = host.createSpan({ cls: compact ? "tpt-cc-dot-ribbon" : "tpt-cc-snapshot-ribbon" });
+      const norm = CommandCenterCore.normalizePaletteSlots(slots);
+      for (const s of norm) {
+        const isChanged = Boolean(changedNums && changedNums.has(String(s.num)));
+        const isParked = s.enabled === false;
+        const wrap = compact
+          ? rib
+          : rib.createSpan({
+              cls: `tpt-cc-snapshot-slot-chip${isChanged ? " is-changed-slot" : ""}${isParked ? " is-parked-dot" : ""}`,
+            });
+        const dot = this.view.makeDotEl(wrap, s.hex, isParked ? "is-parked-dot" : "");
+        if (!compact) {
+          wrap.createSpan({ cls: "tpt-cc-snapshot-slot-num", text: s.num });
+          setObsTip(wrap, `Slot ${s.num}: ${s.name} (${s.hex})${isParked ? " [Parked]" : ""}${isChanged ? " — Changed" : ""}`);
+        } else {
+          if (isParked) dot.addClass("is-parked-dot");
+          setObsTip(dot, `Slot ${s.num}: ${s.name} (${s.hex})${isParked ? " [Parked]" : ""}`);
+        }
+      }
+      return rib;
+    }
+
+    rerender() {
+      const { contentEl } = this;
+      if (!contentEl || !this.view) return;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.addClass("tpt-cc-snapshot-modal-body");
+
+      const snapshots = Array.isArray(this.view.plugin.settings.workspaceSnapshots)
+        ? this.view.plugin.settings.workspaceSnapshots
+        : [];
+      const packs = this.view.getUnifiedPacks();
+      const packMap = new Map();
+      for (const p of packs) {
+        if (p && p.id) packMap.set(String(p.id), String(p.name || p.id));
+      }
+      const currentState = this.view.plugin.getCommandCenterWorkspaceState();
+
+      if (!snapshots.some((s) => String(s.id) === this.selectedId)) {
+        this.selectedId = snapshots[0] ? String(snapshots[0].id) : "";
+      }
+      const selectedSnap = snapshots.find((s) => String(s.id) === this.selectedId) || null;
+
+      // Header
+      const head = contentEl.createDiv({ cls: "tpt-cc-snapshot-head" });
+      const hLeft = head.createDiv({ cls: "tpt-cc-title-line" });
+      hLeft.createEl("h3", { text: "🕰️ Snapshot Time-Machine & Rollback Inspector" });
+      hLeft.createSpan({
+        cls: "tpt-cc-badge",
+        text: `${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS}`,
+      });
+
+      // Safety Guarantee Callout (no raw backticks inside HTML/UI copy)
+      const safety = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
+      safety.createEl("strong", { text: "Safety Guarantee: " });
+      safety.createSpan({
+        text: "Restoring a snapshot ONLY changes workspace configuration (Objectives, 9-slot Palette & Active Pack). Your vault ",
+      });
+      safety.createEl("code", { text: ".md" });
+      safety.createSpan({
+        text: " notes, Zotero PDFs, annotations, and Visual Books are NEVER modified or deleted. A safety snapshot of your current workspace is automatically saved right before restoring so you can always undo.",
+      });
+
+      // Split Body: Left Timeline | Right Diff Preview
+      const split = contentEl.createDiv({ cls: "tpt-cc-snapshot-split" });
+
+      const timeline = split.createDiv({ cls: "tpt-cc-snapshot-timeline" });
+      timeline.createDiv({ cls: "tpt-cc-chart-tabs-kicker", text: `SAVED SNAPSHOTS (${snapshots.length})` });
+      if (!snapshots.length) {
+        timeline.createDiv({
+          cls: "tpt-cc-muted tpt-cc-transfer-empty",
+          text: "No saved snapshots yet. Create a manual checkpoint below anytime.",
+        });
+      } else {
+        for (const snap of snapshots) {
+          const isSel = selectedSnap && String(snap.id) === String(selectedSnap.id);
+          const item = timeline.createDiv({
+            cls: `tpt-cc-snapshot-item${isSel ? " is-selected" : ""}`,
+            attr: { role: "button", tabindex: "0" },
+          });
+          const title = item.createDiv({ cls: "tpt-cc-snapshot-item-title", text: snap.label || snap.reason || "Snapshot" });
+          if (title && snap.reason) setObsTip(title, `Trigger: ${snap.reason}`);
+          const activeCount = (snap.objectives || []).filter((o) => o && !o.archived).length;
+          const ts = (snap.createdAt || "").slice(0, 16).replace("T", " ") || "Unknown time";
+          const packName = packMap.get(String(snap.activeStudyPackId || "")) || snap.activeStudyPackId || "Custom";
+          item.createDiv({
+            cls: "tpt-cc-muted tpt-cc-snapshot-item-meta",
+            text: `${ts} · ${activeCount} obj · ${packName}`,
+          });
+          const ribRow = item.createDiv({ cls: "tpt-cc-snapshot-item-rib" });
+          this.renderSlotRibbon(ribRow, snap.palette, null, { compact: true });
+          const selectSnap = () => {
+            this.selectedId = String(snap.id);
+            this.rerender();
+          };
+          item.addEventListener("click", selectSnap);
+          item.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              selectSnap();
+            }
+          });
+        }
+      }
+
+      const diffPane = split.createDiv({ cls: "tpt-cc-snapshot-diff-pane" });
+      let currentDiff = null;
+      if (!selectedSnap) {
+        diffPane.createDiv({
+          cls: "tpt-cc-empty",
+          text: "Select a snapshot on the left to preview exact before/after configuration changes.",
+        });
+      } else {
+        currentDiff = CommandCenterCore.computeSnapshotRollbackDiff(currentState, selectedSnap, { packs });
+        const dHead = diffPane.createDiv({ cls: "tpt-cc-snapshot-diff-head" });
+        const dTitleWrap = dHead.createDiv();
+        dTitleWrap.createDiv({ cls: "tpt-cc-snapshot-diff-title", text: selectedSnap.label || selectedSnap.reason || "Snapshot" });
+        const snapTs = (selectedSnap.createdAt || "").slice(0, 19).replace("T", " ");
+        dTitleWrap.createDiv({
+          cls: "tpt-cc-muted",
+          text: `${snapTs || "Unknown time"}${selectedSnap.reason ? ` · Trigger: ${selectedSnap.reason}` : ""}`,
+        });
+        dHead.createSpan({
+          cls: `tpt-cc-badge ${currentDiff.hasAnyChange ? "tpt-cc-badge-warn" : "tpt-cc-badge-ok"}`,
+          text: currentDiff.summaryLine,
+        });
+
+        // Active Pack Diff
+        const packSec = diffPane.createDiv({ cls: "tpt-cc-snapshot-section" });
+        packSec.createDiv({ cls: "tpt-cc-chart-tabs-kicker", text: "ACTIVE STUDY PACK" });
+        const packRow = packSec.createDiv({ cls: "tpt-cc-snapshot-pack-row" });
+        if (currentDiff.packChanged) {
+          packRow.createSpan({ cls: "tpt-cc-snapshot-val", text: currentDiff.activePackBeforeName });
+          packRow.createSpan({ cls: "tpt-cc-muted", text: " → " });
+          packRow.createSpan({ cls: "tpt-cc-snapshot-val is-after", text: currentDiff.activePackAfterName });
+          packRow.createSpan({ cls: "tpt-cc-diff-badge is-modified", text: "Changed" });
+        } else {
+          packRow.createSpan({ cls: "tpt-cc-snapshot-val", text: currentDiff.activePackAfterName });
+          packRow.createSpan({ cls: "tpt-cc-diff-badge is-unchanged", text: "✓ Unchanged" });
+        }
+
+        // Visual Palette Ribbon Comparison
+        const palSec = diffPane.createDiv({ cls: "tpt-cc-snapshot-section" });
+        palSec.createDiv({ cls: "tpt-cc-chart-tabs-kicker", text: "9-SLOT PALETTE COMPARISON (CURRENT → SNAPSHOT)" });
+        const changedSlotNums = new Set(currentDiff.paletteSlotsChanged.map((c) => String(c.num)));
+        const curRibRow = palSec.createDiv({ cls: "tpt-cc-snapshot-ribbon-row" });
+        curRibRow.createSpan({ cls: "tpt-cc-snapshot-rib-label", text: "Current" });
+        this.renderSlotRibbon(curRibRow, currentState.palette, changedSlotNums);
+        const snapRibRow = palSec.createDiv({ cls: "tpt-cc-snapshot-ribbon-row" });
+        snapRibRow.createSpan({ cls: "tpt-cc-snapshot-rib-label", text: "Snapshot" });
+        this.renderSlotRibbon(snapRibRow, selectedSnap.palette, changedSlotNums);
+
+        if (currentDiff.paletteSlotsChanged.length === 0) {
+          palSec.createDiv({ cls: "tpt-cc-muted", text: "✓ All 9 palette slots identical." });
+        } else {
+          const palDiffList = palSec.createDiv({ cls: "tpt-cc-snapshot-diff-list" });
+          for (const ch of currentDiff.paletteSlotsChanged) {
+            const r = palDiffList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
+            r.createSpan({ cls: "tpt-cc-item-id", text: `Slot ${ch.num}` });
+            const pair = r.createSpan({ cls: "tpt-cc-snapshot-slot-pair" });
+            this.view.makeDotEl(pair, ch.before.hex);
+            pair.createSpan({
+              text: `${ch.before.name} (${ch.before.hex})${ch.before.enabled ? "" : " [Parked]"}`,
+            });
+            pair.createSpan({ cls: "tpt-cc-muted", text: " → " });
+            this.view.makeDotEl(pair, ch.after.hex);
+            pair.createSpan({
+              text: `${ch.after.name} (${ch.after.hex})${ch.after.enabled ? "" : " [Parked]"}`,
+            });
+          }
+        }
+
+        // Objectives Diff List
+        const objSec = diffPane.createDiv({ cls: "tpt-cc-snapshot-section" });
+        objSec.createDiv({ cls: "tpt-cc-chart-tabs-kicker", text: "OBJECTIVES DIFF" });
+        const objList = objSec.createDiv({ cls: "tpt-cc-snapshot-diff-list" });
+
+        for (const o of currentDiff.objectivesAdded) {
+          const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
+          r.createSpan({ cls: "tpt-cc-diff-badge is-added", text: "+ Added" });
+          this.view.makeDotEl(r, o.color);
+          r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+        }
+        for (const o of currentDiff.objectivesRemoved) {
+          const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
+          r.createSpan({ cls: "tpt-cc-diff-badge is-removed", text: "- Removed" });
+          this.view.makeDotEl(r, o.color);
+          r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+        }
+        for (const o of currentDiff.objectivesChanged) {
+          const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row" });
+          const isArming = o.kind === "arming";
+          r.createSpan({
+            cls: `tpt-cc-diff-badge ${isArming ? "is-arming" : "is-modified"}`,
+            text: isArming ? "↻ Armed/Disarmed" : "✎ Modified",
+          });
+          this.view.makeDotEl(r, o.colorAfter);
+          const nameTxt = o.nameBefore !== o.nameAfter ? `${o.nameBefore} → ${o.nameAfter}` : o.nameAfter;
+          r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: nameTxt });
+          const detail = [];
+          if (o.archivedBefore !== o.archivedAfter) {
+            detail.push(o.archivedAfter ? "Active → Archived" : "Archived → Active");
+          }
+          if (o.armingBefore.batch !== o.armingAfter.batch) {
+            detail.push(`Batch ${o.armingBefore.batch ? "On" : "Off"}→${o.armingAfter.batch ? "On" : "Off"}`);
+          }
+          if (o.armingBefore.preview !== o.armingAfter.preview) {
+            detail.push(`Preview ${o.armingBefore.preview ? "On" : "Off"}→${o.armingAfter.preview ? "On" : "Off"}`);
+          }
+          if (o.armingBefore.constellation !== o.armingAfter.constellation) {
+            detail.push(`Const. ${o.armingBefore.constellation ? "On" : "Off"}→${o.armingAfter.constellation ? "On" : "Off"}`);
+          }
+          const extra = detail.length ? detail.join(" · ") : (o.changes || []).join(", ");
+          if (extra) r.createSpan({ cls: "tpt-cc-muted", text: extra });
+        }
+        for (const o of currentDiff.objectivesUnchanged) {
+          const r = objList.createDiv({ cls: "tpt-cc-snapshot-diff-row is-muted-row" });
+          r.createSpan({ cls: "tpt-cc-diff-badge is-unchanged", text: "✓ Unchanged" });
+          this.view.makeDotEl(r, o.color);
+          r.createSpan({ cls: "tpt-cc-snapshot-obj-name", text: o.name });
+        }
+        if (
+          !currentDiff.objectivesAdded.length &&
+          !currentDiff.objectivesRemoved.length &&
+          !currentDiff.objectivesChanged.length &&
+          !currentDiff.objectivesUnchanged.length
+        ) {
+          objList.createDiv({ cls: "tpt-cc-muted", text: "No objectives in either current state or snapshot." });
+        }
+      }
+
+      // Footer Actions
+      const footer = contentEl.createDiv({ cls: "tpt-cc-snapshot-footer" });
+      const leftActs = footer.createDiv({ cls: "tpt-cc-snapshot-footer-left" });
+      const lblInput = leftActs.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-search-input tpt-cc-snapshot-label-input",
+        placeholder: "Checkpoint label (optional)…",
+      });
+      lblInput.value = this.manualLabel;
+      lblInput.addEventListener("input", () => {
+        this.manualLabel = lblInput.value;
+      });
+      const saveBtn = leftActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "📸 Save Manual Snapshot Now",
+      });
+      saveBtn.addEventListener("click", async () => {
+        const res = await this.view.plugin.saveManualWorkspaceSnapshot(this.manualLabel);
+        this.manualLabel = "";
+        this.selectedId = res && res.snapshot ? String(res.snapshot.id) : "";
+        new Notice(`📸 Saved manual snapshot: ${res.snapshot.label}`);
+        this.rerender();
+        this.view.render();
+      });
+      const delBtn = leftActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+        text: "🗑️ Delete Snapshot",
+      });
+      delBtn.disabled = !selectedSnap;
+      delBtn.addEventListener("click", async () => {
+        if (!selectedSnap) return;
+        const delRes = await this.view.plugin.deleteWorkspaceSnapshotById(selectedSnap.id);
+        this.selectedId = delRes.snapshots[0] ? String(delRes.snapshots[0].id) : "";
+        new Notice(`🗑️ Deleted snapshot: ${selectedSnap.label}`);
+        this.rerender();
+        this.view.render();
+      });
+
+      const rightActs = footer.createDiv({ cls: "tpt-cc-btn-row" });
+      const cancelBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "Cancel",
+      });
+      cancelBtn.addEventListener("click", () => this.close());
+      const restoreBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: "↩ Restore Selected Snapshot",
+      });
+      restoreBtn.disabled = !selectedSnap;
+      restoreBtn.addEventListener("click", async () => {
+        if (!selectedSnap) return;
+        const summary = currentDiff ? currentDiff.summaryLine : "configuration updated";
+        const res = await this.view.plugin.restoreWorkspaceSnapshotById(selectedSnap.id, {
+          saveSafetySnapshot: true,
+        });
+        this.close();
+        if (res) {
+          new Notice(
+            `↩ Restored “${res.restoredSnapshot.label}” (${summary}) — pre-restore safety snapshot saved.`
+          );
+          await this.view.refreshDataAndRender({ rescanVault: false });
+        }
+      });
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -28717,7 +29312,7 @@ function createCommandCenterViewClass(deps) {
       const { contentEl } = this;
       if (!contentEl) return;
 
-      const scrollSelectors = [".tpt-cc-table-wrap", ".tpt-cc-cart-body", ".tpt-cc-transfer-list"];
+      const scrollSelectors = [".tpt-cc-table-wrap", ".tpt-cc-cart-body", ".tpt-cc-cart-staged-list", ".tpt-cc-transfer-list"];
       const savedScrolls = this._pendingScrollReset
         ? null
         : scrollSelectors.map((sel) =>
@@ -28821,13 +29416,9 @@ function createCommandCenterViewClass(deps) {
           cls: "tpt-cc-btn",
           text: `↩ Restore Snapshot (${snapshots.length})`,
         });
-        setObsTip(restoreBtn, `Restore previous workspace state: ${snapshots[0].label}`);
-        restoreBtn.addEventListener("click", async () => {
-          const res = await this.plugin.restoreWorkspaceSnapshotById(snapshots[0].id);
-          if (res) {
-            new Notice(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
-            await this.refreshDataAndRender({ rescanVault: false });
-          }
+        setObsTip(restoreBtn, "Inspect & compare workspace snapshots before restoring (never modifies vault notes or PDFs)");
+        restoreBtn.addEventListener("click", () => {
+          this.openSnapshotTimeMachineModal(snapshots[0].id);
         });
       }
 
@@ -28853,20 +29444,20 @@ function createCommandCenterViewClass(deps) {
       // ── 2. Prominent Page Navigation Tabs (8 Focused Pages) ─────────────
       const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
       const tabs = [
+        { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
+        { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
         { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
-        { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
-        { id: "share", label: "🎁 Share & Diff" },
-        { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
         { id: "assets", label: `🗂️ Research Assets (${allAssets.length})` },
-        { id: "analytics", label: "📊 Analytics & Posters" },
         { id: "notebooklm", label: "📓 NotebookLM Studio" },
+        { id: "share", label: "🎁 Share & Diff" },
+        { id: "analytics", label: "📊 Analytics & Posters" },
       ];
       for (const tab of tabs) {
         const btn = nav.createEl("button", {
           cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
           text: tab.label,
-          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false" },
+          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false", "data-tab-id": tab.id },
         });
         btn.addEventListener("click", () => {
           this.activeTab = tab.id;
@@ -30490,13 +31081,9 @@ function createCommandCenterViewClass(deps) {
           cls: "tpt-cc-mini-btn tpt-cc-btn-undo-prominent",
           text: `↩ Undo Last Install (${snapshots.length})`,
         });
-        setObsTip(undoPackBtn, `1-click rollback to previous workspace state: ${snapshots[0].label}`);
-        undoPackBtn.addEventListener("click", async () => {
-          const res = await this.plugin.restoreWorkspaceSnapshotById(snapshots[0].id);
-          if (res) {
-            new Notice(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
-            await this.refreshDataAndRender({ rescanVault: false });
-          }
+        setObsTip(undoPackBtn, "Inspect & compare saved workspace snapshots before restoring");
+        undoPackBtn.addEventListener("click", () => {
+          this.openSnapshotTimeMachineModal(snapshots[0].id);
         });
       } else {
         bar.createSpan({
@@ -30528,11 +31115,9 @@ function createCommandCenterViewClass(deps) {
             cls: "tpt-cc-muted",
             text: ` · ${(snap.objectives || []).filter((o) => !o.archived).length} objectives · ${(snap.createdAt || "").slice(0, 16).replace("T", " ")}`,
           });
-          const rBtn = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "↩ Restore" });
-          rBtn.addEventListener("click", async () => {
-            await this.plugin.restoreWorkspaceSnapshotById(snap.id);
-            new Notice(`↩ Restored snapshot: ${snap.label}`);
-            await this.refreshDataAndRender({ rescanVault: false });
+          const rBtn = row.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔍 Inspect / Restore" });
+          rBtn.addEventListener("click", () => {
+            this.openSnapshotTimeMachineModal(snap.id);
           });
         }
       }
@@ -31504,7 +32089,7 @@ function createCommandCenterViewClass(deps) {
         }
 
         // Source, Format & Layout Row
-        const ctlRow = shareCard.createDiv({ cls: "tpt-cc-form-row tpt-cc-mt-8" });
+        const ctlRow = shareCard.createDiv({ cls: "tpt-cc-form-row tpt-cc-mt-8 tpt-cc-share-ctl-row" });
         ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Source:" });
         const srcSel = ctlRow.createEl("select", { cls: "dropdown" });
         const wsOpt = srcSel.createEl("option", { value: "workspace", text: "Active Workspace (All Active Objectives)" });
@@ -31645,7 +32230,7 @@ function createCommandCenterViewClass(deps) {
                 const info = row.createDiv({ cls: "tpt-cc-transfer-row-info" });
                 info.createDiv({ cls: "tpt-cc-transfer-title", text: run.scopeName });
                 info.createDiv({ cls: "tpt-cc-muted tpt-cc-transfer-sub", text: `${run.assetCount} asset(s) · ${run.totalSizeLabel}` });
-                const addBtn = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "+ Add" });
+                const addBtn = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent tpt-cc-transfer-add-btn", text: "+ Add" });
                 addBtn.addEventListener("click", () => {
                   this.shareCart = Object.assign({}, this.shareCart, { activeRecipe: "custom_bundle" });
                   this.stageAssets(run.assets.map((a) => a.id));
@@ -31659,7 +32244,7 @@ function createCommandCenterViewClass(deps) {
                 const info = row.createDiv({ cls: "tpt-cc-transfer-row-info" });
                 info.createDiv({ cls: "tpt-cc-transfer-title", text: asset.scopeName || asset.fileName });
                 info.createDiv({ cls: "tpt-cc-muted tpt-cc-transfer-sub", text: `${asset.fileName}${asset.sizeLabel ? ` · ${asset.sizeLabel}` : ""}` });
-                const addBtn = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "+ Add" });
+                const addBtn = row.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent tpt-cc-transfer-add-btn", text: "+ Add" });
                 addBtn.addEventListener("click", () => {
                   this.shareCart = Object.assign({}, this.shareCart, { activeRecipe: "custom_bundle" });
                   this.stageAssets([asset.id]);
@@ -33126,8 +33711,9 @@ function createCommandCenterViewClass(deps) {
           text: "Check any row or click + Kit to stage study outputs here.",
         });
       } else {
+        const stagedList = stSec.createDiv({ cls: "tpt-cc-cart-staged-list" });
         for (const asset of stagedAssets) {
-          const item = stSec.createDiv({ cls: "tpt-cc-cart-item-row" });
+          const item = stagedList.createDiv({ cls: "tpt-cc-cart-item-row" });
           const spec = this.getAssetTypeSpec(asset);
           item.createSpan({ cls: `tpt-cc-type-pill ${spec.cls}`, text: spec.label });
           const meta = item.createDiv({ cls: "tpt-cc-cart-item-meta" });
@@ -33140,7 +33726,7 @@ function createCommandCenterViewClass(deps) {
       }
 
       // Workspace Ingredients pills
-      const ingSec = body.createDiv({ cls: "tpt-cc-cart-section" });
+      const ingSec = body.createDiv({ cls: "tpt-cc-cart-section tpt-cc-cart-ing-section" });
       ingSec.createDiv({ cls: "tpt-cc-chart-tabs-kicker", text: "WORKSPACE INGREDIENTS" });
       const ingWrap = ingSec.createDiv({ cls: "tpt-cc-cart-ing-grid" });
       const ingItems = [
@@ -33555,6 +34141,17 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
+    openSnapshotTimeMachineModal(initialSnapshotId = "") {
+      if (typeof Modal === "function") {
+        const modal = new SnapshotTimeMachineModal(this.app, {
+          view: this,
+          initialSnapshotId,
+        });
+        this.lastSnapshotModal = modal;
+        modal.open();
+      }
+    }
+
     renderAssetsMatrixBody(host, allAssets) {
       const prevWrap = host.querySelector?.(".tpt-cc-table-wrap");
       const savedTop = prevWrap ? prevWrap.scrollTop : 0;
@@ -33597,10 +34194,16 @@ function createCommandCenterViewClass(deps) {
         hr.createEl("th", { text: "Study Run / Parent Study" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
         const linkTh = hr.createEl("th", { cls: "tpt-cc-linked-col" });
-        linkTh.createDiv({ text: "Linked Outputs" });
-        linkTh.createDiv({ cls: "tpt-cc-th-sub", text: "(Click to Open)" });
-        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
-        hr.createEl("th", { text: "Latest Date" });
+        const linkStack = linkTh.createDiv({ cls: "tpt-cc-th-stack" });
+        linkStack.createSpan({ text: "Linked" });
+        linkStack.createSpan({ text: "Outputs" });
+        setObsTip(linkTh, "Linked Outputs (Click any pill to open)");
+        if (this.assetShowPublishedCol) {
+          const pubTh = hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Yr." });
+          setObsTip(pubTh, "Publication Year");
+        }
+        const dateTh = hr.createEl("th", { text: "Date" });
+        setObsTip(dateTh, "Latest output date (hover cells for YYYY-MM-DD)");
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
 
@@ -33677,10 +34280,15 @@ function createCommandCenterViewClass(deps) {
           const chipsTd = tr.createEl("td", { cls: "tpt-cc-chips-cell" });
           const chipRow = chipsTd.createDiv({ cls: "tpt-cc-btn-row" });
           for (const chip of run.categoryChips) {
+            const isVB = chip.category === "visual_book";
             const cBtn = chipRow.createEl("button", {
-              cls: "tpt-cc-cat-chip",
-              text: `${chip.icon} ${chip.shortLabel}${chip.count > 1 ? ` (${chip.count})` : ""}`,
+              cls: isVB ? "tpt-cc-cat-chip is-stacked-chip" : "tpt-cc-cat-chip",
+              text: isVB ? "" : `${chip.icon} ${chip.shortLabel}${chip.count > 1 ? ` (${chip.count})` : ""}`,
             });
+            if (isVB) {
+              cBtn.createSpan({ text: `${chip.icon} Visual` });
+              cBtn.createSpan({ text: `Book${chip.count > 1 ? ` (${chip.count})` : ""}` });
+            }
             setCssVar(cBtn, "--tpt-cc-chip-accent", chip.badgeColor);
             setObsTip(cBtn, `Open latest ${chip.label}: ${chip.primaryAsset.fileName}`);
             cBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(chip.primaryAsset));
@@ -33689,7 +34297,15 @@ function createCommandCenterViewClass(deps) {
           if (this.assetShowPublishedCol) {
             tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted", text: run.publishedYear || "—" });
           }
-          tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.latestDateISO || "—" });
+          const runDateRaw = String(run.latestDateISO || "").trim();
+          const runDateTd = tr.createEl("td", {
+            cls: "tpt-cc-status-cell tpt-cc-muted",
+            text: CommandCenterCore.formatCompactAssetDate(runDateRaw),
+          });
+          if (runDateRaw) {
+            setObsTip(runDateTd, runDateRaw);
+            runDateTd.setAttribute("aria-label", runDateRaw);
+          }
           tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.totalSizeLabel });
 
           // Vertically stacked 2-row compact Action Buttons
@@ -33757,8 +34373,12 @@ function createCommandCenterViewClass(deps) {
         hr.createEl("th", { text: "Research Asset" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
         hr.createEl("th", { text: "Category" });
-        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
-        hr.createEl("th", { text: "Date" });
+        if (this.assetShowPublishedCol) {
+          const pubTh = hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Yr." });
+          setObsTip(pubTh, "Publication Year");
+        }
+        const dateTh = hr.createEl("th", { text: "Date" });
+        setObsTip(dateTh, "Output date (hover cells for YYYY-MM-DD)");
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
 
@@ -33853,10 +34473,15 @@ function createCommandCenterViewClass(deps) {
       typeTd.createSpan({ cls: `tpt-cc-type-pill ${typeSpec.cls}`, text: typeSpec.label });
 
       const catTd = tr.createEl("td", { cls: showLinkedCol ? "tpt-cc-chips-cell" : "tpt-cc-status-cell" });
+      const isVBAsset = asset.category === "visual_book";
       const catChip = catTd.createEl("button", {
-        cls: "tpt-cc-cat-chip",
-        text: `${asset.icon} ${asset.categoryLabel}`,
+        cls: isVBAsset ? "tpt-cc-cat-chip is-stacked-chip" : "tpt-cc-cat-chip",
+        text: isVBAsset ? "" : `${asset.icon} ${asset.categoryLabel}`,
       });
+      if (isVBAsset) {
+        catChip.createSpan({ text: `${asset.icon} Visual` });
+        catChip.createSpan({ text: "Book" });
+      }
       setCssVar(catChip, "--tpt-cc-chip-accent", asset.badgeColor);
       setObsTip(catChip, `Open ${asset.fileName}`);
       catChip.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
@@ -33867,7 +34492,15 @@ function createCommandCenterViewClass(deps) {
           text: (studyRun && studyRun.publishedYear) || asset.publishedYear || "—",
         });
       }
-      tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.dateISO || "—" });
+      const assetDateRaw = String(asset.dateISO || "").trim();
+      const assetDateTd = tr.createEl("td", {
+        cls: "tpt-cc-status-cell tpt-cc-muted",
+        text: CommandCenterCore.formatCompactAssetDate(assetDateRaw),
+      });
+      if (assetDateRaw) {
+        setObsTip(assetDateTd, assetDateRaw);
+        assetDateTd.setAttribute("aria-label", assetDateRaw);
+      }
       tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.sizeLabel });
 
       // Compact 2-row stacked actions
@@ -47018,15 +47651,47 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return false;
   }
 
-  async restoreWorkspaceSnapshotById(snapshotId = "") {
-    const res = CommandCenterCore.restoreWorkspaceSnapshot(
-      this.settings.workspaceSnapshots || [],
-      snapshotId
-    );
+  async restoreWorkspaceSnapshotById(snapshotId = "", { saveSafetySnapshot = true } = {}) {
+    const existing = this.settings.workspaceSnapshots || [];
+    let res;
+    if (saveSafetySnapshot) {
+      res = CommandCenterCore.restoreWorkspaceSnapshotWithSafety(
+        this.getCommandCenterWorkspaceState(),
+        existing,
+        snapshotId
+      );
+      this.settings.workspaceSnapshots = res.snapshots;
+    } else {
+      res = CommandCenterCore.restoreWorkspaceSnapshot(existing, snapshotId);
+    }
     await this.applyCommandCenterWorkspaceState(res, {
       syncSuite: true,
       reason: "restore-snapshot",
     });
+    return res;
+  }
+
+  async saveManualWorkspaceSnapshot(label = "") {
+    const cleanLabel = String(label || "").trim();
+    const res = CommandCenterCore.pushWorkspaceSnapshot(
+      this.settings.workspaceSnapshots || [],
+      this.getCommandCenterWorkspaceState(),
+      { reason: "manual checkpoint", label: cleanLabel || "" }
+    );
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.saveSettings();
+    this.notifyCommandCenterChanged("snapshot-saved");
+    return res;
+  }
+
+  async deleteWorkspaceSnapshotById(snapshotId = "") {
+    const res = CommandCenterCore.deleteWorkspaceSnapshot(
+      this.settings.workspaceSnapshots || [],
+      snapshotId
+    );
+    this.settings.workspaceSnapshots = res.snapshots;
+    await this.saveSettings();
+    this.notifyCommandCenterChanged("snapshot-deleted");
     return res;
   }
 

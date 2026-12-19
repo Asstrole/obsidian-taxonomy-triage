@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.24.0 · 2026-12-19
+
+- **🕰️ Snapshot Time-Machine Modal, Tab Hierarchy Reorder, Compact Assets Table, Cart Polish & Visual Audit Fixes (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.24.0`):**
+  - **Snapshot Time-Machine & Before/After Rollback Inspector Modal:** Clicking `↩ Restore Snapshot (N)` (header or Study Packs tab) or `🔍 Inspect / Restore` in the rollback tray now opens a spacious inspection modal instead of restoring silently. Includes an explicit Safety Guarantee callout confirming vault `.md` notes, Zotero PDFs, annotations, and Visual Books are never touched, a chronological timeline with miniature 9-dot palette ribbons, a live before/after diff preview (`computeSnapshotRollbackDiff`: palette slot changes, `+ Added` / `- Removed` / `↻ Armed/Disarmed` / `✎ Modified` / `✓ Unchanged` objectives, and Active Study Pack change), **`📸 Save Manual Snapshot Now`**, **`🗑️ Delete Snapshot`**, and automatic `"Before restore: <label>"` pre-restore safety snapshots (`restoreWorkspaceSnapshotWithSafety`).
+  - **Workflow Progression Tab Order:** Reordered the 8 Command Center tabs (`COMMAND_CENTER_TAB_ORDER`) to `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters` while keeping `objectives` as the default opening tab and preserving all deep-links.
+  - **Compact Research Assets Table & Visual De-Weighting:** Shortened `Published` column header to `Yr.` (with tooltip `"Publication Year"`), stacked `Linked / Outputs` onto two tight lines, stacked `Visual Book` output pills onto two lines, added `formatCompactAssetDate` (`YYYY-MM-DD` → `MM-DD-YY` with full ISO hover tooltip/`aria-label`), and relaxed bold weights across study titles, row action buttons, `Collapse Cart`, and `Stacked` / `Side-by-Side` controls.
+  - **Share Kit Cart Drawer Polish & Overflow Fixes:** Bounded the staged-files sub-list (`.tpt-cc-cart-staged-list`) so large selections never push `WORKSPACE INGREDIENTS` off-screen, unbolded staged titles and ingredient pills, increased vertical breathing room in the ingredient grid and footer actions, and prevented bottom clipping of `Open Full Share Studio →`.
+  - **Share Builder & Palette Studio Visual Audit Fixes:** Added `white-space: nowrap` and `min-width: 58px` on `+ Add` buttons, balanced dual-pane `Available Library` height with flex stretching, aligned `Top/Bottom` inline with `Source` / `Format` controls, and removed 1-line clamp clipping on Palette Studio card descriptions (`.tpt-cc-slot-card` / `.tpt-cc-editable-desc`).
+
 ## 1.23.0 · 2026-12-19
 
 - **🎛️ Command Center V2.5 — Assets Workbench, Live Share Kit Cart, Dedicated Analytics & Dual-Pane Share Studio (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.23.0`):**
