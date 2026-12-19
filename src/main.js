@@ -5865,7 +5865,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
 
     if (typeof this.addRibbonIcon === "function") {
-      this.addRibbonIcon("sliders-horizontal", "Researcher Suite Command Center", () => {
+      this.addRibbonIcon("layout-dashboard", "Open Researcher Suite Command Center", () => {
         this.activateCommandCenterView();
       });
       this.addRibbonIcon("radar", "Open Research Radar (Right Sidebar)", () => {
@@ -6400,10 +6400,119 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.syncBodyCssVars();
       this.refreshStatusBarStudySwitcher();
+      this.registerStandaloneZingDiscoverability();
     });
   }
 
+  hasTaxonomyNoteTakerActive() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins["taxonomy-notetaker"] || plugins["obsidian-taxonomy-notetaker"]);
+  }
+
+  hideStandaloneZingPill() {
+    if (this._standaloneZingTimer) {
+      clearTimeout(this._standaloneZingTimer);
+      this._standaloneZingTimer = null;
+    }
+    if (this._standaloneZingPill) {
+      try {
+        this._standaloneZingPill.remove();
+      } catch (_) {}
+      this._standaloneZingPill = null;
+    }
+  }
+
+  registerStandaloneZingDiscoverability() {
+    if (this._standaloneZingRegistered) return;
+    this._standaloneZingRegistered = true;
+
+    // 1. Native Editor Context Menu entry whenever text (>= 10 chars) is selected in Markdown
+    if (typeof this.registerEvent === "function" && this.app?.workspace?.on) {
+      this.registerEvent(
+        this.app.workspace.on("editor-menu", (menu, editor, view) => {
+          if (this.hasTaxonomyNoteTakerActive()) return;
+          const sel = editor && typeof editor.getSelection === "function" ? String(editor.getSelection() || "") : "";
+          if (sel.trim().length < 10) return;
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("✨ AI Zing Selected Text (Taxonomy Highlight)")
+              .setIcon("sparkles")
+              .onClick(() => {
+                this.zingActiveSelection({ editor, view }).catch((e) => {
+                  new Notice(`AI Zing failed: ${e.message}`);
+                });
+              })
+          );
+        })
+      );
+    }
+
+    // 2. Lightweight floating "✨ AI Zing" pill on Markdown selection ONLY when Taxonomy Note-Taker is NOT installed
+    if (typeof this.registerDomEvent === "function" && typeof document !== "undefined") {
+      this.registerDomEvent(document, "mouseup", (evt) => {
+        if (this.settings.showStandaloneZingPill === false) return;
+        if (this.hasTaxonomyNoteTakerActive()) {
+          this.hideStandaloneZingPill();
+          return;
+        }
+        if (evt.target?.closest?.(".tpt-standalone-zing-pill")) return;
+        const cmEl = evt.target?.closest?.(".cm-editor");
+        if (!cmEl) {
+          this.hideStandaloneZingPill();
+          return;
+        }
+        if (this._standaloneZingTimer) clearTimeout(this._standaloneZingTimer);
+        this._standaloneZingTimer = setTimeout(() => {
+          this._standaloneZingTimer = null;
+          if (this.hasTaxonomyNoteTakerActive()) return;
+          const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+          const ed = mdView?.editor;
+          const sel = ed && typeof ed.getSelection === "function" ? String(ed.getSelection() || "") : "";
+          if (sel.trim().length < 10) {
+            this.hideStandaloneZingPill();
+            return;
+          }
+          const win = cmEl.ownerDocument?.defaultView || window;
+          const doc = cmEl.ownerDocument || document;
+          const domSel = win?.getSelection?.();
+          if (!domSel || domSel.rangeCount === 0 || domSel.isCollapsed) {
+            this.hideStandaloneZingPill();
+            return;
+          }
+          const rect = domSel.getRangeAt(0).getBoundingClientRect();
+          if (!rect || (rect.width === 0 && rect.height === 0)) return;
+          this.hideStandaloneZingPill();
+          const pill = doc.createElement("button");
+          pill.type = "button";
+          pill.className = "tpt-standalone-zing-pill";
+          pill.textContent = "✨ AI Zing";
+          setObsTip(pill, "Semantically highlight this selection using your Taxonomy palette (install Taxonomy Note-Taker for full Alt+1..9 manual toolbar)");
+          pill.addEventListener("mousedown", (e) => e.preventDefault());
+          pill.addEventListener("click", () => {
+            this.hideStandaloneZingPill();
+            this.zingActiveSelection({ editor: ed, view: mdView }).catch((e) => {
+              new Notice(`AI Zing failed: ${e.message}`);
+            });
+          });
+          doc.body.appendChild(pill);
+          const pw = pill.offsetWidth || 92;
+          const ph = pill.offsetHeight || 28;
+          const left = Math.max(8, Math.min(win.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
+          const top = rect.top - ph - 8 > 8 ? rect.top - ph - 8 : rect.bottom + 8;
+          pill.style.left = `${Math.round(left)}px`;
+          pill.style.top = `${Math.round(top)}px`;
+          this._standaloneZingPill = pill;
+        }, 50);
+      });
+      this.registerDomEvent(document, "keydown", () => {
+        if (this._standaloneZingPill) this.hideStandaloneZingPill();
+      });
+    }
+  }
+
   onunload() {
+    this.hideStandaloneZingPill();
     this.unregisterFromSuiteRegistry();
     for (let i = 1; i <= 9; i++) {
       removeCssVar(document.body, `--tpt-slot-${i}-rgb`);
@@ -12030,6 +12139,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const rawAssets = [];
     let archivedCount = 0;
 
+    // Build fast citekey -> { parentTitle, publishedYear } lookup from vault literature notes
+    const citekeyMeta = new Map();
+    for (const f of files) {
+      if (!f || !f.path || f.extension !== "md" || f.path.toLowerCase().endsWith(".excalidraw.md")) continue;
+      const cache = this.app.metadataCache?.getFileCache?.(f) || null;
+      const fm = cache?.frontmatter || null;
+      const baseCk = f.basename.startsWith("@") ? f.basename.slice(1).trim().toLowerCase() : "";
+      const fmCk = String((fm && (fm.citekey || fm.citation_key || fm["citation-key"])) || "").replace(/^@/, "").trim().toLowerCase();
+      const ck = fmCk || baseCk;
+      if (!ck) continue;
+      const pTitle = String((fm && (fm.title || fm.short_title)) || "").trim();
+      const pYear = String((fm && (fm.year || fm.published || fm.issued || fm.date)) || "").trim();
+      if (pTitle || pYear) {
+        const prev = citekeyMeta.get(ck) || {};
+        citekeyMeta.set(ck, {
+          parentTitle: prev.parentTitle || pTitle,
+          publishedYear: prev.publishedYear || pYear,
+        });
+      }
+    }
+
     for (const f of files) {
       if (!f || !f.path) continue;
       const pathNorm = String(f.path).replace(/\\/g, "/");
@@ -12061,11 +12191,24 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : f.extension
         ? `.${String(f.extension).toLowerCase()}`
         : "";
+      const rawCk = String((fm && (fm.citekey || fm.citation_key)) || "").replace(/^@/, "").trim();
+      const parentInfo = rawCk ? citekeyMeta.get(rawCk.toLowerCase()) || null : null;
+      const shortCite = String((fm && fm.short_cite) || "").trim();
+      const resolvedParentTitle =
+        parentInfo && parentInfo.parentTitle
+          ? shortCite && !parentInfo.parentTitle.toLowerCase().includes(shortCite.slice(0, 8).toLowerCase())
+            ? `${shortCite} — ${parentInfo.parentTitle}`
+            : parentInfo.parentTitle
+          : shortCite || "";
+
       const classified = CommandCenterCore.classifyResearchAsset({
         id: pathNorm,
         path: pathNorm,
         fileName: f.name || pathNorm.split("/").pop(),
         title: f.basename || f.name,
+        parentTitle: resolvedParentTitle,
+        publishedYear: (parentInfo && parentInfo.publishedYear) || (fm && fm.year) || "",
+        citekey: rawCk,
         ext,
         sizeBytes: Number(f.stat?.size || 0),
         mtime: Number(f.stat?.mtime || 0),
@@ -12629,6 +12772,46 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
+  async saveAllNotebookLMPromptsToVault(prompts = [], { scopeName = "Study Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const valid = (Array.isArray(prompts) ? prompts : []).filter((p) => p && p.text);
+    const sections = valid.map((p, idx) =>
+      [
+        `## ${idx + 1}. ${p.label || p.id}`,
+        p.description ? `> ${p.description}` : "",
+        "",
+        "```text",
+        String(p.text || "").trim(),
+        "```",
+        "",
+      ]
+        .filter((ln, i, arr) => !(ln === "" && arr[i - 1] === ""))
+        .join("\n")
+    );
+    const md = [
+      "---",
+      'source_tool: "notebooklm"',
+      'template_id: "all_8_prompts"',
+      `scope: "${String(scopeName).replace(/"/g, '\\"')}"`,
+      `prompt_count: ${valid.length}`,
+      `created: "${dateISO}"`,
+      "tags:",
+      "  - notebooklm-prompt",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📚 NotebookLM All ${valid.length} Grounded Prompts — ${scopeName}`,
+      "",
+      `Generated ${dateISO} by Researcher Suite Command Center. Copy any prompt block below directly into NotebookLM.`,
+      "",
+      ...sections,
+    ].join("\n");
+    return this.writeVaultMarkdownFile(folder, `NotebookLM All ${valid.length} Prompts — ${scopeName} (${dateISO})`, md, {
+      openAfter: false,
+    });
+  }
+
   async saveNotebookLMSynthesisToVault(
     rawText,
     { title = "NotebookLM Grounded Synthesis", notebookLabel = "", templateId = "", scopeName = "", citekeyMap = null } = {}
@@ -13187,9 +13370,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } catch (_) {}
   }
 
+  revealVaultFileInExplorer(filePath) {
+    const clean = String(filePath || "").trim();
+    if (!clean) return false;
+    if (typeof this.app?.showInFolder === "function") {
+      try {
+        this.app.showInFolder(clean);
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   async saveColleagueShareKitToVault(
     pack,
-    { format = "zip", includeQdc = true, includeHtml = true, includeJson = true } = {}
+    {
+      format = "zip",
+      includeQdc = true,
+      includeHtml = true,
+      includeJson = true,
+      extraPacks = [],
+      notebookLMPrompts = [],
+      selectedAssets = [],
+    } = {}
   ) {
     const baseFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
     const shareFolder = normalizePath(`${baseFolder}/Share_Kits`);
@@ -13198,12 +13401,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const dateISO = new Date().toISOString().slice(0, 10);
 
     if (format === "zip") {
+      const preparedAssets = [];
+      const textExts = new Set([".md", ".excalidraw.md", ".txt", ".csv", ".tsv", ".html", ".htm", ".svg", ".json", ".qdc", ".base"]);
+      for (const a of Array.isArray(selectedAssets) ? selectedAssets : []) {
+        if (!a || !a.path) continue;
+        const tf = this.app.vault.getAbstractFileByPath(a.path);
+        if (!(tf instanceof TFile)) continue;
+        const extLow = String(a.ext || `.${tf.extension || ""}`).toLowerCase();
+        try {
+          if (textExts.has(extLow)) {
+            const textContent = await this.app.vault.cachedRead(tf);
+            preparedAssets.push({ fileName: a.fileName || tf.name, textContent });
+          } else {
+            const ab = await this.app.vault.readBinary(tf);
+            preparedAssets.push({ fileName: a.fileName || tf.name, bytes: new Uint8Array(ab) });
+          }
+        } catch (_) {}
+      }
+
       const bundle = CommandCenterCore.buildColleagueShareBundle(pack, {
         triageCore: TriageCore,
         dateISO,
         includeQdc,
         includeHtml,
         includeJson,
+        extraPacks,
+        notebookLMPrompts,
+        extraAssets: preparedAssets,
         vaultName,
       });
       const fullPath = normalizePath(`${shareFolder}/${bundle.fileName}`);
@@ -13212,11 +13436,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         bundle.zipBytes.byteOffset,
         bundle.zipBytes.byteOffset + bundle.zipBytes.byteLength
       );
+      let fileObj;
       if (existing instanceof TFile) {
         await this.app.vault.modifyBinary(existing, ab);
-        return existing;
+        fileObj = existing;
+      } else {
+        fileObj = await this.app.vault.createBinary(fullPath, ab);
       }
-      return await this.app.vault.createBinary(fullPath, ab);
+      fileObj._bundleMeta = bundle;
+      return fileObj;
     }
 
     const { scrubbed } = CommandCenterCore.scrubForColleagueShare(pack, { vaultName });

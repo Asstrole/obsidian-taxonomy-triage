@@ -311,7 +311,8 @@ function createCommandCenterViewClass(deps) {
       this.assetCategoryFilter = "all";
       this.assetViewMode = "grouped"; // "grouped" | "flat"
       this.assetOnlySuperseded = false;
-      this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope"
+      this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope" | "published_newest" | "published_oldest"
+      this.assetShowPublishedCol = true;
       this.selectedAssetIds = new Set();
       this.expandedStudyRuns = new Set();
       this.analyticsOpen = true;
@@ -370,6 +371,12 @@ function createCommandCenterViewClass(deps) {
       this.shareIncludeQdc = true;
       this.shareIncludeHtml = true;
       this.shareIncludeJson = true;
+      this.shareIncludeAllPacks = false;
+      this.shareIncludeNlmPrompts = false;
+      this.shareIncludeAssets = false;
+      this.shareAssetSearch = "";
+      this.shareShowAssetPicker = false;
+      this.lastExportedShareKitPath = "";
       this.diffResult = null;
       this.diffSelectedKeys = new Set();
       this.diffRawInput = "";
@@ -3286,6 +3293,10 @@ function createCommandCenterViewClass(deps) {
       });
 
       if (this.shareFormat === "zip") {
+        const savedPacksCount = Array.isArray(this.plugin.settings.savedPacks) ? this.plugin.settings.savedPacks.length : 0;
+        const allShareAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
+        const selectedShareAssets = allShareAssets.filter((a) => this.selectedAssetIds.has(a.id));
+
         const incRow = shareCard.createDiv({ cls: "tpt-cc-check-row" });
         const mkChk = (label, checked, onChange) => {
           const lb = incRow.createEl("label", { cls: "tpt-cc-inline-toggle" });
@@ -3303,6 +3314,102 @@ function createCommandCenterViewClass(deps) {
         mkChk("Include Palette_Only.json", this.shareIncludeJson, (v) => {
           this.shareIncludeJson = v;
         });
+        mkChk(`Include All Saved Study Packs (${savedPacksCount})`, this.shareIncludeAllPacks, (v) => {
+          this.shareIncludeAllPacks = v;
+          this.render();
+        });
+        mkChk("Include All 8 NotebookLM Prompts", this.shareIncludeNlmPrompts, (v) => {
+          this.shareIncludeNlmPrompts = v;
+          this.render();
+        });
+        mkChk(`Include Selected Research Assets & Studies (${selectedShareAssets.length})`, this.shareIncludeAssets, (v) => {
+          this.shareIncludeAssets = v;
+          if (v && selectedShareAssets.length === 0) this.shareShowAssetPicker = true;
+          this.render();
+        });
+
+        const pickerBar = shareCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+        const pickAssetsBtn = pickerBar.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: this.shareShowAssetPicker
+            ? `▾ Hide Asset Picker (${selectedShareAssets.length} / ${allShareAssets.length} selected)`
+            : `▸ Choose Research Assets / Triaged Studies (${selectedShareAssets.length} / ${allShareAssets.length})`,
+        });
+        pickAssetsBtn.addEventListener("click", () => {
+          this.shareShowAssetPicker = !this.shareShowAssetPicker;
+          this.render();
+        });
+        if (allShareAssets.length > 0 && selectedShareAssets.length < allShareAssets.length) {
+          const selAllBtn = pickerBar.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: `Select Current Study Outputs`,
+          });
+          selAllBtn.addEventListener("click", () => {
+            allShareAssets.filter((a) => !a.isSuperseded).forEach((a) => this.selectedAssetIds.add(a.id));
+            this.shareIncludeAssets = true;
+            this.render();
+          });
+        }
+        if (selectedShareAssets.length > 0) {
+          const clrSelBtn = pickerBar.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Clear Selected",
+          });
+          clrSelBtn.addEventListener("click", () => {
+            this.selectedAssetIds.clear();
+            this.render();
+          });
+        }
+
+        if (this.shareShowAssetPicker) {
+          const pickBox = shareCard.createDiv({ cls: "tpt-cc-share-asset-picker" });
+          const sInp = pickBox.createEl("input", {
+            type: "search",
+            cls: "tpt-cc-search-input tpt-cc-mb-8",
+            placeholder: "Filter triaged studies, Visual Books, Reports, PDFs, SVGs…",
+          });
+          sInp.value = this.shareAssetSearch;
+          const listHost = pickBox.createDiv({ cls: "tpt-cc-share-asset-list" });
+          const renderPickList = () => {
+            listHost.empty();
+            const q = String(this.shareAssetSearch || "").trim().toLowerCase();
+            const items = allShareAssets.filter((a) => {
+              if (!q) return true;
+              const hay = `${a.scopeName || ""} ${a.fileName || ""} ${a.categoryLabel || ""} ${a.publishedYear || ""}`.toLowerCase();
+              return hay.includes(q);
+            });
+            if (!items.length) {
+              listHost.createDiv({ cls: "tpt-cc-muted", text: "No matching research assets found. Visit Tab 6 Assets & Stats to rescan." });
+              return;
+            }
+            for (const asset of items.slice(0, 120)) {
+              const row = listHost.createEl("label", { cls: "tpt-cc-share-asset-row" });
+              const cb = row.createEl("input", { type: "checkbox" });
+              cb.checked = this.selectedAssetIds.has(asset.id);
+              cb.addEventListener("change", () => {
+                if (cb.checked) {
+                  this.selectedAssetIds.add(asset.id);
+                  this.shareIncludeAssets = true;
+                } else {
+                  this.selectedAssetIds.delete(asset.id);
+                }
+                this.render();
+              });
+              const spec = this.getAssetTypeSpec(asset);
+              row.createSpan({ cls: `tpt-cc-type-pill ${spec.cls}`, text: spec.label });
+              row.createSpan({ cls: "tpt-cc-share-asset-name", text: asset.scopeName || asset.fileName });
+              row.createSpan({ cls: "tpt-cc-muted", text: `${asset.fileName}${asset.sizeLabel ? ` · ${asset.sizeLabel}` : ""}` });
+            }
+          };
+          sInp.addEventListener("input", () => {
+            this.shareAssetSearch = sInp.value;
+            renderPickList();
+          });
+          renderPickList();
+        }
       }
 
       // Live Privacy Pre-Flight banner
@@ -3317,21 +3424,101 @@ function createCommandCenterViewClass(deps) {
             : "Clean — 0 local paths, vault names, or API secrets detected.",
       });
 
+      const buildShareExportOptions = () => {
+        const extraPacks = this.shareIncludeAllPacks
+          ? (this.plugin.settings.savedPacks || [])
+          : [];
+        const notebookLMPrompts = this.shareIncludeNlmPrompts
+          ? this.buildAllLiveNotebookLMPrompts().prompts
+          : [];
+        const selectedAssets = this.shareIncludeAssets
+          ? (this.researchAssets || []).filter((a) => this.selectedAssetIds.has(a.id))
+          : [];
+        return {
+          format: this.shareFormat,
+          includeQdc: this.shareIncludeQdc,
+          includeHtml: this.shareIncludeHtml,
+          includeJson: this.shareIncludeJson,
+          extraPacks,
+          notebookLMPrompts,
+          selectedAssets,
+        };
+      };
+
       const shareBtns = shareCard.createDiv({ cls: "tpt-cc-btn-row" });
       const expBtn = shareBtns.createEl("button", { cls: "mod-cta", text: "📦 Export Share Kit to Vault" });
       expBtn.addEventListener("click", async () => {
         try {
-          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, {
-            format: this.shareFormat,
-            includeQdc: this.shareIncludeQdc,
-            includeHtml: this.shareIncludeHtml,
-            includeJson: this.shareIncludeJson,
-          });
-          new Notice(`📤 Saved Colleague Share Kit: ${saved.path}`);
+          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, buildShareExportOptions());
+          this.lastExportedShareKitPath = saved?.path || "";
+          const fCount = saved?._bundleMeta?.files?.length || 0;
+          new Notice(
+            fCount > 0
+              ? `📤 Saved Colleague Share Kit (${fCount} files): ${saved.path}`
+              : `📤 Saved Colleague Share Kit: ${saved.path}`
+          );
+          this.render();
         } catch (e) {
           new Notice(`Share export failed: ${e.message}`);
         }
       });
+
+      const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Export Kit & Draft Email" });
+      setObsTip(
+        mailBtn,
+        "Exports the Share Kit .zip, reveals it highlighted in your file manager for 1-drag email attachment, and opens a pre-filled email draft"
+      );
+      mailBtn.addEventListener("click", async () => {
+        try {
+          const opts = buildShareExportOptions();
+          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, opts);
+          this.lastExportedShareKitPath = saved?.path || "";
+          const revealed = this.plugin.revealVaultFileInExplorer(this.lastExportedShareKitPath);
+          const fileName = saved?.name || this.lastExportedShareKitPath.split("/").pop() || "Colleague_Share_Kit.zip";
+          const counts = saved?._bundleMeta?.includedCounts || {};
+          const manifestLines = [
+            `- 9-slot color taxonomy & ${sharePack.objectives.length} Research Objective(s) (Methodology_Pack.md + Methodology_Handout.html)`,
+          ];
+          if (opts.includeQdc) manifestLines.push(`- REFI-QDA 1.0 Codebook (Codebook_CAQDAS.qdc)`);
+          if (counts.studyPacks) manifestLines.push(`- ${counts.studyPacks} saved Study Pack(s) (/Study_Packs/)`);
+          if (counts.notebookLMPrompts) manifestLines.push(`- ${counts.notebookLMPrompts} NotebookLM grounded prompts (/NotebookLM_Prompts/)`);
+          if (counts.researchAssets) manifestLines.push(`- ${counts.researchAssets} research asset(s) & triaged study file(s) (/Research_Assets/)`);
+
+          const subject = encodeURIComponent(`Research Share Kit: ${sharePack.name} (v${sharePack.version})`);
+          const bodyText = [
+            `Hi,`,
+            ``,
+            `I am sharing our Research Share Kit "${sharePack.name}" (v${sharePack.version}):`,
+            ...manifestLines,
+            ``,
+            `Attachment: ${fileName}`,
+            `To view without installing anything, open Methodology_Handout.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
+          ].join("\n");
+          const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
+          if (typeof window !== "undefined" && typeof window.open === "function") {
+            window.open(uri);
+          }
+          new Notice(
+            revealed
+              ? `✉️ Opened email draft & revealed ${fileName} in your file manager (drag-drop it to attach — email links cannot auto-attach files for security).`
+              : `✉️ Opened email draft. Attach ${this.lastExportedShareKitPath} from your vault folder (email links cannot auto-attach files for security).`,
+            8000
+          );
+          this.render();
+        } catch (e) {
+          new Notice(`Export & Email failed: ${e.message}`);
+        }
+      });
+
+      if (this.lastExportedShareKitPath) {
+        const revBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📂 Reveal Exported .zip" });
+        setObsTip(revBtn, `Highlight ${this.lastExportedShareKitPath} in your OS file manager`);
+        revBtn.addEventListener("click", () => {
+          if (!this.plugin.revealVaultFileInExplorer(this.lastExportedShareKitPath)) {
+            new Notice(`Exported kit path: ${this.lastExportedShareKitPath}`);
+          }
+        });
+      }
 
       const copyMdBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy Markdown Pack" });
       copyMdBtn.addEventListener("click", async () => {
@@ -3339,24 +3526,6 @@ function createCommandCenterViewClass(deps) {
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(md);
           new Notice("Copied privacy-scrubbed Methodology Pack Markdown to clipboard.");
-        }
-      });
-
-      const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Draft Email (mailto:)" });
-      setObsTip(mailBtn, "Open your default email client with a concise colleague summary and setup instructions");
-      mailBtn.addEventListener("click", () => {
-        const subject = encodeURIComponent(`Research Methodology Pack: ${sharePack.name} (v${sharePack.version})`);
-        const bodyText = [
-          `Hi,`,
-          ``,
-          `I am sharing our Research Methodology Pack "${sharePack.name}" (v${sharePack.version}) containing our 9-slot color taxonomy and ${sharePack.objectives.length} Research Objective(s).`,
-          ``,
-          `Attach the exported .zip Colleague Share Kit from Obsidian (_Research_Objectives/Share_Kits/) to this email.`,
-          `To view without installing anything, open Methodology_Handout.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
-        ].join("\n");
-        const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
-        if (typeof window !== "undefined" && typeof window.open === "function") {
-          window.open(uri);
         }
       });
 
@@ -3813,6 +3982,16 @@ function createCommandCenterViewClass(deps) {
 
     renderCockpitTab(container, driftInfo) {
       this.renderTeamIrrPanel(container);
+
+      // Standalone ✨ AI Zing Discoverability Banner for Triage-only users
+      if (!this.plugin.hasTaxonomyNoteTakerActive()) {
+        const zingTip = container.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10" });
+        zingTip.createEl("strong", { text: "✨ Selective Text AI Zing is Active: " });
+        zingTip.createSpan({
+          text: "Highlight any sentence or paragraph in a Markdown note and click the floating ✨ AI Zing pill (or right-click → ✨ AI Zing Selected Text) to semantically code just that block. Install optional Taxonomy Note-Taker to unlock Alt+1..9 manual coding and 1-click hover Promote / Re-Slot / Dismiss pills.",
+        });
+      }
+
       // Zotero Desktop Live Bridge Status Callout
       const zBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-cockpit-top" });
       const zLeft = zBar.createDiv({ cls: "tpt-cc-title-line" });
@@ -4630,12 +4809,24 @@ function createCommandCenterViewClass(deps) {
         });
       }
 
+      const pubColBtn = bar.createEl("button", {
+        cls: `tpt-cc-pill${this.assetShowPublishedCol ? " is-active" : ""}`,
+        text: "📅 Published Col",
+      });
+      setObsTip(pubColBtn, "Toggle the study's parent publication year column on or off");
+      pubColBtn.addEventListener("click", () => {
+        this.assetShowPublishedCol = !this.assetShowPublishedCol;
+        this.render();
+      });
+
       const sortSel = bar.createEl("select", { cls: "dropdown tpt-cc-sort-select" });
       for (const [val, lbl] of [
         ["newest", "Sort: Newest"],
         ["oldest", "Sort: Oldest"],
+        ["name", "Sort: Study Name (A–Z)"],
+        ["published_newest", "Sort: Published (Newest)"],
+        ["published_oldest", "Sort: Published (Oldest)"],
         ["largest", "Sort: Largest"],
-        ["name", "Sort: Name (A–Z)"],
         ["scope", "Sort: Study Scope"],
       ]) {
         const opt = sortSel.createEl("option", { value: val, text: lbl });
@@ -4650,10 +4841,13 @@ function createCommandCenterViewClass(deps) {
       setObsTip(rescanBtn, "Rescan all Researcher Suite folders & Corpus Triage statistics");
       rescanBtn.addEventListener("click", () => this.refreshDataAndRender({ rescanVault: true }));
 
-      // Category Filter Pills Row
-      const catRow = assetsPane.createDiv({ cls: "tpt-cc-pill-group tpt-cc-cat-pills" });
+      // Category Filter Tab Strip (matches Chart Views recessed dark-gray tab tray)
+      const catShell = assetsPane.createDiv({ cls: "tpt-cc-chart-tabs-shell tpt-cc-subtab-shell" });
+      catShell.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "ASSET CATEGORIES" });
+      const catRow = catShell.createDiv({ cls: "tpt-cc-chart-tabs", attr: { role: "tablist" } });
       const allPill = catRow.createEl("button", {
-        cls: `tpt-cc-pill${this.assetCategoryFilter === "all" ? " is-active" : ""}`,
+        type: "button",
+        cls: `tpt-cc-chart-tab${this.assetCategoryFilter === "all" ? " is-active" : ""}`,
         text: `All (${allAssets.length})`,
       });
       allPill.addEventListener("click", () => {
@@ -4665,7 +4859,8 @@ function createCommandCenterViewClass(deps) {
         const cat = CommandCenterCore.ASSET_CATEGORIES[catId];
         const count = stats.categoryCounts?.[catId] || 0;
         const cp = catRow.createEl("button", {
-          cls: `tpt-cc-pill${this.assetCategoryFilter === catId ? " is-active" : ""}${count === 0 ? " is-zero" : ""}`,
+          type: "button",
+          cls: `tpt-cc-chart-tab${this.assetCategoryFilter === catId ? " is-active" : ""}${count === 0 ? " is-zero" : ""}`,
           text: `${cat.icon} ${cat.shortLabel} (${count})`,
         });
         setObsTip(cp, `Filter by ${cat.label} (${count} asset${count === 1 ? "" : "s"})`);
@@ -4698,6 +4893,18 @@ function createCommandCenterViewClass(deps) {
         });
         setObsTip(bundleBtn, "Package checked assets + privacy-scrubbed 00_DELIVERY_MANIFEST.md into a Delivery .zip");
         bundleBtn.addEventListener("click", () => this.openDeliveryBundleModal(selectedAssets));
+
+        const toShareKitBtn = right.createEl("button", {
+          cls: "tpt-cc-mini-btn",
+          text: "📤 Add to Share Kit",
+        });
+        setObsTip(toShareKitBtn, "Carry these checked assets into Tab 4 Colleague Share Kit Builder (alongside palettes, objectives, packs & prompts)");
+        toShareKitBtn.addEventListener("click", () => {
+          this.shareIncludeAssets = true;
+          this.shareFormat = "zip";
+          this.activeTab = "share";
+          this.render();
+        });
 
         const archBtn = right.createEl("button", {
           cls: "tpt-cc-mini-btn",
@@ -4798,19 +5005,26 @@ function createCommandCenterViewClass(deps) {
       });
 
       if (this.assetViewMode === "grouped") {
-        hr.createEl("th", { text: "Study Run / Asset" });
+        hr.createEl("th", { text: "Study Run / Parent Study" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
-        hr.createEl("th", { text: "Linked Outputs (Click to Open)" });
+        const linkTh = hr.createEl("th", { cls: "tpt-cc-linked-col" });
+        linkTh.createDiv({ text: "Linked Outputs" });
+        linkTh.createDiv({ cls: "tpt-cc-th-sub", text: "(Click to Open)" });
+        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
         hr.createEl("th", { text: "Latest Date" });
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
 
         const tbody = table.createEl("tbody");
-        const runs = CommandCenterCore.groupAssetsByStudyRun(filtered);
+        const runs = CommandCenterCore.groupAssetsByStudyRun(filtered, { sortBy: this.assetSortBy });
 
         for (const run of runs) {
           if (!run.isBundle && run.assets.length === 1) {
-            this.renderFlatAssetRow(tbody, run.assets[0], { showLinkedCol: true });
+            this.renderFlatAssetRow(tbody, run.assets[0], {
+              showLinkedCol: true,
+              preferStudyName: true,
+              studyRun: run,
+            });
             continue;
           }
 
@@ -4874,6 +5088,9 @@ function createCommandCenterViewClass(deps) {
             cBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(chip.primaryAsset));
           }
 
+          if (this.assetShowPublishedCol) {
+            tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted", text: run.publishedYear || "—" });
+          }
           tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.latestDateISO || "—" });
           tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.totalSizeLabel });
 
@@ -4920,6 +5137,7 @@ function createCommandCenterViewClass(deps) {
         hr.createEl("th", { text: "Research Asset" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
         hr.createEl("th", { text: "Category" });
+        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
         hr.createEl("th", { text: "Date" });
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
@@ -4950,7 +5168,7 @@ function createCommandCenterViewClass(deps) {
       return { label: rawExt.toUpperCase().slice(0, 6), cls: "is-type-other" };
     }
 
-    renderFlatAssetRow(tbody, asset, { isSubrow = false, showLinkedCol = false } = {}) {
+    renderFlatAssetRow(tbody, asset, { isSubrow = false, showLinkedCol = false, preferStudyName = false, studyRun = null } = {}) {
       const tr = tbody.createEl("tr", {
         cls: `${isSubrow ? "tpt-cc-subrow" : ""}${asset.isSuperseded ? " is-superseded" : ""}`.trim(),
       });
@@ -4971,7 +5189,11 @@ function createCommandCenterViewClass(deps) {
       if (isSubrow) lead.createSpan({ cls: "tpt-cc-sub-indent", text: "↳" });
       const leadBody = lead.createDiv({ cls: "tpt-cc-row-lead-body" });
       const tl = leadBody.createDiv({ cls: "tpt-cc-title-line" });
-      tl.createSpan({ cls: isSubrow ? "tpt-cc-sub-item-name" : "tpt-cc-item-name", text: asset.fileName || asset.title });
+      const primaryTitle =
+        preferStudyName && !isSubrow
+          ? (studyRun && studyRun.scopeName) || asset.parentTitle || asset.scopeName || asset.fileName || asset.title
+          : asset.fileName || asset.title;
+      tl.createSpan({ cls: isSubrow ? "tpt-cc-sub-item-name" : "tpt-cc-item-name", text: primaryTitle });
       if (asset.runCount > 0) {
         const verPill = tl.createSpan({
           cls: `tpt-cc-badge${asset.latestRunTier === "frontier" ? " tpt-cc-badge-frontier" : " tpt-cc-badge-accent"}`,
@@ -4984,7 +5206,11 @@ function createCommandCenterViewClass(deps) {
         setObsTip(sup, "An updated run of this same output exists — safe candidate to Archive or Trash");
       }
       if (!isSubrow) {
-        leadBody.createDiv({ cls: "tpt-cc-item-desc", text: asset.path || asset.scopeName });
+        const descText =
+          preferStudyName && asset.fileName && asset.fileName !== primaryTitle
+            ? asset.path || asset.fileName
+            : asset.path || asset.scopeName;
+        leadBody.createDiv({ cls: "tpt-cc-item-desc", text: descText });
       }
 
       const typeSpec = this.getAssetTypeSpec(asset);
@@ -5000,6 +5226,12 @@ function createCommandCenterViewClass(deps) {
       setObsTip(catChip, `Open ${asset.fileName}`);
       catChip.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
 
+      if (this.assetShowPublishedCol) {
+        tr.createEl("td", {
+          cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted",
+          text: (studyRun && studyRun.publishedYear) || asset.publishedYear || "—",
+        });
+      }
       tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.dateISO || "—" });
       tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.sizeLabel });
 
@@ -5049,6 +5281,40 @@ function createCommandCenterViewClass(deps) {
     }
 
     // ── TAB 7: NOTEBOOKLM STUDIO & GROUNDED PROMPT WORKBENCH (Pillar 6) ──────
+
+    buildAllLiveNotebookLMPrompts() {
+      const allAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
+      const constellation = this.plugin.getLiveConstellationContext();
+      const scopeCtx = this.resolveSyncNotebookLMScope(allAssets, constellation);
+      const activeObjectives = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived);
+      const stats = this.triageAnalytics || CommandCenterCore.computeCorpusTriageStats({
+        items: scopeCtx.items,
+        assets: allAssets,
+        profiles: activeObjectives,
+      });
+      const ledgerState = this.plugin.settings.notebooklmSyncLedger || {};
+      const activeNotebookId = ledgerState.activeNotebookId || "default";
+      const delta = CommandCenterCore.computeNotebookLMDelta(scopeCtx.items, ledgerState, activeNotebookId);
+      const prompts = CommandCenterCore.NOTEBOOKLM_TEMPLATES.map((tpl) => ({
+        id: tpl.id,
+        label: tpl.label,
+        description: tpl.description,
+        text: CommandCenterCore.generateNotebookLMPrompt(tpl.id, {
+          scopeName: scopeCtx.scopeName,
+          isDelta: this.nlmPacketMode === "delta",
+          deltaCount: delta.deltaCount,
+          totalSources: scopeCtx.items.length,
+          items: scopeCtx.items,
+          objectives: activeObjectives,
+          slot2Limitations: scopeCtx.slot2Limitations,
+          slot7Gaps: scopeCtx.slot7Gaps,
+          blindSpots: stats.blindSpots || [],
+          authorConcentration: stats.authorConcentration || null,
+          constellation,
+        }),
+      }));
+      return { scopeName: scopeCtx.scopeName, prompts };
+    }
 
     resolveSyncNotebookLMScope(allAssets, constellation) {
       const allItems = Array.isArray(this.plugin._lastCorpusSaturationItems) ? this.plugin._lastCorpusSaturationItems : [];
@@ -5339,11 +5605,13 @@ function createCommandCenterViewClass(deps) {
         CommandCenterCore.NOTEBOOKLM_TEMPLATES.find((t) => t.id === activeTplId) ||
         CommandCenterCore.NOTEBOOKLM_TEMPLATES[0];
 
-      const tplPills = prmCard.createDiv({ cls: "tpt-cc-pill-group tpt-cc-nlm-tpl-pills tpt-cc-mb-8" });
+      const tplShell = prmCard.createDiv({ cls: "tpt-cc-chart-tabs-shell tpt-cc-subtab-shell tpt-cc-mb-8" });
+      tplShell.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "PROMPT TEMPLATES (8 LIVE)" });
+      const tplPills = tplShell.createDiv({ cls: "tpt-cc-chart-tabs tpt-cc-nlm-tpl-pills", attr: { role: "tablist" } });
       for (const tpl of CommandCenterCore.NOTEBOOKLM_TEMPLATES) {
         const pBtn = tplPills.createEl("button", {
           type: "button",
-          cls: `tpt-cc-pill${activeTplId === tpl.id ? " is-active" : ""}`,
+          cls: `tpt-cc-chart-tab${activeTplId === tpl.id ? " is-active" : ""}`,
           text: tpl.shortLabel,
         });
         setObsTip(pBtn, tpl.description);
@@ -5414,6 +5682,42 @@ function createCommandCenterViewClass(deps) {
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (e) {
           new Notice(`Save prompt failed: ${e.message}`);
+        }
+      });
+
+      const saveAllPrmBtn = prmActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: `📚 Save ALL Prompts (${CommandCenterCore.NOTEBOOKLM_TEMPLATES.length})`,
+      });
+      setObsTip(saveAllPrmBtn, "Generate and save all 8 live context-aware NotebookLM prompts into one vault Markdown file");
+      saveAllPrmBtn.addEventListener("click", async () => {
+        try {
+          const allPrompts = CommandCenterCore.NOTEBOOKLM_TEMPLATES.map((tpl) => ({
+            id: tpl.id,
+            label: tpl.label,
+            description: tpl.description,
+            text: CommandCenterCore.generateNotebookLMPrompt(tpl.id, {
+              scopeName: scopeCtx.scopeName,
+              isDelta: this.nlmPacketMode === "delta",
+              deltaCount: delta.deltaCount,
+              totalSources: scopeCtx.items.length,
+              items: scopeCtx.items,
+              objectives: activeObjectives,
+              slot2Limitations: scopeCtx.slot2Limitations,
+              slot7Gaps: scopeCtx.slot7Gaps,
+              blindSpots: stats.blindSpots || [],
+              authorConcentration: stats.authorConcentration || null,
+              constellation,
+            }),
+          }));
+          const f = await this.plugin.saveAllNotebookLMPromptsToVault(allPrompts, {
+            scopeName: scopeCtx.scopeName,
+          });
+          new Notice(`📚 Saved all ${allPrompts.length} NotebookLM prompts: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`Save all prompts failed: ${e.message}`);
         }
       });
 

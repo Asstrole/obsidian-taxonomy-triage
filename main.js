@@ -18224,6 +18224,9 @@ const ResearcherCommandCenterCore = (() => {
       includeQdc = true,
       includeHtml = true,
       includeJson = true,
+      extraPacks = [],
+      notebookLMPrompts = [],
+      extraAssets = [],
       vaultName = "",
     } = {}
   ) {
@@ -18241,8 +18244,24 @@ const ResearcherCommandCenterCore = (() => {
     if (includeJson) fileList.push("Palette_Only.json");
 
     const entries = [];
-    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
-    entries.push({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+    const seenZipNames = new Set(fileList.map((n) => n.toLowerCase()));
+    const addUniqueEntry = (folderPrefix, rawFileName, dataBytes) => {
+      const safeLeaf = sanitizeArchiveEntryName(rawFileName, "item.txt");
+      const base = folderPrefix ? `${folderPrefix}/${safeLeaf}` : safeLeaf;
+      let candidate = base;
+      let seq = 2;
+      while (seenZipNames.has(candidate.toLowerCase())) {
+        const dot = base.lastIndexOf(".");
+        candidate = dot > (folderPrefix ? folderPrefix.length + 1 : 0)
+          ? `${base.slice(0, dot)}_${seq}${base.slice(dot)}`
+          : `${base}_${seq}`;
+        seq++;
+      }
+      seenZipNames.add(candidate.toLowerCase());
+      fileList.push(candidate);
+      entries.push({ name: candidate, data: dataBytes });
+      return candidate;
+    };
 
     const packMd = formatStudyPackMD(scrubbedPack, { triageCore, dateISO: dateStr });
     entries.push({ name: "Methodology_Pack.md", data: encodeUtf8Bytes(packMd) });
@@ -18290,6 +18309,45 @@ const ResearcherCommandCenterCore = (() => {
       entries.push({ name: "Palette_Only.json", data: encodeUtf8Bytes(JSON.stringify(palJson, null, 2) + "\n") });
     }
 
+    let bundledStudyPacksCount = 0;
+    for (const spRaw of Array.isArray(extraPacks) ? extraPacks : []) {
+      const spNorm = normalizeStudyPack(spRaw);
+      if (!spNorm) continue;
+      const scrubbedSp = scrubForColleagueShare(spNorm, { vaultName });
+      const spMd = formatStudyPackMD(scrubbedSp.scrubbed, { triageCore, dateISO: dateStr });
+      const spStem = sanitizeArchiveEntryName(spNorm.name || spNorm.id || "Study_Pack", "Study_Pack").replace(/\.md$/i, "");
+      addUniqueEntry("Study_Packs", `${spStem}.md`, encodeUtf8Bytes(spMd));
+      bundledStudyPacksCount++;
+    }
+
+    let bundledPromptsCount = 0;
+    for (const prm of Array.isArray(notebookLMPrompts) ? notebookLMPrompts : []) {
+      if (!prm || !prm.text) continue;
+      const pid = sanitizeArchiveEntryName(prm.id || prm.label || "prompt", "prompt").replace(/\.md$/i, "");
+      const body = `# 📓 ${prm.label || pid}\n\n\`\`\`text\n${String(prm.text).trim()}\n\`\`\`\n`;
+      addUniqueEntry("NotebookLM_Prompts", `${pid}.md`, encodeUtf8Bytes(body));
+      bundledPromptsCount++;
+    }
+
+    let bundledAssetsCount = 0;
+    for (const asset of Array.isArray(extraAssets) ? extraAssets : []) {
+      if (!asset) continue;
+      const fname = String(asset.fileName || asset.title || "asset.txt");
+      let bytes = null;
+      if (asset.bytes instanceof Uint8Array) {
+        bytes = asset.bytes;
+      } else if (typeof asset.textContent === "string") {
+        const cleaned = scrubForColleagueShare(asset.textContent, { vaultName });
+        bytes = encodeUtf8Bytes(String(cleaned.scrubbed || ""));
+      }
+      if (!bytes) continue;
+      addUniqueEntry("Research_Assets", fname, bytes);
+      bundledAssetsCount++;
+    }
+
+    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    entries.unshift({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+
     const zipBytes = triageCore.buildZipBytes(entries, { date: new Date(`${dateStr}T12:00:00Z`) });
     const fileName = `${sanitizeFileName(scrubbedPack.name, "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
     return {
@@ -18298,6 +18356,11 @@ const ResearcherCommandCenterCore = (() => {
       files: entries.map((e) => e.name),
       privacyReport,
       scrubbedPack,
+      includedCounts: {
+        studyPacks: bundledStudyPacksCount,
+        notebookLMPrompts: bundledPromptsCount,
+        researchAssets: bundledAssetsCount,
+      },
     };
   }
 
@@ -18551,27 +18614,54 @@ const ResearcherCommandCenterCore = (() => {
       .trim();
   }
 
+  function extractAssetPublishedYear(meta, candidates = []) {
+    const m = meta && typeof meta === "object" ? meta : {};
+    const fm = m.frontmatter && typeof m.frontmatter === "object" ? m.frontmatter : null;
+    const directCandidates = [
+      m.publishedYear,
+      m.parentYear,
+      m.parentDate,
+      fm && fm.year,
+      fm && fm.published,
+      fm && fm.issued,
+      fm && fm.pub_year,
+      fm && fm.short_cite,
+      m.citekey,
+      fm && fm.citekey,
+      ...candidates,
+    ];
+    for (const raw of directCandidates) {
+      if (raw === undefined || raw === null) continue;
+      const str = String(raw).trim();
+      if (!str) continue;
+      const scrubbed = str.replace(/\b20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\b/g, " ");
+      const mYr = /\b((?:18|19|20)\d{2})\b/.exec(scrubbed) || /((?:18|19|20)\d{2})(?!\d)/.exec(scrubbed);
+      if (mYr) {
+        const y = Number(mYr[1]);
+        if (y >= 1800 && y <= 2099) return String(y);
+      }
+    }
+    return "";
+  }
+
   function inferAssetScopeName(meta, fileName, title) {
-    const explicit = String((meta && (meta.scopeName || meta.parentTitle)) || "").trim();
+    const explicit = String((meta && (meta.parentTitle || meta.scopeName)) || "").trim();
     if (explicit) return explicit;
     const fm = meta && meta.frontmatter && typeof meta.frontmatter === "object" ? meta.frontmatter : null;
+    if (fm && typeof fm.title === "string" && fm.title.trim()) return fm.title.trim();
     if (fm && typeof fm.scope === "string" && fm.scope.trim()) return fm.scope.trim();
 
     let raw = String(title || fileName || "").trim();
-    // Strip known extensions
     raw = raw
       .replace(/\.excalidraw\.md$/i, "")
       .replace(/\.(?:md|pdf|svg|html|htm|csv|tsv|base|qdpx|qdc|zip|json|txt)$/i, "");
-
-    // Strip leading emoji/icon markers
     raw = raw.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, "").trim();
 
-    // Strip known suite output prefixes
     const prefixPatterns = [
       /^(?:batch\s+)?triage\s+report\s*(?:—|–|:|-|_)+\s*/i,
       /^(?:literature|evidence)\s+matrix\s*(?:—|–|:|-|_)+\s*/i,
       /^prisma(?:\s+(?:summary|flow))?\s*(?:—|–|:|-|_)+\s*/i,
-      /^notebooklm(?:\s+packet)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^notebooklm(?:\s+(?:packet|synthesis|prompt|all\s+\d+\s+prompts))?\s*(?:—|–|:|-|_)+\s*/i,
       /^advisor\s+brief\s*(?:—|–|:|-|_)+\s*/i,
       /^defense\s*q&a(?:\s*anki)?\s*(?:—|–|:|-|_)+\s*/i,
       /^defense[_\s]qa(?:[_\s]anki)?\s*(?:—|–|:|-|_)+\s*/i,
@@ -18590,7 +18680,6 @@ const ResearcherCommandCenterCore = (() => {
       /^analytics\s+chart\s*(?:—|–|:|-|_)+\s*/i,
       /^executive\s+one[-_\s]?pager\s*(?:—|–|:|-|_)+\s*/i,
       /^oled\s+progress\s+brief\s*(?:—|–|:|-|_)+\s*/i,
-      /^notebooklm(?:\s+(?:packet|synthesis|prompt))?\s*(?:—|–|:|-|_)+\s*/i,
       /^methods[_\s]coding[_\s]protocol\s*(?:—|–|:|-|_)+\s*/i,
     ];
     for (const rx of prefixPatterns) {
@@ -18600,18 +18689,21 @@ const ResearcherCommandCenterCore = (() => {
       }
     }
 
-    // Strip known suffixes: AI Taxonomy Summary, Handout, dates, timestamps, version suffixes
     raw = raw
       .replace(/\s+ai\s+taxonomy\s+summary$/i, "")
       .replace(/\s*[_-]*(?:share[_\s-]?kit|handout|anki)$/i, "")
       .replace(/\s*\(\s*20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*\)\s*$/i, "")
       .replace(/[\s_-]+20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*$/i, "")
       .replace(/\s*\(v\d+(?:\.\d+)*\)\s*$/i, "")
+      .replace(/\s*\([a-z][a-zA-Z0-9_-]{6,}(?:19|20)\d{2}[a-z]?\)\s*$/, "")
       .replace(/[_]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
 
-    return raw || String(title || fileName || "Untitled Study").trim();
+    if (fm && typeof fm.short_cite === "string" && fm.short_cite.trim() && (!raw || raw.length < 3)) {
+      return fm.short_cite.trim();
+    }
+    return raw || (fm && fm.short_cite ? String(fm.short_cite).trim() : "") || String(title || fileName || "Untitled Study").trim();
   }
 
   function inferAssetSubtypeKey(category, ext, fileNameLower) {
@@ -18791,6 +18883,7 @@ const ResearcherCommandCenterCore = (() => {
     };
 
     const dateISO = extractAssetDateISO(m, [fileName, title, pathStr]);
+    const publishedYear = extractAssetPublishedYear(m, [title, fileName]);
     const scopeName = inferAssetScopeName(m, fileName, title);
     const normalizedScope = normalizeScopeKey(scopeName);
     const mtimeNum = Number.isFinite(Number(m.mtime))
@@ -18828,6 +18921,7 @@ const ResearcherCommandCenterCore = (() => {
       scopeName,
       normalizedScope,
       dateISO,
+      publishedYear,
       runStamp,
       mtime: mtimeNum,
       sizeBytes,
@@ -18877,14 +18971,15 @@ const ResearcherCommandCenterCore = (() => {
     return list;
   }
 
-  function groupAssetsByStudyRun(assets, { groupByDate = false } = {}) {
+  function groupAssetsByStudyRun(assets, { groupByDate = false, sortBy = "newest" } = {}) {
     const list = (Array.isArray(assets) ? assets : []).map((raw) =>
       raw && raw.category && raw.normalizedScope !== undefined ? raw : classifyResearchAsset(raw)
     );
 
     const groups = new Map();
     for (const asset of list) {
-      const baseScope = asset.normalizedScope || normalizeScopeKey(asset.title || asset.id);
+      const ck = String(asset.citekey || "").trim().toLowerCase();
+      const baseScope = ck ? `ck:${ck}` : asset.normalizedScope || normalizeScopeKey(asset.title || asset.id);
       const key = groupByDate && asset.dateISO ? `${baseScope}::${asset.dateISO}` : baseScope || asset.id;
       if (!groups.has(key)) {
         groups.set(key, {
@@ -18907,8 +19002,11 @@ const ResearcherCommandCenterCore = (() => {
       const newest = byTime[0];
       const totalSizeBytes = sorted.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
       const supersededCount = sorted.filter((a) => a.isSuperseded).length;
+      const publishedYear =
+        sorted.map((a) => String(a.publishedYear || "").trim()).find(Boolean) || "";
+      const citekey =
+        sorted.map((a) => String(a.citekey || "").trim()).find(Boolean) || "";
 
-      // Build clickable category pill chips (one per distinct category in canonical order)
       const chipMap = new Map();
       for (const a of sorted) {
         if (!chipMap.has(a.category)) {
@@ -18928,7 +19026,6 @@ const ResearcherCommandCenterCore = (() => {
       }
       const categoryChips = [...chipMap.values()].sort((a, b) => a.order - b.order);
 
-      // Summary line matching Study Run grammar (e.g., "6 linked assets: Report · Matrix · PRISMA · HTML Brief · Q&A · .qdpx")
       const chipLabels = [];
       for (const chip of categoryChips) {
         if (chip.category === "matrix_prisma") {
@@ -18943,7 +19040,11 @@ const ResearcherCommandCenterCore = (() => {
       }
 
       const assetCount = sorted.length;
-      const scopeName = newest.scopeName || newest.title || "Untitled Study";
+      const preferredScopeAsset =
+        sorted.find((a) => a.parentTitle) ||
+        sorted.find((a) => a.scopeName && !/^vs\s*(?:—|–|-)/i.test(a.scopeName)) ||
+        newest;
+      const scopeName = preferredScopeAsset.parentTitle || preferredScopeAsset.scopeName || newest.title || "Untitled Study";
       const summaryLine =
         assetCount >= 2
           ? `${assetCount} linked assets: ${chipLabels.join(" · ")}`
@@ -18953,6 +19054,8 @@ const ResearcherCommandCenterCore = (() => {
         id: `run_${fnv1aHash(g.key)}`,
         scopeName,
         normalizedScope: newest.normalizedScope || baseScopeFallback(scopeName),
+        citekey,
+        publishedYear,
         latestDateISO: newest.dateISO || "",
         latestMtime: Number(newest.mtime || 0),
         totalSizeBytes,
@@ -18967,12 +19070,38 @@ const ResearcherCommandCenterCore = (() => {
       });
     }
 
+    const mode = String(sortBy || "newest").trim().toLowerCase();
     out.sort((a, b) => {
+      if (mode === "oldest") {
+        const mt = Number(a.latestMtime || 0) - Number(b.latestMtime || 0);
+        if (mt !== 0) return mt;
+        return String(a.latestDateISO || "").localeCompare(String(b.latestDateISO || ""));
+      }
+      if (mode === "largest") {
+        const sz = Number(b.totalSizeBytes || 0) - Number(a.totalSizeBytes || 0);
+        if (sz !== 0) return sz;
+      }
+      if (mode === "name" || mode === "scope") {
+        const nm = String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+        if (nm !== 0) return nm;
+      }
+      if (mode === "published_newest") {
+        const ya = Number(a.publishedYear || 0);
+        const yb = Number(b.publishedYear || 0);
+        if (yb !== ya) return yb - ya;
+        return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+      }
+      if (mode === "published_oldest") {
+        const ya = Number(a.publishedYear || 9999);
+        const yb = Number(b.publishedYear || 9999);
+        if (ya !== yb) return ya - yb;
+        return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+      }
       const mt = Number(b.latestMtime || 0) - Number(a.latestMtime || 0);
       if (mt !== 0) return mt;
       const dt = String(b.latestDateISO || "").localeCompare(String(a.latestDateISO || ""));
       if (dt !== 0) return dt;
-      return String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+      return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
     });
 
     return out;
@@ -19005,10 +19134,12 @@ const ResearcherCommandCenterCore = (() => {
       if (q) {
         const hay = [
           a.title,
+          a.parentTitle,
           a.fileName,
           a.scopeName,
           a.path,
           a.citekey,
+          a.publishedYear,
           a.category,
           a.categoryLabel,
           a.ext,
@@ -19035,12 +19166,28 @@ const ResearcherCommandCenterCore = (() => {
         return compareAssetsNewestFirst(a, b);
       }
       if (mode === "name") {
-        return String(a.title || a.fileName || "").localeCompare(String(b.title || b.fileName || ""));
+        return String(a.scopeName || a.title || a.fileName || "").localeCompare(
+          String(b.scopeName || b.title || b.fileName || ""),
+          undefined,
+          { sensitivity: "base" }
+        );
       }
       if (mode === "scope") {
-        const sc = String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+        const sc = String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
         if (sc !== 0) return sc;
         return compareAssetsNewestFirst(a, b);
+      }
+      if (mode === "published_newest") {
+        const ya = Number(a.publishedYear || 0);
+        const yb = Number(b.publishedYear || 0);
+        if (yb !== ya) return yb - ya;
+        return String(a.scopeName || a.title || "").localeCompare(String(b.scopeName || b.title || ""), undefined, { sensitivity: "base" });
+      }
+      if (mode === "published_oldest") {
+        const ya = Number(a.publishedYear || 9999);
+        const yb = Number(b.publishedYear || 9999);
+        if (ya !== yb) return ya - yb;
+        return String(a.scopeName || a.title || "").localeCompare(String(b.scopeName || b.title || ""), undefined, { sensitivity: "base" });
       }
       return compareAssetsNewestFirst(a, b);
     });
@@ -27503,7 +27650,8 @@ function createCommandCenterViewClass(deps) {
       this.assetCategoryFilter = "all";
       this.assetViewMode = "grouped"; // "grouped" | "flat"
       this.assetOnlySuperseded = false;
-      this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope"
+      this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope" | "published_newest" | "published_oldest"
+      this.assetShowPublishedCol = true;
       this.selectedAssetIds = new Set();
       this.expandedStudyRuns = new Set();
       this.analyticsOpen = true;
@@ -27562,6 +27710,12 @@ function createCommandCenterViewClass(deps) {
       this.shareIncludeQdc = true;
       this.shareIncludeHtml = true;
       this.shareIncludeJson = true;
+      this.shareIncludeAllPacks = false;
+      this.shareIncludeNlmPrompts = false;
+      this.shareIncludeAssets = false;
+      this.shareAssetSearch = "";
+      this.shareShowAssetPicker = false;
+      this.lastExportedShareKitPath = "";
       this.diffResult = null;
       this.diffSelectedKeys = new Set();
       this.diffRawInput = "";
@@ -30478,6 +30632,10 @@ function createCommandCenterViewClass(deps) {
       });
 
       if (this.shareFormat === "zip") {
+        const savedPacksCount = Array.isArray(this.plugin.settings.savedPacks) ? this.plugin.settings.savedPacks.length : 0;
+        const allShareAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
+        const selectedShareAssets = allShareAssets.filter((a) => this.selectedAssetIds.has(a.id));
+
         const incRow = shareCard.createDiv({ cls: "tpt-cc-check-row" });
         const mkChk = (label, checked, onChange) => {
           const lb = incRow.createEl("label", { cls: "tpt-cc-inline-toggle" });
@@ -30495,6 +30653,102 @@ function createCommandCenterViewClass(deps) {
         mkChk("Include Palette_Only.json", this.shareIncludeJson, (v) => {
           this.shareIncludeJson = v;
         });
+        mkChk(`Include All Saved Study Packs (${savedPacksCount})`, this.shareIncludeAllPacks, (v) => {
+          this.shareIncludeAllPacks = v;
+          this.render();
+        });
+        mkChk("Include All 8 NotebookLM Prompts", this.shareIncludeNlmPrompts, (v) => {
+          this.shareIncludeNlmPrompts = v;
+          this.render();
+        });
+        mkChk(`Include Selected Research Assets & Studies (${selectedShareAssets.length})`, this.shareIncludeAssets, (v) => {
+          this.shareIncludeAssets = v;
+          if (v && selectedShareAssets.length === 0) this.shareShowAssetPicker = true;
+          this.render();
+        });
+
+        const pickerBar = shareCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+        const pickAssetsBtn = pickerBar.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: this.shareShowAssetPicker
+            ? `▾ Hide Asset Picker (${selectedShareAssets.length} / ${allShareAssets.length} selected)`
+            : `▸ Choose Research Assets / Triaged Studies (${selectedShareAssets.length} / ${allShareAssets.length})`,
+        });
+        pickAssetsBtn.addEventListener("click", () => {
+          this.shareShowAssetPicker = !this.shareShowAssetPicker;
+          this.render();
+        });
+        if (allShareAssets.length > 0 && selectedShareAssets.length < allShareAssets.length) {
+          const selAllBtn = pickerBar.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: `Select Current Study Outputs`,
+          });
+          selAllBtn.addEventListener("click", () => {
+            allShareAssets.filter((a) => !a.isSuperseded).forEach((a) => this.selectedAssetIds.add(a.id));
+            this.shareIncludeAssets = true;
+            this.render();
+          });
+        }
+        if (selectedShareAssets.length > 0) {
+          const clrSelBtn = pickerBar.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Clear Selected",
+          });
+          clrSelBtn.addEventListener("click", () => {
+            this.selectedAssetIds.clear();
+            this.render();
+          });
+        }
+
+        if (this.shareShowAssetPicker) {
+          const pickBox = shareCard.createDiv({ cls: "tpt-cc-share-asset-picker" });
+          const sInp = pickBox.createEl("input", {
+            type: "search",
+            cls: "tpt-cc-search-input tpt-cc-mb-8",
+            placeholder: "Filter triaged studies, Visual Books, Reports, PDFs, SVGs…",
+          });
+          sInp.value = this.shareAssetSearch;
+          const listHost = pickBox.createDiv({ cls: "tpt-cc-share-asset-list" });
+          const renderPickList = () => {
+            listHost.empty();
+            const q = String(this.shareAssetSearch || "").trim().toLowerCase();
+            const items = allShareAssets.filter((a) => {
+              if (!q) return true;
+              const hay = `${a.scopeName || ""} ${a.fileName || ""} ${a.categoryLabel || ""} ${a.publishedYear || ""}`.toLowerCase();
+              return hay.includes(q);
+            });
+            if (!items.length) {
+              listHost.createDiv({ cls: "tpt-cc-muted", text: "No matching research assets found. Visit Tab 6 Assets & Stats to rescan." });
+              return;
+            }
+            for (const asset of items.slice(0, 120)) {
+              const row = listHost.createEl("label", { cls: "tpt-cc-share-asset-row" });
+              const cb = row.createEl("input", { type: "checkbox" });
+              cb.checked = this.selectedAssetIds.has(asset.id);
+              cb.addEventListener("change", () => {
+                if (cb.checked) {
+                  this.selectedAssetIds.add(asset.id);
+                  this.shareIncludeAssets = true;
+                } else {
+                  this.selectedAssetIds.delete(asset.id);
+                }
+                this.render();
+              });
+              const spec = this.getAssetTypeSpec(asset);
+              row.createSpan({ cls: `tpt-cc-type-pill ${spec.cls}`, text: spec.label });
+              row.createSpan({ cls: "tpt-cc-share-asset-name", text: asset.scopeName || asset.fileName });
+              row.createSpan({ cls: "tpt-cc-muted", text: `${asset.fileName}${asset.sizeLabel ? ` · ${asset.sizeLabel}` : ""}` });
+            }
+          };
+          sInp.addEventListener("input", () => {
+            this.shareAssetSearch = sInp.value;
+            renderPickList();
+          });
+          renderPickList();
+        }
       }
 
       // Live Privacy Pre-Flight banner
@@ -30509,21 +30763,101 @@ function createCommandCenterViewClass(deps) {
             : "Clean — 0 local paths, vault names, or API secrets detected.",
       });
 
+      const buildShareExportOptions = () => {
+        const extraPacks = this.shareIncludeAllPacks
+          ? (this.plugin.settings.savedPacks || [])
+          : [];
+        const notebookLMPrompts = this.shareIncludeNlmPrompts
+          ? this.buildAllLiveNotebookLMPrompts().prompts
+          : [];
+        const selectedAssets = this.shareIncludeAssets
+          ? (this.researchAssets || []).filter((a) => this.selectedAssetIds.has(a.id))
+          : [];
+        return {
+          format: this.shareFormat,
+          includeQdc: this.shareIncludeQdc,
+          includeHtml: this.shareIncludeHtml,
+          includeJson: this.shareIncludeJson,
+          extraPacks,
+          notebookLMPrompts,
+          selectedAssets,
+        };
+      };
+
       const shareBtns = shareCard.createDiv({ cls: "tpt-cc-btn-row" });
       const expBtn = shareBtns.createEl("button", { cls: "mod-cta", text: "📦 Export Share Kit to Vault" });
       expBtn.addEventListener("click", async () => {
         try {
-          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, {
-            format: this.shareFormat,
-            includeQdc: this.shareIncludeQdc,
-            includeHtml: this.shareIncludeHtml,
-            includeJson: this.shareIncludeJson,
-          });
-          new Notice(`📤 Saved Colleague Share Kit: ${saved.path}`);
+          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, buildShareExportOptions());
+          this.lastExportedShareKitPath = saved?.path || "";
+          const fCount = saved?._bundleMeta?.files?.length || 0;
+          new Notice(
+            fCount > 0
+              ? `📤 Saved Colleague Share Kit (${fCount} files): ${saved.path}`
+              : `📤 Saved Colleague Share Kit: ${saved.path}`
+          );
+          this.render();
         } catch (e) {
           new Notice(`Share export failed: ${e.message}`);
         }
       });
+
+      const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Export Kit & Draft Email" });
+      setObsTip(
+        mailBtn,
+        "Exports the Share Kit .zip, reveals it highlighted in your file manager for 1-drag email attachment, and opens a pre-filled email draft"
+      );
+      mailBtn.addEventListener("click", async () => {
+        try {
+          const opts = buildShareExportOptions();
+          const saved = await this.plugin.saveColleagueShareKitToVault(sharePack, opts);
+          this.lastExportedShareKitPath = saved?.path || "";
+          const revealed = this.plugin.revealVaultFileInExplorer(this.lastExportedShareKitPath);
+          const fileName = saved?.name || this.lastExportedShareKitPath.split("/").pop() || "Colleague_Share_Kit.zip";
+          const counts = saved?._bundleMeta?.includedCounts || {};
+          const manifestLines = [
+            `- 9-slot color taxonomy & ${sharePack.objectives.length} Research Objective(s) (Methodology_Pack.md + Methodology_Handout.html)`,
+          ];
+          if (opts.includeQdc) manifestLines.push(`- REFI-QDA 1.0 Codebook (Codebook_CAQDAS.qdc)`);
+          if (counts.studyPacks) manifestLines.push(`- ${counts.studyPacks} saved Study Pack(s) (/Study_Packs/)`);
+          if (counts.notebookLMPrompts) manifestLines.push(`- ${counts.notebookLMPrompts} NotebookLM grounded prompts (/NotebookLM_Prompts/)`);
+          if (counts.researchAssets) manifestLines.push(`- ${counts.researchAssets} research asset(s) & triaged study file(s) (/Research_Assets/)`);
+
+          const subject = encodeURIComponent(`Research Share Kit: ${sharePack.name} (v${sharePack.version})`);
+          const bodyText = [
+            `Hi,`,
+            ``,
+            `I am sharing our Research Share Kit "${sharePack.name}" (v${sharePack.version}):`,
+            ...manifestLines,
+            ``,
+            `Attachment: ${fileName}`,
+            `To view without installing anything, open Methodology_Handout.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
+          ].join("\n");
+          const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
+          if (typeof window !== "undefined" && typeof window.open === "function") {
+            window.open(uri);
+          }
+          new Notice(
+            revealed
+              ? `✉️ Opened email draft & revealed ${fileName} in your file manager (drag-drop it to attach — email links cannot auto-attach files for security).`
+              : `✉️ Opened email draft. Attach ${this.lastExportedShareKitPath} from your vault folder (email links cannot auto-attach files for security).`,
+            8000
+          );
+          this.render();
+        } catch (e) {
+          new Notice(`Export & Email failed: ${e.message}`);
+        }
+      });
+
+      if (this.lastExportedShareKitPath) {
+        const revBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📂 Reveal Exported .zip" });
+        setObsTip(revBtn, `Highlight ${this.lastExportedShareKitPath} in your OS file manager`);
+        revBtn.addEventListener("click", () => {
+          if (!this.plugin.revealVaultFileInExplorer(this.lastExportedShareKitPath)) {
+            new Notice(`Exported kit path: ${this.lastExportedShareKitPath}`);
+          }
+        });
+      }
 
       const copyMdBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy Markdown Pack" });
       copyMdBtn.addEventListener("click", async () => {
@@ -30531,24 +30865,6 @@ function createCommandCenterViewClass(deps) {
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(md);
           new Notice("Copied privacy-scrubbed Methodology Pack Markdown to clipboard.");
-        }
-      });
-
-      const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Draft Email (mailto:)" });
-      setObsTip(mailBtn, "Open your default email client with a concise colleague summary and setup instructions");
-      mailBtn.addEventListener("click", () => {
-        const subject = encodeURIComponent(`Research Methodology Pack: ${sharePack.name} (v${sharePack.version})`);
-        const bodyText = [
-          `Hi,`,
-          ``,
-          `I am sharing our Research Methodology Pack "${sharePack.name}" (v${sharePack.version}) containing our 9-slot color taxonomy and ${sharePack.objectives.length} Research Objective(s).`,
-          ``,
-          `Attach the exported .zip Colleague Share Kit from Obsidian (_Research_Objectives/Share_Kits/) to this email.`,
-          `To view without installing anything, open Methodology_Handout.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
-        ].join("\n");
-        const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
-        if (typeof window !== "undefined" && typeof window.open === "function") {
-          window.open(uri);
         }
       });
 
@@ -31005,6 +31321,16 @@ function createCommandCenterViewClass(deps) {
 
     renderCockpitTab(container, driftInfo) {
       this.renderTeamIrrPanel(container);
+
+      // Standalone ✨ AI Zing Discoverability Banner for Triage-only users
+      if (!this.plugin.hasTaxonomyNoteTakerActive()) {
+        const zingTip = container.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10" });
+        zingTip.createEl("strong", { text: "✨ Selective Text AI Zing is Active: " });
+        zingTip.createSpan({
+          text: "Highlight any sentence or paragraph in a Markdown note and click the floating ✨ AI Zing pill (or right-click → ✨ AI Zing Selected Text) to semantically code just that block. Install optional Taxonomy Note-Taker to unlock Alt+1..9 manual coding and 1-click hover Promote / Re-Slot / Dismiss pills.",
+        });
+      }
+
       // Zotero Desktop Live Bridge Status Callout
       const zBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-cockpit-top" });
       const zLeft = zBar.createDiv({ cls: "tpt-cc-title-line" });
@@ -31822,12 +32148,24 @@ function createCommandCenterViewClass(deps) {
         });
       }
 
+      const pubColBtn = bar.createEl("button", {
+        cls: `tpt-cc-pill${this.assetShowPublishedCol ? " is-active" : ""}`,
+        text: "📅 Published Col",
+      });
+      setObsTip(pubColBtn, "Toggle the study's parent publication year column on or off");
+      pubColBtn.addEventListener("click", () => {
+        this.assetShowPublishedCol = !this.assetShowPublishedCol;
+        this.render();
+      });
+
       const sortSel = bar.createEl("select", { cls: "dropdown tpt-cc-sort-select" });
       for (const [val, lbl] of [
         ["newest", "Sort: Newest"],
         ["oldest", "Sort: Oldest"],
+        ["name", "Sort: Study Name (A–Z)"],
+        ["published_newest", "Sort: Published (Newest)"],
+        ["published_oldest", "Sort: Published (Oldest)"],
         ["largest", "Sort: Largest"],
-        ["name", "Sort: Name (A–Z)"],
         ["scope", "Sort: Study Scope"],
       ]) {
         const opt = sortSel.createEl("option", { value: val, text: lbl });
@@ -31842,10 +32180,13 @@ function createCommandCenterViewClass(deps) {
       setObsTip(rescanBtn, "Rescan all Researcher Suite folders & Corpus Triage statistics");
       rescanBtn.addEventListener("click", () => this.refreshDataAndRender({ rescanVault: true }));
 
-      // Category Filter Pills Row
-      const catRow = assetsPane.createDiv({ cls: "tpt-cc-pill-group tpt-cc-cat-pills" });
+      // Category Filter Tab Strip (matches Chart Views recessed dark-gray tab tray)
+      const catShell = assetsPane.createDiv({ cls: "tpt-cc-chart-tabs-shell tpt-cc-subtab-shell" });
+      catShell.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "ASSET CATEGORIES" });
+      const catRow = catShell.createDiv({ cls: "tpt-cc-chart-tabs", attr: { role: "tablist" } });
       const allPill = catRow.createEl("button", {
-        cls: `tpt-cc-pill${this.assetCategoryFilter === "all" ? " is-active" : ""}`,
+        type: "button",
+        cls: `tpt-cc-chart-tab${this.assetCategoryFilter === "all" ? " is-active" : ""}`,
         text: `All (${allAssets.length})`,
       });
       allPill.addEventListener("click", () => {
@@ -31857,7 +32198,8 @@ function createCommandCenterViewClass(deps) {
         const cat = CommandCenterCore.ASSET_CATEGORIES[catId];
         const count = stats.categoryCounts?.[catId] || 0;
         const cp = catRow.createEl("button", {
-          cls: `tpt-cc-pill${this.assetCategoryFilter === catId ? " is-active" : ""}${count === 0 ? " is-zero" : ""}`,
+          type: "button",
+          cls: `tpt-cc-chart-tab${this.assetCategoryFilter === catId ? " is-active" : ""}${count === 0 ? " is-zero" : ""}`,
           text: `${cat.icon} ${cat.shortLabel} (${count})`,
         });
         setObsTip(cp, `Filter by ${cat.label} (${count} asset${count === 1 ? "" : "s"})`);
@@ -31890,6 +32232,18 @@ function createCommandCenterViewClass(deps) {
         });
         setObsTip(bundleBtn, "Package checked assets + privacy-scrubbed 00_DELIVERY_MANIFEST.md into a Delivery .zip");
         bundleBtn.addEventListener("click", () => this.openDeliveryBundleModal(selectedAssets));
+
+        const toShareKitBtn = right.createEl("button", {
+          cls: "tpt-cc-mini-btn",
+          text: "📤 Add to Share Kit",
+        });
+        setObsTip(toShareKitBtn, "Carry these checked assets into Tab 4 Colleague Share Kit Builder (alongside palettes, objectives, packs & prompts)");
+        toShareKitBtn.addEventListener("click", () => {
+          this.shareIncludeAssets = true;
+          this.shareFormat = "zip";
+          this.activeTab = "share";
+          this.render();
+        });
 
         const archBtn = right.createEl("button", {
           cls: "tpt-cc-mini-btn",
@@ -31990,19 +32344,26 @@ function createCommandCenterViewClass(deps) {
       });
 
       if (this.assetViewMode === "grouped") {
-        hr.createEl("th", { text: "Study Run / Asset" });
+        hr.createEl("th", { text: "Study Run / Parent Study" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
-        hr.createEl("th", { text: "Linked Outputs (Click to Open)" });
+        const linkTh = hr.createEl("th", { cls: "tpt-cc-linked-col" });
+        linkTh.createDiv({ text: "Linked Outputs" });
+        linkTh.createDiv({ cls: "tpt-cc-th-sub", text: "(Click to Open)" });
+        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
         hr.createEl("th", { text: "Latest Date" });
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
 
         const tbody = table.createEl("tbody");
-        const runs = CommandCenterCore.groupAssetsByStudyRun(filtered);
+        const runs = CommandCenterCore.groupAssetsByStudyRun(filtered, { sortBy: this.assetSortBy });
 
         for (const run of runs) {
           if (!run.isBundle && run.assets.length === 1) {
-            this.renderFlatAssetRow(tbody, run.assets[0], { showLinkedCol: true });
+            this.renderFlatAssetRow(tbody, run.assets[0], {
+              showLinkedCol: true,
+              preferStudyName: true,
+              studyRun: run,
+            });
             continue;
           }
 
@@ -32066,6 +32427,9 @@ function createCommandCenterViewClass(deps) {
             cBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(chip.primaryAsset));
           }
 
+          if (this.assetShowPublishedCol) {
+            tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted", text: run.publishedYear || "—" });
+          }
           tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.latestDateISO || "—" });
           tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: run.totalSizeLabel });
 
@@ -32112,6 +32476,7 @@ function createCommandCenterViewClass(deps) {
         hr.createEl("th", { text: "Research Asset" });
         hr.createEl("th", { cls: "tpt-cc-type-col", text: "Type" });
         hr.createEl("th", { text: "Category" });
+        if (this.assetShowPublishedCol) hr.createEl("th", { cls: "tpt-cc-pub-col", text: "Published" });
         hr.createEl("th", { text: "Date" });
         hr.createEl("th", { text: "Size" });
         hr.createEl("th", { text: "Actions" });
@@ -32142,7 +32507,7 @@ function createCommandCenterViewClass(deps) {
       return { label: rawExt.toUpperCase().slice(0, 6), cls: "is-type-other" };
     }
 
-    renderFlatAssetRow(tbody, asset, { isSubrow = false, showLinkedCol = false } = {}) {
+    renderFlatAssetRow(tbody, asset, { isSubrow = false, showLinkedCol = false, preferStudyName = false, studyRun = null } = {}) {
       const tr = tbody.createEl("tr", {
         cls: `${isSubrow ? "tpt-cc-subrow" : ""}${asset.isSuperseded ? " is-superseded" : ""}`.trim(),
       });
@@ -32163,7 +32528,11 @@ function createCommandCenterViewClass(deps) {
       if (isSubrow) lead.createSpan({ cls: "tpt-cc-sub-indent", text: "↳" });
       const leadBody = lead.createDiv({ cls: "tpt-cc-row-lead-body" });
       const tl = leadBody.createDiv({ cls: "tpt-cc-title-line" });
-      tl.createSpan({ cls: isSubrow ? "tpt-cc-sub-item-name" : "tpt-cc-item-name", text: asset.fileName || asset.title });
+      const primaryTitle =
+        preferStudyName && !isSubrow
+          ? (studyRun && studyRun.scopeName) || asset.parentTitle || asset.scopeName || asset.fileName || asset.title
+          : asset.fileName || asset.title;
+      tl.createSpan({ cls: isSubrow ? "tpt-cc-sub-item-name" : "tpt-cc-item-name", text: primaryTitle });
       if (asset.runCount > 0) {
         const verPill = tl.createSpan({
           cls: `tpt-cc-badge${asset.latestRunTier === "frontier" ? " tpt-cc-badge-frontier" : " tpt-cc-badge-accent"}`,
@@ -32176,7 +32545,11 @@ function createCommandCenterViewClass(deps) {
         setObsTip(sup, "An updated run of this same output exists — safe candidate to Archive or Trash");
       }
       if (!isSubrow) {
-        leadBody.createDiv({ cls: "tpt-cc-item-desc", text: asset.path || asset.scopeName });
+        const descText =
+          preferStudyName && asset.fileName && asset.fileName !== primaryTitle
+            ? asset.path || asset.fileName
+            : asset.path || asset.scopeName;
+        leadBody.createDiv({ cls: "tpt-cc-item-desc", text: descText });
       }
 
       const typeSpec = this.getAssetTypeSpec(asset);
@@ -32192,6 +32565,12 @@ function createCommandCenterViewClass(deps) {
       setObsTip(catChip, `Open ${asset.fileName}`);
       catChip.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
 
+      if (this.assetShowPublishedCol) {
+        tr.createEl("td", {
+          cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted",
+          text: (studyRun && studyRun.publishedYear) || asset.publishedYear || "—",
+        });
+      }
       tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.dateISO || "—" });
       tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-muted", text: asset.sizeLabel });
 
@@ -32241,6 +32620,40 @@ function createCommandCenterViewClass(deps) {
     }
 
     // ── TAB 7: NOTEBOOKLM STUDIO & GROUNDED PROMPT WORKBENCH (Pillar 6) ──────
+
+    buildAllLiveNotebookLMPrompts() {
+      const allAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
+      const constellation = this.plugin.getLiveConstellationContext();
+      const scopeCtx = this.resolveSyncNotebookLMScope(allAssets, constellation);
+      const activeObjectives = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived);
+      const stats = this.triageAnalytics || CommandCenterCore.computeCorpusTriageStats({
+        items: scopeCtx.items,
+        assets: allAssets,
+        profiles: activeObjectives,
+      });
+      const ledgerState = this.plugin.settings.notebooklmSyncLedger || {};
+      const activeNotebookId = ledgerState.activeNotebookId || "default";
+      const delta = CommandCenterCore.computeNotebookLMDelta(scopeCtx.items, ledgerState, activeNotebookId);
+      const prompts = CommandCenterCore.NOTEBOOKLM_TEMPLATES.map((tpl) => ({
+        id: tpl.id,
+        label: tpl.label,
+        description: tpl.description,
+        text: CommandCenterCore.generateNotebookLMPrompt(tpl.id, {
+          scopeName: scopeCtx.scopeName,
+          isDelta: this.nlmPacketMode === "delta",
+          deltaCount: delta.deltaCount,
+          totalSources: scopeCtx.items.length,
+          items: scopeCtx.items,
+          objectives: activeObjectives,
+          slot2Limitations: scopeCtx.slot2Limitations,
+          slot7Gaps: scopeCtx.slot7Gaps,
+          blindSpots: stats.blindSpots || [],
+          authorConcentration: stats.authorConcentration || null,
+          constellation,
+        }),
+      }));
+      return { scopeName: scopeCtx.scopeName, prompts };
+    }
 
     resolveSyncNotebookLMScope(allAssets, constellation) {
       const allItems = Array.isArray(this.plugin._lastCorpusSaturationItems) ? this.plugin._lastCorpusSaturationItems : [];
@@ -32531,11 +32944,13 @@ function createCommandCenterViewClass(deps) {
         CommandCenterCore.NOTEBOOKLM_TEMPLATES.find((t) => t.id === activeTplId) ||
         CommandCenterCore.NOTEBOOKLM_TEMPLATES[0];
 
-      const tplPills = prmCard.createDiv({ cls: "tpt-cc-pill-group tpt-cc-nlm-tpl-pills tpt-cc-mb-8" });
+      const tplShell = prmCard.createDiv({ cls: "tpt-cc-chart-tabs-shell tpt-cc-subtab-shell tpt-cc-mb-8" });
+      tplShell.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "PROMPT TEMPLATES (8 LIVE)" });
+      const tplPills = tplShell.createDiv({ cls: "tpt-cc-chart-tabs tpt-cc-nlm-tpl-pills", attr: { role: "tablist" } });
       for (const tpl of CommandCenterCore.NOTEBOOKLM_TEMPLATES) {
         const pBtn = tplPills.createEl("button", {
           type: "button",
-          cls: `tpt-cc-pill${activeTplId === tpl.id ? " is-active" : ""}`,
+          cls: `tpt-cc-chart-tab${activeTplId === tpl.id ? " is-active" : ""}`,
           text: tpl.shortLabel,
         });
         setObsTip(pBtn, tpl.description);
@@ -32606,6 +33021,42 @@ function createCommandCenterViewClass(deps) {
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (e) {
           new Notice(`Save prompt failed: ${e.message}`);
+        }
+      });
+
+      const saveAllPrmBtn = prmActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+        text: `📚 Save ALL Prompts (${CommandCenterCore.NOTEBOOKLM_TEMPLATES.length})`,
+      });
+      setObsTip(saveAllPrmBtn, "Generate and save all 8 live context-aware NotebookLM prompts into one vault Markdown file");
+      saveAllPrmBtn.addEventListener("click", async () => {
+        try {
+          const allPrompts = CommandCenterCore.NOTEBOOKLM_TEMPLATES.map((tpl) => ({
+            id: tpl.id,
+            label: tpl.label,
+            description: tpl.description,
+            text: CommandCenterCore.generateNotebookLMPrompt(tpl.id, {
+              scopeName: scopeCtx.scopeName,
+              isDelta: this.nlmPacketMode === "delta",
+              deltaCount: delta.deltaCount,
+              totalSources: scopeCtx.items.length,
+              items: scopeCtx.items,
+              objectives: activeObjectives,
+              slot2Limitations: scopeCtx.slot2Limitations,
+              slot7Gaps: scopeCtx.slot7Gaps,
+              blindSpots: stats.blindSpots || [],
+              authorConcentration: stats.authorConcentration || null,
+              constellation,
+            }),
+          }));
+          const f = await this.plugin.saveAllNotebookLMPromptsToVault(allPrompts, {
+            scopeName: scopeCtx.scopeName,
+          });
+          new Notice(`📚 Saved all ${allPrompts.length} NotebookLM prompts: ${f.path}`);
+          await this.refreshDataAndRender({ rescanVault: true });
+        } catch (e) {
+          new Notice(`Save all prompts failed: ${e.message}`);
         }
       });
 
@@ -39163,7 +39614,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
 
     if (typeof this.addRibbonIcon === "function") {
-      this.addRibbonIcon("sliders-horizontal", "Researcher Suite Command Center", () => {
+      this.addRibbonIcon("layout-dashboard", "Open Researcher Suite Command Center", () => {
         this.activateCommandCenterView();
       });
       this.addRibbonIcon("radar", "Open Research Radar (Right Sidebar)", () => {
@@ -39698,10 +40149,119 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.syncBodyCssVars();
       this.refreshStatusBarStudySwitcher();
+      this.registerStandaloneZingDiscoverability();
     });
   }
 
+  hasTaxonomyNoteTakerActive() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins["taxonomy-notetaker"] || plugins["obsidian-taxonomy-notetaker"]);
+  }
+
+  hideStandaloneZingPill() {
+    if (this._standaloneZingTimer) {
+      clearTimeout(this._standaloneZingTimer);
+      this._standaloneZingTimer = null;
+    }
+    if (this._standaloneZingPill) {
+      try {
+        this._standaloneZingPill.remove();
+      } catch (_) {}
+      this._standaloneZingPill = null;
+    }
+  }
+
+  registerStandaloneZingDiscoverability() {
+    if (this._standaloneZingRegistered) return;
+    this._standaloneZingRegistered = true;
+
+    // 1. Native Editor Context Menu entry whenever text (>= 10 chars) is selected in Markdown
+    if (typeof this.registerEvent === "function" && this.app?.workspace?.on) {
+      this.registerEvent(
+        this.app.workspace.on("editor-menu", (menu, editor, view) => {
+          if (this.hasTaxonomyNoteTakerActive()) return;
+          const sel = editor && typeof editor.getSelection === "function" ? String(editor.getSelection() || "") : "";
+          if (sel.trim().length < 10) return;
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("✨ AI Zing Selected Text (Taxonomy Highlight)")
+              .setIcon("sparkles")
+              .onClick(() => {
+                this.zingActiveSelection({ editor, view }).catch((e) => {
+                  new Notice(`AI Zing failed: ${e.message}`);
+                });
+              })
+          );
+        })
+      );
+    }
+
+    // 2. Lightweight floating "✨ AI Zing" pill on Markdown selection ONLY when Taxonomy Note-Taker is NOT installed
+    if (typeof this.registerDomEvent === "function" && typeof document !== "undefined") {
+      this.registerDomEvent(document, "mouseup", (evt) => {
+        if (this.settings.showStandaloneZingPill === false) return;
+        if (this.hasTaxonomyNoteTakerActive()) {
+          this.hideStandaloneZingPill();
+          return;
+        }
+        if (evt.target?.closest?.(".tpt-standalone-zing-pill")) return;
+        const cmEl = evt.target?.closest?.(".cm-editor");
+        if (!cmEl) {
+          this.hideStandaloneZingPill();
+          return;
+        }
+        if (this._standaloneZingTimer) clearTimeout(this._standaloneZingTimer);
+        this._standaloneZingTimer = setTimeout(() => {
+          this._standaloneZingTimer = null;
+          if (this.hasTaxonomyNoteTakerActive()) return;
+          const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+          const ed = mdView?.editor;
+          const sel = ed && typeof ed.getSelection === "function" ? String(ed.getSelection() || "") : "";
+          if (sel.trim().length < 10) {
+            this.hideStandaloneZingPill();
+            return;
+          }
+          const win = cmEl.ownerDocument?.defaultView || window;
+          const doc = cmEl.ownerDocument || document;
+          const domSel = win?.getSelection?.();
+          if (!domSel || domSel.rangeCount === 0 || domSel.isCollapsed) {
+            this.hideStandaloneZingPill();
+            return;
+          }
+          const rect = domSel.getRangeAt(0).getBoundingClientRect();
+          if (!rect || (rect.width === 0 && rect.height === 0)) return;
+          this.hideStandaloneZingPill();
+          const pill = doc.createElement("button");
+          pill.type = "button";
+          pill.className = "tpt-standalone-zing-pill";
+          pill.textContent = "✨ AI Zing";
+          setObsTip(pill, "Semantically highlight this selection using your Taxonomy palette (install Taxonomy Note-Taker for full Alt+1..9 manual toolbar)");
+          pill.addEventListener("mousedown", (e) => e.preventDefault());
+          pill.addEventListener("click", () => {
+            this.hideStandaloneZingPill();
+            this.zingActiveSelection({ editor: ed, view: mdView }).catch((e) => {
+              new Notice(`AI Zing failed: ${e.message}`);
+            });
+          });
+          doc.body.appendChild(pill);
+          const pw = pill.offsetWidth || 92;
+          const ph = pill.offsetHeight || 28;
+          const left = Math.max(8, Math.min(win.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
+          const top = rect.top - ph - 8 > 8 ? rect.top - ph - 8 : rect.bottom + 8;
+          pill.style.left = `${Math.round(left)}px`;
+          pill.style.top = `${Math.round(top)}px`;
+          this._standaloneZingPill = pill;
+        }, 50);
+      });
+      this.registerDomEvent(document, "keydown", () => {
+        if (this._standaloneZingPill) this.hideStandaloneZingPill();
+      });
+    }
+  }
+
   onunload() {
+    this.hideStandaloneZingPill();
     this.unregisterFromSuiteRegistry();
     for (let i = 1; i <= 9; i++) {
       removeCssVar(document.body, `--tpt-slot-${i}-rgb`);
@@ -45328,6 +45888,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const rawAssets = [];
     let archivedCount = 0;
 
+    // Build fast citekey -> { parentTitle, publishedYear } lookup from vault literature notes
+    const citekeyMeta = new Map();
+    for (const f of files) {
+      if (!f || !f.path || f.extension !== "md" || f.path.toLowerCase().endsWith(".excalidraw.md")) continue;
+      const cache = this.app.metadataCache?.getFileCache?.(f) || null;
+      const fm = cache?.frontmatter || null;
+      const baseCk = f.basename.startsWith("@") ? f.basename.slice(1).trim().toLowerCase() : "";
+      const fmCk = String((fm && (fm.citekey || fm.citation_key || fm["citation-key"])) || "").replace(/^@/, "").trim().toLowerCase();
+      const ck = fmCk || baseCk;
+      if (!ck) continue;
+      const pTitle = String((fm && (fm.title || fm.short_title)) || "").trim();
+      const pYear = String((fm && (fm.year || fm.published || fm.issued || fm.date)) || "").trim();
+      if (pTitle || pYear) {
+        const prev = citekeyMeta.get(ck) || {};
+        citekeyMeta.set(ck, {
+          parentTitle: prev.parentTitle || pTitle,
+          publishedYear: prev.publishedYear || pYear,
+        });
+      }
+    }
+
     for (const f of files) {
       if (!f || !f.path) continue;
       const pathNorm = String(f.path).replace(/\\/g, "/");
@@ -45359,11 +45940,24 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : f.extension
         ? `.${String(f.extension).toLowerCase()}`
         : "";
+      const rawCk = String((fm && (fm.citekey || fm.citation_key)) || "").replace(/^@/, "").trim();
+      const parentInfo = rawCk ? citekeyMeta.get(rawCk.toLowerCase()) || null : null;
+      const shortCite = String((fm && fm.short_cite) || "").trim();
+      const resolvedParentTitle =
+        parentInfo && parentInfo.parentTitle
+          ? shortCite && !parentInfo.parentTitle.toLowerCase().includes(shortCite.slice(0, 8).toLowerCase())
+            ? `${shortCite} — ${parentInfo.parentTitle}`
+            : parentInfo.parentTitle
+          : shortCite || "";
+
       const classified = CommandCenterCore.classifyResearchAsset({
         id: pathNorm,
         path: pathNorm,
         fileName: f.name || pathNorm.split("/").pop(),
         title: f.basename || f.name,
+        parentTitle: resolvedParentTitle,
+        publishedYear: (parentInfo && parentInfo.publishedYear) || (fm && fm.year) || "",
+        citekey: rawCk,
         ext,
         sizeBytes: Number(f.stat?.size || 0),
         mtime: Number(f.stat?.mtime || 0),
@@ -45927,6 +46521,46 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
   }
 
+  async saveAllNotebookLMPromptsToVault(prompts = [], { scopeName = "Study Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const folder = this.settings.triageReportsFolder || "_Triage_Reports";
+    const valid = (Array.isArray(prompts) ? prompts : []).filter((p) => p && p.text);
+    const sections = valid.map((p, idx) =>
+      [
+        `## ${idx + 1}. ${p.label || p.id}`,
+        p.description ? `> ${p.description}` : "",
+        "",
+        "```text",
+        String(p.text || "").trim(),
+        "```",
+        "",
+      ]
+        .filter((ln, i, arr) => !(ln === "" && arr[i - 1] === ""))
+        .join("\n")
+    );
+    const md = [
+      "---",
+      'source_tool: "notebooklm"',
+      'template_id: "all_8_prompts"',
+      `scope: "${String(scopeName).replace(/"/g, '\\"')}"`,
+      `prompt_count: ${valid.length}`,
+      `created: "${dateISO}"`,
+      "tags:",
+      "  - notebooklm-prompt",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📚 NotebookLM All ${valid.length} Grounded Prompts — ${scopeName}`,
+      "",
+      `Generated ${dateISO} by Researcher Suite Command Center. Copy any prompt block below directly into NotebookLM.`,
+      "",
+      ...sections,
+    ].join("\n");
+    return this.writeVaultMarkdownFile(folder, `NotebookLM All ${valid.length} Prompts — ${scopeName} (${dateISO})`, md, {
+      openAfter: false,
+    });
+  }
+
   async saveNotebookLMSynthesisToVault(
     rawText,
     { title = "NotebookLM Grounded Synthesis", notebookLabel = "", templateId = "", scopeName = "", citekeyMap = null } = {}
@@ -46485,9 +47119,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } catch (_) {}
   }
 
+  revealVaultFileInExplorer(filePath) {
+    const clean = String(filePath || "").trim();
+    if (!clean) return false;
+    if (typeof this.app?.showInFolder === "function") {
+      try {
+        this.app.showInFolder(clean);
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   async saveColleagueShareKitToVault(
     pack,
-    { format = "zip", includeQdc = true, includeHtml = true, includeJson = true } = {}
+    {
+      format = "zip",
+      includeQdc = true,
+      includeHtml = true,
+      includeJson = true,
+      extraPacks = [],
+      notebookLMPrompts = [],
+      selectedAssets = [],
+    } = {}
   ) {
     const baseFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
     const shareFolder = normalizePath(`${baseFolder}/Share_Kits`);
@@ -46496,12 +47150,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const dateISO = new Date().toISOString().slice(0, 10);
 
     if (format === "zip") {
+      const preparedAssets = [];
+      const textExts = new Set([".md", ".excalidraw.md", ".txt", ".csv", ".tsv", ".html", ".htm", ".svg", ".json", ".qdc", ".base"]);
+      for (const a of Array.isArray(selectedAssets) ? selectedAssets : []) {
+        if (!a || !a.path) continue;
+        const tf = this.app.vault.getAbstractFileByPath(a.path);
+        if (!(tf instanceof TFile)) continue;
+        const extLow = String(a.ext || `.${tf.extension || ""}`).toLowerCase();
+        try {
+          if (textExts.has(extLow)) {
+            const textContent = await this.app.vault.cachedRead(tf);
+            preparedAssets.push({ fileName: a.fileName || tf.name, textContent });
+          } else {
+            const ab = await this.app.vault.readBinary(tf);
+            preparedAssets.push({ fileName: a.fileName || tf.name, bytes: new Uint8Array(ab) });
+          }
+        } catch (_) {}
+      }
+
       const bundle = CommandCenterCore.buildColleagueShareBundle(pack, {
         triageCore: TriageCore,
         dateISO,
         includeQdc,
         includeHtml,
         includeJson,
+        extraPacks,
+        notebookLMPrompts,
+        extraAssets: preparedAssets,
         vaultName,
       });
       const fullPath = normalizePath(`${shareFolder}/${bundle.fileName}`);
@@ -46510,11 +47185,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         bundle.zipBytes.byteOffset,
         bundle.zipBytes.byteOffset + bundle.zipBytes.byteLength
       );
+      let fileObj;
       if (existing instanceof TFile) {
         await this.app.vault.modifyBinary(existing, ab);
-        return existing;
+        fileObj = existing;
+      } else {
+        fileObj = await this.app.vault.createBinary(fullPath, ab);
       }
-      return await this.app.vault.createBinary(fullPath, ab);
+      fileObj._bundleMeta = bundle;
+      return fileObj;
     }
 
     const { scrubbed } = CommandCenterCore.scrubForColleagueShare(pack, { vaultName });

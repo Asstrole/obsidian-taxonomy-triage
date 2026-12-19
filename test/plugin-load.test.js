@@ -448,7 +448,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
 
       // v1.13.0 Researcher Suite Command Center registration, Study Packs, Snapshots, Registry & Share Kit .zip
       assert.ok(plugin._views["taxonomy-command-center"], "Command Center ItemView registered");
-      assert.ok(plugin._ribbons.some((r) => r.icon === "sliders-horizontal"), "Command Center ribbon icon added");
+      assert.ok(plugin._ribbons.some((r) => r.icon === "layout-dashboard"), "Command Center ribbon icon added");
       assert.ok(ids.includes("open-command-center"), "open-command-center command registered");
       const reg = plugin.getSuiteRegistry();
       assert.ok(reg && reg.getPlugin("taxonomy-pdf-triage"), "PDF Triage registered in __researcherSuiteRegistry");

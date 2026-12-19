@@ -4144,6 +4144,14 @@
 .tpt-cc-btn-constellation {
   border-color: rgba(167, 139, 250, 0.55);
   background: rgba(139, 92, 246, 0.14);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.tpt-cc-root button.tpt-cc-btn-constellation:hover,
+.tpt-cc-btn-constellation:hover {
+  border-color: var(--interactive-accent, #a78bfa);
+  box-shadow: 0 0 0 1px var(--interactive-accent, #a78bfa);
+  background: rgba(139, 92, 246, 0.22);
 }
 
 .tpt-cc-page-banner {
@@ -5123,4 +5131,93 @@
 .tpt-cc-assets-pane .tpt-cc-item-desc {
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* ── v1.22.0 Round 5: Recessed Sub-Tab Trays, Two-Line Linked Header, Published Col, Share Asset Picker & Standalone AI Zing Pill ── */
+
+.tpt-cc-subtab-shell {
+  margin-top: 2px;
+}
+
+.tpt-cc-root .tpt-cc-chart-tabs button.tpt-cc-chart-tab.is-zero {
+  opacity: 0.52;
+}
+
+.tpt-cc-th-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-faint);
+  line-height: 1.15;
+  margin-top: 1px;
+}
+
+.tpt-cc-linked-col {
+  min-width: 118px;
+}
+
+.tpt-cc-pub-col {
+  width: 68px;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.tpt-cc-share-asset-picker {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.tpt-cc-share-asset-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-cc-share-asset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tpt-cc-share-asset-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.tpt-cc-share-asset-name {
+  font-weight: 600;
+  color: var(--text-normal);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tpt-standalone-zing-pill {
+  position: fixed;
+  z-index: 9999;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--interactive-accent, #a78bfa);
+  background: var(--background-secondary, #1e2026);
+  color: var(--text-normal);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.tpt-standalone-zing-pill:hover {
+  transform: translateY(-1px);
+  background: var(--interactive-accent, #8b5cf6);
+  color: var(--text-on-accent, #ffffff);
 }

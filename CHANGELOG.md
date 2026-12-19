@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.22.0 · 2026-12-18
+
+- **🎛️ Command Center V2.4 — Study-Grouped Assets, Recessed Sub-Tab Trays, Comprehensive Share Kits & Standalone AI Zing (`command-center-core.js`, `command-center-view.js`, `main.js`, `styles.css`, synced `cmp -s` with Zotero `v1.22.0`):**
+  - **Restored Study-Name Grouping & Toggleable `Published` Year Column (Tab 6):** `Group by Study Run` now displays clean parent study names (resolving citekeys, frontmatter `short_cite`/`title`, and stripping `VS — ` / trailing citekey suffixes), groups sibling outputs by citekey, honors `Sort: Study Name (A–Z)` / `Published (Newest/Oldest)`, stacks `Linked Outputs` + `(Click to Open)` onto two tight header lines, and adds a **`📅 Published Col`** toggle button.
+  - **Consistent Recessed Tab Trays (Tabs 6 & 7):** Restyled Tab 6 Asset Categories and Tab 7 NotebookLM 8-Template selectors into dark-gray recessed bottom-bordered tab trays matching `CHART VIEWS`.
+  - **1-Click `📚 Save ALL Prompts (8)` (Tab 7):** Generates and saves all 8 live context-aware NotebookLM prompts into one vault Markdown file in a single click.
+  - **Comprehensive Share Kit Builder & Seamless Email Flow (Tab 4):** Added options to bundle **All Saved Study Packs**, **All 8 NotebookLM Prompts**, and **Selected Research Assets / Triaged Studies** (searchable picker synced with Tab 6 + **`📤 Add to Share Kit`** bulk button); **`✉️ Export Kit & Draft Email`** exports the `.zip`, highlights it directly in your OS file manager for 1-drag attachment, and opens a pre-filled `mailto:` draft listing all included items.
+  - **Left Ribbon Icon, Hover Parity & Triage-Only `✨ AI Zing` Discoverability:** Upgraded the Command Center left-ribbon icon to `layout-dashboard`, matched Constellation's accent hover outline on `🌌 Constellation`, and added a native Markdown right-click menu item + lightweight floating **`✨ AI Zing`** selection pill (active only when `Taxonomy Note-Taker` is not installed).
+
 ## 1.21.2 · 2026-12-18
 
 - **🔑 Seamless Vault Fleet Sync SecretStorage Bridge (`src/main.js`):**
