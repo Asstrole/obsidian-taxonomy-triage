@@ -847,6 +847,7 @@ function createCommandCenterViewClass(deps) {
       this.assetsCartOpen = true;
       this.assetsCartLayoutMode = "split"; // "split" | "stack"
       this.assetsCartSplitPct = 68;
+      this.assetsCartStackPct = 56;
       this.analyticsTheme =
         typeof document !== "undefined" && document.body?.classList?.contains("theme-light")
           ? "light"
@@ -874,6 +875,7 @@ function createCommandCenterViewClass(deps) {
       this.editingDraft = null;
       this.editingIsNew = false;
       this.objSplitPct = 50; // Draggable split percentage for Objectives Matrix vs Studio
+      this.objStackTopPx = 260; // Draggable top height (px) in stacked Objectives layout
       this.objLayoutMode = "stack"; // "stack" | "split"
       this.objTableCollapsed = false;
       this.popoutStudioModal = null;
@@ -899,6 +901,7 @@ function createCommandCenterViewClass(deps) {
       this.shareSubTab = "builder"; // "builder" | "diff" | "methods"
       this.shareBuilderLayoutMode = "split"; // "split" | "stack"
       this.shareBuilderSplitPct = 50;
+      this.shareBuilderStackTopPx = 340;
       this.shareAvailableCategory = "all";
       this.shareAvailableGroupMode = "grouped"; // "grouped" | "flat"
       this.shareZipTreeOpen = true;
@@ -1685,8 +1688,12 @@ function createCommandCenterViewClass(deps) {
       }
 
       const split = splitParent.createDiv({ cls: splitCls });
-      if (hasInlineStudio && this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
-        setCssVar(split, "--tpt-cc-split-left", `${Math.max(26, Math.min(72, this.objSplitPct || 50))}%`);
+      if (hasInlineStudio && !this.objTableCollapsed) {
+        if (this.objLayoutMode !== "stack") {
+          setCssVar(split, "--tpt-cc-split-left", `${Math.max(26, Math.min(72, this.objSplitPct || 50))}%`);
+        } else {
+          setCssVar(split, "--tpt-cc-split-top", `${Math.max(110, Math.min(680, this.objStackTopPx || 260))}px`);
+        }
       }
 
       let matrixHost = null;
@@ -1699,23 +1706,47 @@ function createCommandCenterViewClass(deps) {
       }
 
       if (hasInlineStudio) {
-        if (this.objLayoutMode !== "stack" && !this.objTableCollapsed) {
-          const resizer = split.createDiv({ cls: "tpt-cc-resizer" });
-          setObsTip(resizer, "Drag left or right to resize Matrix vs. Authoring Studio (double-click to reset 50/50)");
+        if (!this.objTableCollapsed) {
+          const isStacked = this.objLayoutMode === "stack";
+          const resizer = split.createDiv({
+            cls: isStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+          });
+          setObsTip(
+            resizer,
+            isStacked
+              ? "Drag up or down to resize Objectives table vs. Authoring Studio (double-click to reset)"
+              : "Drag left or right to resize Matrix vs. Authoring Studio (double-click to reset 50/50)"
+          );
           resizer.addEventListener("dblclick", () => {
-            this.objSplitPct = 50;
-            setCssVar(split, "--tpt-cc-split-left", "50%");
+            if (isStacked) {
+              this.objStackTopPx = 260;
+              setCssVar(split, "--tpt-cc-split-top", "260px");
+            } else {
+              this.objSplitPct = 50;
+              setCssVar(split, "--tpt-cc-split-left", "50%");
+            }
           });
           resizer.addEventListener("mousedown", (ev) => {
             ev.preventDefault();
             const splitRect = split.getBoundingClientRect();
-            if (!splitRect || splitRect.width < 200) return;
+            if (!splitRect) return;
+            if (!isStacked && splitRect.width < 200) return;
+            if (isStacked && splitRect.height < 220) return;
+            const startY = ev.clientY;
+            const startH = matrixHost ? matrixHost.getBoundingClientRect().height : this.objStackTopPx || 260;
             resizer.addClass("is-dragging");
             const doc = resizer.ownerDocument || document;
             const onMove = (mEv) => {
-              const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - splitRect.left) / splitRect.width) * 100)));
-              this.objSplitPct = pct;
-              setCssVar(split, "--tpt-cc-split-left", `${pct}%`);
+              if (isStacked) {
+                const maxH = Math.max(220, Math.min(680, Math.round(splitRect.height - 160)));
+                const nextH = Math.max(110, Math.min(maxH, Math.round(startH + (mEv.clientY - startY))));
+                this.objStackTopPx = nextH;
+                setCssVar(split, "--tpt-cc-split-top", `${nextH}px`);
+              } else {
+                const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - splitRect.left) / splitRect.width) * 100)));
+                this.objSplitPct = pct;
+                setCssVar(split, "--tpt-cc-split-left", `${pct}%`);
+              }
             };
             const onUp = () => {
               resizer.removeClass("is-dragging");
@@ -4092,6 +4123,8 @@ function createCommandCenterViewClass(deps) {
           const studio = shareCard.createDiv({ cls: studioCls });
           if (this.shareBuilderLayoutMode === "split") {
             setCssVar(studio, "--tpt-cc-transfer-left", `${Math.max(32, Math.min(68, this.shareBuilderSplitPct || 50))}%`);
+          } else {
+            setCssVar(studio, "--tpt-cc-transfer-top", `${Math.max(170, Math.min(760, this.shareBuilderStackTopPx || 340))}px`);
           }
 
           // Pane 1: Available Library
@@ -4213,34 +4246,54 @@ function createCommandCenterViewClass(deps) {
           });
           renderAvailList();
 
-          // Optional Resizer Splitter
-          if (this.shareBuilderLayoutMode === "split") {
-            const resizer = studio.createDiv({ cls: "tpt-cc-resizer" });
-            setObsTip(resizer, "Drag to resize Available Library vs. Share Kit (double-click to reset 50/50)");
-            resizer.addEventListener("dblclick", () => {
+          // Resizable Splitter (vertical in side-by-side, horizontal in stacked Top/Bottom)
+          const isShareStacked = this.shareBuilderLayoutMode !== "split";
+          const resizer = studio.createDiv({
+            cls: isShareStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+          });
+          setObsTip(
+            resizer,
+            isShareStacked
+              ? "Drag up or down to resize Available Library vs. Share Kit (double-click to reset)"
+              : "Drag left or right to resize Available Library vs. Share Kit (double-click to reset 50/50)"
+          );
+          resizer.addEventListener("dblclick", () => {
+            if (isShareStacked) {
+              this.shareBuilderStackTopPx = 340;
+              setCssVar(studio, "--tpt-cc-transfer-top", "340px");
+            } else {
               this.shareBuilderSplitPct = 50;
               setCssVar(studio, "--tpt-cc-transfer-left", "50%");
-            });
-            resizer.addEventListener("mousedown", (ev) => {
-              ev.preventDefault();
-              const sr = studio.getBoundingClientRect();
-              if (!sr || sr.width < 240) return;
-              resizer.addClass("is-dragging");
-              const doc = resizer.ownerDocument || document;
-              const onMove = (mEv) => {
+            }
+          });
+          resizer.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            const sr = studio.getBoundingClientRect();
+            if (!sr) return;
+            if (!isShareStacked && sr.width < 240) return;
+            const startY = ev.clientY;
+            const startH = availPane.getBoundingClientRect().height || this.shareBuilderStackTopPx || 340;
+            resizer.addClass("is-dragging");
+            const doc = resizer.ownerDocument || document;
+            const onMove = (mEv) => {
+              if (isShareStacked) {
+                const nextH = Math.max(170, Math.min(760, Math.round(startH + (mEv.clientY - startY))));
+                this.shareBuilderStackTopPx = nextH;
+                setCssVar(studio, "--tpt-cc-transfer-top", `${nextH}px`);
+              } else {
                 const pct = Math.max(32, Math.min(68, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
                 this.shareBuilderSplitPct = pct;
                 setCssVar(studio, "--tpt-cc-transfer-left", `${pct}%`);
-              };
-              const onUp = () => {
-                resizer.removeClass("is-dragging");
-                doc.removeEventListener("mousemove", onMove);
-                doc.removeEventListener("mouseup", onUp);
-              };
-              doc.addEventListener("mousemove", onMove);
-              doc.addEventListener("mouseup", onUp);
-            });
-          }
+              }
+            };
+            const onUp = () => {
+              resizer.removeClass("is-dragging");
+              doc.removeEventListener("mousemove", onMove);
+              doc.removeEventListener("mouseup", onUp);
+            };
+            doc.addEventListener("mousemove", onMove);
+            doc.addEventListener("mouseup", onUp);
+          });
 
           // Pane 2: In This Share Kit (Always Visible!)
           const stagedPane = studio.createDiv({ cls: "tpt-cc-transfer-pane is-staged-pane" });
@@ -5809,8 +5862,12 @@ function createCommandCenterViewClass(deps) {
         .filter(Boolean)
         .join(" ");
       const split = shell.createDiv({ cls: splitCls });
-      if (this.assetsCartOpen && this.assetsCartLayoutMode === "split") {
-        setCssVar(split, "--tpt-cc-workbench-left", `${Math.max(48, Math.min(82, this.assetsCartSplitPct || 68))}%`);
+      if (this.assetsCartOpen) {
+        if (this.assetsCartLayoutMode === "split") {
+          setCssVar(split, "--tpt-cc-workbench-left", `${Math.max(48, Math.min(82, this.assetsCartSplitPct || 68))}%`);
+        } else {
+          setCssVar(split, "--tpt-cc-workbench-top", `${Math.max(25, Math.min(78, this.assetsCartStackPct || 56))}%`);
+        }
       }
 
       // Main Assets Table Pane (strict flex column so bulk bar & thead stay permanently locked!)
@@ -5999,33 +6056,52 @@ function createCommandCenterViewClass(deps) {
 
       // Resizable splitter + Collapsible Right Share Kit Cart Drawer
       if (this.assetsCartOpen) {
-        if (this.assetsCartLayoutMode === "split") {
-          const resizer = split.createDiv({ cls: "tpt-cc-resizer" });
-          setObsTip(resizer, "Drag to resize Assets table vs. Share Kit Cart (double-click to reset 68/32)");
-          resizer.addEventListener("dblclick", () => {
+        const isCartStacked = this.assetsCartLayoutMode === "stack";
+        const resizer = split.createDiv({
+          cls: isCartStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+        });
+        setObsTip(
+          resizer,
+          isCartStacked
+            ? "Drag up or down to resize Assets table vs. Share Kit Cart (double-click to reset 56/44)"
+            : "Drag left or right to resize Assets table vs. Share Kit Cart (double-click to reset 68/32)"
+        );
+        resizer.addEventListener("dblclick", () => {
+          if (isCartStacked) {
+            this.assetsCartStackPct = 56;
+            setCssVar(split, "--tpt-cc-workbench-top", "56%");
+          } else {
             this.assetsCartSplitPct = 68;
             setCssVar(split, "--tpt-cc-workbench-left", "68%");
-          });
-          resizer.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            const sr = split.getBoundingClientRect();
-            if (!sr || sr.width < 320) return;
-            resizer.addClass("is-dragging");
-            const doc = resizer.ownerDocument || document;
-            const onMove = (mEv) => {
+          }
+        });
+        resizer.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          const sr = split.getBoundingClientRect();
+          if (!sr) return;
+          if (!isCartStacked && sr.width < 320) return;
+          if (isCartStacked && sr.height < 260) return;
+          resizer.addClass("is-dragging");
+          const doc = resizer.ownerDocument || document;
+          const onMove = (mEv) => {
+            if (isCartStacked) {
+              const pct = Math.max(25, Math.min(78, Math.round(((mEv.clientY - sr.top) / sr.height) * 100)));
+              this.assetsCartStackPct = pct;
+              setCssVar(split, "--tpt-cc-workbench-top", `${pct}%`);
+            } else {
               const pct = Math.max(48, Math.min(82, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
               this.assetsCartSplitPct = pct;
               setCssVar(split, "--tpt-cc-workbench-left", `${pct}%`);
-            };
-            const onUp = () => {
-              resizer.removeClass("is-dragging");
-              doc.removeEventListener("mousemove", onMove);
-              doc.removeEventListener("mouseup", onUp);
-            };
-            doc.addEventListener("mousemove", onMove);
-            doc.addEventListener("mouseup", onUp);
-          });
-        }
+            }
+          };
+          const onUp = () => {
+            resizer.removeClass("is-dragging");
+            doc.removeEventListener("mousemove", onMove);
+            doc.removeEventListener("mouseup", onUp);
+          };
+          doc.addEventListener("mousemove", onMove);
+          doc.addEventListener("mouseup", onUp);
+        });
         this.renderShareKitCartDrawer(split, allAssets, profiles, packs);
       }
 
