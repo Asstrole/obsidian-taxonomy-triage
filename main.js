@@ -28189,6 +28189,58 @@ function createCommandCenterViewClass(deps) {
     ].join("");
   }
 
+  /**
+   * Pure-vector 76x46 "logo" bento for Snapshot Time-Machine & Rollback Inspector:
+   * a violet-indigo rewind clock hub beaming into a snapshot timeline rail and a safe diff card.
+   */
+  function renderTimeMachineLogoBentoSVG(theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = isLight ? "#7c3aed" : "#a78bfa";
+    const amber = isLight ? "#d97706" : "#fbbf24";
+    const ok = isLight ? "#059669" : "#34d399";
+    const gradId = `tpt-tm-logo-hub-${theme}`;
+    const hubTop = isLight ? "#8b5cf6" : "#a78bfa";
+    const hubBottom = isLight ? "#4c1d95" : "#5b21b6";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Snapshot Time-Machine logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+      `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+      `</linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+      // Counter-clockwise rewind arc around clock dial
+      `<path d="M12.3 20.5 A7.4 7.4 0 1 1 13.7 27.6" fill="none" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>`,
+      `<path d="M10.1 19.6 L12.4 21.8 L14.4 19.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+      // Clock hands (amber hour/minute accent)
+      `<line x1="19" y1="23" x2="19" y2="18.3" stroke="${amber}" stroke-width="1.75" stroke-linecap="round"/>`,
+      `<line x1="19" y1="23" x2="22.8" y2="24.8" stroke="${amber}" stroke-width="1.55" stroke-linecap="round"/>`,
+      `<circle cx="19" cy="23" r="1.45" fill="#ffffff"/>`,
+      // Connector beams into right bento tiles
+      `<path d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="${amber}"/>`,
+      // Right top card: 3-node snapshot timeline rail
+      `<rect x="40" y="5" width="31" height="17" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.58"/>`,
+      `<line x1="46.5" y1="11.5" x2="64.5" y2="11.5" stroke="${muted}" stroke-width="1.2" stroke-dasharray="2 1.5" stroke-opacity="0.78"/>`,
+      `<circle cx="46.5" cy="11.5" r="2.4" fill="${acc}"/>`,
+      `<circle cx="55.5" cy="11.5" r="2.2" fill="${amber}"/>`,
+      `<circle cx="64.5" cy="11.5" r="2.4" fill="${ok}"/>`,
+      `<rect x="44" y="16.2" width="12" height="2.2" rx="1.1" fill="${acc}" opacity="0.8"/>`,
+      `<rect x="58" y="16.2" width="9" height="2.2" rx="1.1" fill="${muted}" opacity="0.55"/>`,
+      // Right bottom card: safe state diff preview
+      `<rect x="40" y="25" width="31" height="16" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.52"/>`,
+      `<rect x="44" y="29.4" width="14" height="2.6" rx="1.3" fill="${amber}" opacity="0.85"/>`,
+      `<rect x="44" y="34.2" width="17" height="2.6" rx="1.3" fill="${ok}" opacity="0.88"/>`,
+      `<circle cx="65.2" cy="35.5" r="2.3" fill="${ok}"/>`,
+      `<circle cx="65.2" cy="30.7" r="1.8" fill="${muted}" opacity="0.55"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
   class AssetBundleConfirmModal extends Modal {
     constructor(app, { assets, defaultScope, vaultName, onConfirm }) {
       super(app);
@@ -28619,8 +28671,14 @@ function createCommandCenterViewClass(deps) {
 
       // Header
       const head = contentEl.createDiv({ cls: "tpt-cc-snapshot-head" });
-      const hLeft = head.createDiv({ cls: "tpt-cc-title-line" });
-      hLeft.createEl("h3", { text: "🕰️ Snapshot Time-Machine & Rollback Inspector" });
+      const hLeft = head.createDiv({ cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
+      const tmTheme =
+        typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+          ? "light"
+          : "dark";
+      const tmLogoHost = hLeft.createDiv({ cls: "tpt-logo-graphic" });
+      appendSvgNodeSafely(tmLogoHost, renderTimeMachineLogoBentoSVG(tmTheme));
+      hLeft.createEl("h3", { text: "Snapshot Time-Machine & Rollback Inspector" });
       hLeft.createSpan({
         cls: "tpt-cc-badge",
         text: `${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS}`,
