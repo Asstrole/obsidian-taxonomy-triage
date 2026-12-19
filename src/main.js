@@ -4630,6 +4630,54 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
+    const settingsBrand = containerEl.createDiv({ cls: "tpt-settings-brand" });
+    const logoHost = settingsBrand.createDiv({ cls: "tpt-logo-graphic" });
+    if (typeof DOMParser === "function") {
+      try {
+        const isLight = typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light");
+        const bg = isLight ? "#f8fafc" : "#0b101b";
+        const cell = isLight ? "#ffffff" : "#111827";
+        const stroke = isLight ? "#cbd5e1" : "#24324a";
+        const muted = isLight ? "#64748b" : "#94a3b8";
+        const acc = isLight ? "#0284c7" : "#38bdf8";
+        const amber = isLight ? "#d97706" : "#fbbf24";
+        const pink = isLight ? "#db2777" : "#ec4899";
+        const ok = isLight ? "#059669" : "#34d399";
+        const gradId = `tpt-settings-logo-hub-${isLight ? "light" : "dark"}`;
+        const hubTop = isLight ? "#0ea5e9" : "#38bdf8";
+        const hubBottom = isLight ? "#075985" : "#0369a1";
+        const svgMarkup = [
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy PDF Triage logo">`,
+          `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+          `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+          `</linearGradient></defs>`,
+          `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+          `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+          `<path d="M12.5 12 H22.5 L26 15.5 V34 H12.5 Z" fill="#ffffff" opacity="0.22" stroke="#ffffff" stroke-width="1.35" stroke-linejoin="round"/>`,
+          `<path d="M22.5 12 V15.5 H26" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>`,
+          `<rect x="15" y="19.5" width="8.5" height="2.2" rx="1.1" fill="#ffffff" opacity="0.95"/>`,
+          `<rect x="15" y="24" width="6.5" height="2.2" rx="1.1" fill="#ffffff" opacity="0.78"/>`,
+          `<rect x="15" y="28.5" width="8" height="2.2" rx="1.1" fill="#ffffff" opacity="0.62"/>`,
+          `<path d="M33 17 C36.5 17 36.5 14.5 40 14.5 M33 29 C36.5 29 36.5 34 40 34" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>`,
+          `<circle cx="36.2" cy="23" r="1.4" fill="${acc}"/>`,
+          `<rect x="40" y="5" width="31" height="19.5" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.55"/>`,
+          `<rect x="44" y="9.2" width="16" height="2.8" rx="1.4" fill="${acc}"/>`,
+          `<rect x="44" y="14" width="21" height="2.8" rx="1.4" fill="${amber}"/>`,
+          `<rect x="44" y="18.8" width="13" height="2.8" rx="1.4" fill="${pink}"/>`,
+          `<rect x="40" y="27.5" width="31" height="13.5" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.5"/>`,
+          `<rect x="44" y="32" width="15" height="2.6" rx="1.3" fill="${muted}" opacity="0.75"/>`,
+          `<rect x="44" y="36.2" width="10" height="2.1" rx="1.05" fill="${acc}" opacity="0.6"/>`,
+          `<circle cx="65.2" cy="34.25" r="2.6" fill="${ok}"/>`,
+          `</svg>`,
+        ].join("");
+        const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+        if (parsed?.documentElement?.nodeName?.toLowerCase() === "svg") {
+          logoHost.appendChild(document.importNode(parsed.documentElement, true));
+        }
+      } catch (_) {}
+    }
+    settingsBrand.createEl("h2", { text: "Taxonomy PDF Triage" });
+
     this.renderSuiteHealthStrip(containerEl);
 
     new Setting(containerEl).setName("Privacy").setHeading();

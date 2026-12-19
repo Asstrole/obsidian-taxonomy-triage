@@ -5221,3 +5221,28 @@
   background: var(--interactive-accent, #8b5cf6);
   color: var(--text-on-accent, #ffffff);
 }
+
+.tpt-settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tpt-settings-brand h2 {
+  margin: 0;
+}
+
+.tpt-logo-graphic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.tpt-logo-graphic svg {
+  width: 61px;
+  height: 37px;
+  display: block;
+}
