@@ -13437,9 +13437,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       includeQdc = true,
       includeHtml = true,
       includeJson = true,
+      includeObjectives = true,
+      includeMethodsBoilerplate = false,
+      methodsMarkdown = "",
       extraPacks = [],
       notebookLMPrompts = [],
       selectedAssets = [],
+      analyticsFiles = [],
+      structuredLayout = false,
     } = {}
   ) {
     const baseFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
@@ -13473,9 +13478,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         includeQdc,
         includeHtml,
         includeJson,
+        includeObjectives,
+        includeMethodsBoilerplate,
+        methodsMarkdown,
         extraPacks,
         notebookLMPrompts,
         extraAssets: preparedAssets,
+        analyticsFiles,
+        structuredLayout,
         vaultName,
       });
       const fullPath = normalizePath(`${shareFolder}/${bundle.fileName}`);

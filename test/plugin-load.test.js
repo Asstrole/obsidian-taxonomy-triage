@@ -633,4 +633,194 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       delete globalThis.document;
     }
   });
+
+  it("v1.23.0 CommandCenterView renders all 8 tabs, Cart Drawer, Select Latest Only, Quick Peek, Analytics staging & Dual-Pane Share Studio", async () => {
+    function makeMockEl(tag = "div", opts = {}) {
+      const classes = new Set();
+      if (opts && opts.cls) {
+        String(opts.cls).split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      }
+      const attrs = {};
+      if (opts && opts.attr) {
+        for (const [k, v] of Object.entries(opts.attr)) attrs[k] = String(v);
+      }
+      const listeners = {};
+      const el = {
+        tagName: String(tag).toUpperCase(),
+        children: [],
+        childNodes: [],
+        textContent: opts && opts.text != null ? String(opts.text) : "",
+        value: opts && opts.value != null ? String(opts.value) : "",
+        checked: false,
+        disabled: false,
+        hidden: false,
+        scrollTop: 0,
+        scrollLeft: 0,
+        style: {
+          _vars: {},
+          setProperty(k, v) { this._vars[k] = v; },
+          removeProperty(k) { delete this._vars[k]; },
+        },
+        classList: {
+          add(...cs) {
+            for (const c of cs) {
+              if (/\s/.test(String(c))) throw new Error(`Invalid space token in classList.add: ${c}`);
+              classes.add(String(c));
+            }
+          },
+          remove(...cs) { cs.forEach((c) => classes.delete(String(c))); },
+          contains(c) { return classes.has(String(c)); },
+          toggle(c, on) { if (on) classes.add(String(c)); else classes.delete(String(c)); },
+        },
+        addClass(c) { el.classList.add(c); return el; },
+        removeClass(c) { el.classList.remove(c); return el; },
+        hasClass(c) { return classes.has(String(c)); },
+        setText(t) { el.textContent = String(t); return el; },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k]; },
+        empty() { el.children = []; el.childNodes = []; el.textContent = ""; },
+        remove() {},
+        appendChild(child) { el.children.push(child); el.childNodes.push(child); return child; },
+        append(...xs) { xs.forEach((x) => el.appendChild(x)); },
+        addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+        removeEventListener() {},
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, target: el })); },
+        getBoundingClientRect() { return { left: 0, top: 0, width: 1200, height: 800 }; },
+        createEl(t, o) { const c = makeMockEl(t, o); el.appendChild(c); return c; },
+        createDiv(o) { return el.createEl("div", o); },
+        createSpan(o) { return el.createEl("span", o); },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const wantClass = sel.startsWith(".") ? sel.slice(1) : null;
+          const walk = (node) => {
+            for (const ch of node.children || []) {
+              if (wantClass ? ch.hasClass && ch.hasClass(wantClass) : ch.tagName === sel.toUpperCase()) {
+                out.push(ch);
+              }
+              walk(ch);
+            }
+          };
+          walk(el);
+          return out;
+        },
+      };
+      return el;
+    }
+
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: {
+        classList: { contains: () => false },
+        style: { setProperty() {}, removeProperty() {} },
+      },
+      createElement: (t) => makeMockEl(t),
+      importNode: (n) => n,
+    };
+    Module._load = function (request) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      const PluginClass = require("../main.js");
+      const mockApp = {
+        vault: { getName: () => "MyTestVault", getFiles: () => [], getMarkdownFiles: () => [] },
+        workspace: { on: () => ({}), onLayoutReady: (cb) => cb(), getActiveFile: () => null, getActiveViewOfType: () => null, getMostRecentLeaf: () => null },
+        metadataCache: { getFileCache: () => null },
+        plugins: { plugins: {} },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.23.0" });
+      await plugin.onload();
+      const viewFactory = plugin._views["taxonomy-command-center"];
+      assert.equal(typeof viewFactory, "function");
+      const view = viewFactory({});
+      view.contentEl = makeMockEl("div");
+      const cc = require("../src/core/command-center-core.js");
+      view.researchAssets = [
+        cc.classifyResearchAsset({
+          id: "a1",
+          fileName: "Vance 2024 AI Taxonomy Summary.md",
+          ext: ".md",
+          frontmatter: { citekey: "vance2024", year: "2024" },
+          sizeBytes: 4096,
+          mtime: Date.parse("2026-12-18T10:00:00Z"),
+        }),
+        cc.classifyResearchAsset({
+          id: "a2",
+          fileName: "VS — Vance 2024 (vance2024).excalidraw.md",
+          ext: ".excalidraw.md",
+          frontmatter: { citekey: "vance2024", year: "2024" },
+          sizeBytes: 8192,
+          mtime: Date.parse("2026-12-18T11:00:00Z"),
+        }),
+        cc.classifyResearchAsset({
+          id: "a3",
+          fileName: "Alvarez 2025 AI Taxonomy Summary.md",
+          ext: ".md",
+          frontmatter: { citekey: "alvarez2025", year: "2025" },
+          sizeBytes: 2048,
+          mtime: Date.parse("2026-12-17T11:00:00Z"),
+          isSuperseded: true,
+        }),
+      ];
+      view.recomputeTriageAnalytics();
+
+      // Verify all 8 tabs render cleanly
+      const tabs = ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
+      for (const tabId of tabs) {
+        view.selectTab(tabId);
+        assert.equal(view.contentEl.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 tabs on ${tabId}`);
+      }
+
+      // Verify Assets tab renders Cart Drawer, Coverage chips, Select Latest Only & no embedded charts
+      view.selectTab("assets");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-cart-drawer").length, 1);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-svg-stage").length, 0);
+      assert.ok(view.contentEl.querySelectorAll(".tpt-cc-cov-chip").length >= 4);
+      const latestBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Select Latest Only"));
+      assert.ok(latestBtn, "Select Latest Only button must render");
+      latestBtn.click();
+      assert.equal(view.selectedAssetIds.size, 2, "Select Latest Only selects the 2 non-superseded assets");
+      assert.ok(view.contentEl.querySelector(".tpt-cc-bulk-bar-locked"), "Locked bulk bar renders");
+      const cartBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Collapse Cart"));
+      cartBtn.click();
+      assert.equal(view.assetsCartOpen, false);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-cart-drawer").length, 0);
+
+      // Verify Analytics & Posters tab stages Poster/Brief live into Share Kit Cart
+      view.selectTab("analytics");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-kpi-card").length, 5);
+      const stageBtn = view.contentEl.querySelectorAll("button").find((b) => b.textContent.includes("Stage Poster / Brief"));
+      assert.ok(stageBtn, "Stage Poster / Brief button must render");
+      stageBtn.click();
+      assert.equal(view.shareCart.ingredients.includeExecutivePoster, true);
+      assert.equal(view.shareCart.ingredients.includeOledBrief, true);
+
+      // Verify Share & Diff 3 recessed sub-tabs, Recipe click & Dual-Pane Transfer Studio
+      view.selectTab("share");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-transfer-pane").length, 2, "Dual-pane studio must always be visible");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-zip-tree").length, 1, "ZIP tree preview must render");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-recipe-pill").length, 4, "4 recipe pills must render");
+      const irrBtn = view.contentEl.querySelectorAll(".tpt-cc-recipe-pill").find((b) => b.textContent.includes("Co-Coder IRR"));
+      irrBtn.click();
+      assert.equal(view.shareCart.activeRecipe, "co_coder_irr");
+      assert.equal(view.shareCart.ingredients.includeQdc, true);
+      assert.equal(view.selectedAssetIds.size, 2, "Recipe switch must preserve staged assets");
+
+      view.shareSubTab = "diff";
+      view.render();
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-transfer-pane").length, 0);
+      view.shareSubTab = "methods";
+      view.render();
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-methods-pre").length, 1);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      globalThis.document = origDoc;
+    }
+  });
 });
