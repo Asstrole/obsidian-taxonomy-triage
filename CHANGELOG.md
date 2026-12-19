@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.24.2 · 2026-12-19
+
+- **Suite Cockpit — Vault Fleet Sync Companion Row (`main.js`, `command-center-view.js`, synced with Zotero `v1.24.2`):**
+  - Added **Vault Fleet Sync** (`Multi-Vault`) to the Command Center **Cockpit** plugin matrix so multi-vault researchers can launch **`🗂️ Open Fleet Matrix`** or **`⚙️ Settings`** directly when installed, or discover and open the GitHub repository (**`↗ Get Plugin`**) when not yet installed.
+
 ## 1.24.1 · 2026-12-19
 
 - **Snapshot Time-Machine Scrolling, Header Naming & Archived Diff Clarity (`command-center-view.js`, `styles.css`, synced with Zotero `v1.24.1`):**

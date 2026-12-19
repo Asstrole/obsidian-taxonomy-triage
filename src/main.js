@@ -13304,6 +13304,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       plugins["obsidian-citation-provenance"] ||
       plugins["citation-provenance-auditor"] ||
       null;
+    const fleetPlugin =
+      plugins["vault-fleet-sync"] ||
+      plugins["obsidian-vault-fleet-sync"] ||
+      null;
 
     const reg = this.getSuiteRegistry();
     const regMap = new Map((reg ? reg.listPlugins() : []).map((p) => [p.id, p]));
@@ -13407,6 +13411,46 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               },
             ]
           : [],
+      },
+      {
+        id: "vault-fleet-sync",
+        name: "Vault Fleet Sync",
+        layer: 5,
+        layerLabel: "Multi-Vault",
+        installed: Boolean(fleetPlugin),
+        version: fleetPlugin?.manifest?.version || "",
+        registered: regMap.has("vault-fleet-sync"),
+        description:
+          "Sync plugins, CSS snippets, themes, hotkeys & API keys across multiple Obsidian vaults (with opt-in Live Auto-Sync)",
+        actions: fleetPlugin
+          ? [
+              {
+                label: "🗂️ Open Fleet Matrix",
+                tooltip: "Open Vault Fleet Sync matrix across your local vaults",
+                run: () => {
+                  if (typeof fleetPlugin.activateMatrixView === "function") {
+                    fleetPlugin.activateMatrixView();
+                  } else if (this.app?.commands?.executeCommandById) {
+                    this.app.commands.executeCommandById("vault-fleet-sync:open-fleet-matrix");
+                  }
+                },
+              },
+              {
+                label: "⚙️ Settings",
+                run: () => this.openPluginSettingsTab(fleetPlugin.manifest?.id || "vault-fleet-sync"),
+              },
+            ]
+          : [
+              {
+                label: "↗ Get Plugin",
+                tooltip: "Learn about Vault Fleet Sync on GitHub (keep multiple research vaults in sync)",
+                run: () => {
+                  if (typeof window !== "undefined" && typeof window.open === "function") {
+                    window.open("https://github.com/Asstrole/obsidian-vault-fleet-sync", "_blank", "noopener");
+                  }
+                },
+              },
+            ],
       },
     ];
 

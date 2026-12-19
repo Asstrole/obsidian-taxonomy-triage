@@ -4955,7 +4955,7 @@ function createCommandCenterViewClass(deps) {
         const mTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const tl = mTd.createDiv({ cls: "tpt-cc-title-line" });
         tl.createSpan({ cls: "tpt-cc-item-name", text: p.name });
-        tl.createSpan({ cls: "tpt-cc-item-id", text: `Layer ${p.layer}` });
+        tl.createSpan({ cls: "tpt-cc-item-id", text: p.layerLabel || `Layer ${p.layer}` });
         if (p.registered) {
           tl.createSpan({ cls: "tpt-cc-item-id", text: "registry" });
         }
