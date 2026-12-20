@@ -1015,4 +1015,261 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       globalThis.document = origDoc;
     }
   });
+
+  it("v1.27.0 ResearchRadarView detects ZotFlow & inline-only AI notes, renders bento logo, pin, quote drawer & filters", async () => {
+    function makeRadarMockEl(tag = "div", opts = {}) {
+      const classes = new Set();
+      if (opts && opts.cls) String(opts.cls).split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      const attrs = {};
+      const listeners = {};
+      const el = {
+        tagName: String(tag).toUpperCase(),
+        children: [],
+        childNodes: [],
+        textContent: opts && opts.text != null ? String(opts.text) : "",
+        value: opts && opts.value != null ? String(opts.value) : "",
+        type: "",
+        style: { setProperty() {}, removeProperty() {} },
+        addClass(c) { String(c || "").split(/\s+/).filter(Boolean).forEach((x) => classes.add(x)); return el; },
+        removeClass(c) { classes.delete(c); return el; },
+        hasClass(c) { return classes.has(c); },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k] ?? null; },
+        appendChild(ch) { el.children.push(ch); el.childNodes.push(ch); return ch; },
+        appendText(t) { el.textContent += String(t); return el; },
+        empty() { el.children.length = 0; el.childNodes.length = 0; el.textContent = ""; },
+        createEl(t, o) { const c = makeRadarMockEl(t, o); el.appendChild(c); return c; },
+        createDiv(o) { return el.createEl("div", o); },
+        createSpan(o) { return el.createEl("span", o); },
+        addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {} })); },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = (n) => {
+            if (!n || !n.children) return;
+            for (const c of n.children) {
+              const hit =
+                (sel.startsWith(".") && c.hasClass && c.hasClass(sel.slice(1))) ||
+                c.tagName === sel.toUpperCase();
+              if (hit) out.push(c);
+              walk(c);
+            }
+          };
+          walk(el);
+          return out;
+        },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      };
+      return el;
+    }
+
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: makeRadarMockEl("body"),
+      createElement: (t) => makeRadarMockEl(t),
+      importNode: (node) => node,
+    };
+    const origDOMParser = globalThis.DOMParser;
+    globalThis.DOMParser = class {
+      parseFromString(str) {
+        const ariaM = /aria-label="([^"]+)"/.exec(str);
+        const node = makeRadarMockEl("svg");
+        node.nodeName = "svg";
+        if (ariaM) node.setAttribute("aria-label", ariaM[1]);
+        node._rawSvg = str;
+        return { documentElement: node };
+      }
+    };
+
+    const origLoad = Module._load;
+    const stubObsidian = createStubObsidian();
+    stubObsidian.ItemView = class {
+      constructor(leaf) { this.leaf = leaf; this.app = leaf?.app; this.contentEl = makeRadarMockEl("div"); }
+      registerEvent() {}
+    };
+    Module._load = function (request, parent, isMain) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      const zfFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Papers/@chen2023equity.md",
+        name: "@chen2023equity.md",
+        basename: "@chen2023equity",
+        extension: "md",
+        stat: { mtime: 1000 },
+        _content: [
+          "---",
+          "citationKey: chen2023equity",
+          'title: "Urban Heat Equity and Municipal Canopy Governance"',
+          "year: 2023",
+          "zotero-key: AAAA1111",
+          "library-id: 1234567",
+          "---",
+          "## Abstract",
+          "> Municipal canopy programs distribute cooling benefits unevenly across neighborhoods.",
+          "",
+          "See also cited group study [Okafor 2024](zotero://select/groups/998877/items/CCCC3333).",
+          "",
+          "> [!zotflow-highlight-#ffd400] [Chen et al., p.142](obsidian://zotflow?type=open-annotation&libraryID=1234567&key=BBBB2222)",
+          "> > Neighborhood cooling equity required binding community governance charters.",
+          "",
+          '<span style="color: rgb(126, 131, 134);">Neutral dark mode text</span>',
+        ].join("\n"),
+      });
+
+      const inlineAiFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Papers/@inline2026.md",
+        name: "@inline2026.md",
+        basename: "@inline2026",
+        extension: "md",
+        stat: { mtime: 2000 },
+        _content: [
+          "---",
+          "citekey: inline2026",
+          'title: "Inline Only Study"',
+          "---",
+          '<mark class="hl-slot-4" data-tnt-ai="1">Community oversight shifted cooling outcomes across districts.</mark> (p. 9)',
+        ].join("\n"),
+      });
+
+      const manualMarkFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Papers/@patel2025manual.md",
+        name: "@patel2025manual.md",
+        basename: "@patel2025manual",
+        extension: "md",
+        stat: { mtime: 2500 },
+        _content: [
+          "---",
+          "citekey: patel2025manual",
+          'title: "Manual Note-Taker Highlight Study"',
+          "---",
+          '<mark class="hl-slot-2">Manual Note-Taker highlight without AI callouts must still enter corpus saturation.</mark> (p. 21)',
+        ].join("\n"),
+      });
+
+      const vbFile = Object.assign(new stubObsidian.TFile(), {
+        path: "Visual Summaries/chen2023equity.excalidraw.md",
+        name: "chen2023equity.excalidraw.md",
+        basename: "chen2023equity.excalidraw",
+        extension: "md",
+        stat: { mtime: 3000 },
+        _content: "---\ntpt_source_note: Papers/@chen2023equity.md\n---\n",
+      });
+
+      const fileMap = new Map([
+        [zfFile.path, zfFile],
+        [inlineAiFile.path, inlineAiFile],
+        [manualMarkFile.path, manualMarkFile],
+        [vbFile.path, vbFile],
+      ]);
+
+      const mockApp = {
+        vault: {
+          adapter: { basePath: "/tmp/mock" },
+          getAbstractFileByPath: (p) => fileMap.get(p) || null,
+          getMarkdownFiles: () => [zfFile, inlineAiFile, manualMarkFile, vbFile],
+          cachedRead: async (f) => f._content || "",
+          read: async (f) => f._content || "",
+          on: () => ({}),
+        },
+        metadataCache: {
+          getFileCache: (f) => {
+            if (f === zfFile) {
+              return { frontmatter: { citationKey: "chen2023equity", title: "Urban Heat Equity and Municipal Canopy Governance", year: 2023, "zotero-key": "AAAA1111", "library-id": 1234567 } };
+            }
+            if (f === inlineAiFile) {
+              return { frontmatter: { citekey: "inline2026", title: "Inline Only Study" } };
+            }
+            if (f === manualMarkFile) {
+              return { frontmatter: { citekey: "patel2025manual", title: "Manual Note-Taker Highlight Study" } };
+            }
+            if (f === vbFile) {
+              return { frontmatter: { tpt_source_note: "Papers/@chen2023equity.md" } };
+            }
+            return null;
+          },
+          getFirstLinkpathDest: (p) => fileMap.get(p) || null,
+          on: () => ({}),
+        },
+        workspace: {
+          getActiveFile: () => zfFile,
+          on: () => ({}),
+          onLayoutReady: (cb) => cb(),
+        },
+        plugins: { plugins: {} },
+      };
+
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.27.0" });
+      await plugin.onload();
+
+      // 1. ZotFlow note is detected, frontmatter zotero-key beats cited body zotero:// links,
+      //    and neither library-id nor a cited body group link pollutes zoteroGroupID.
+      const zfSnap = await plugin.computeRadarSnapshotForFile(zfFile, { force: true });
+      assert.equal(zfSnap.isTriaged, true, "ZotFlow note detected as annotated/triaged");
+      assert.equal(zfSnap.triageOrigin, "highlights");
+      assert.equal(zfSnap.slotTotal, 1, "Neutral #7E8386 text ignored cleanly");
+      assert.equal(zfSnap.zoteroGroupID, null, "Neither library-id nor body group citations pollute zoteroGroupID");
+      assert.equal(zfSnap.zoteroUri, "zotero://select/library/items/AAAA1111", "Frontmatter zotero-key takes precedence over body-cited zotero:// link");
+
+      // 2. Inline-only data-tnt-ai="1" note detected as AI triaged
+      const inlineSnap = await plugin.computeRadarSnapshotForFile(inlineAiFile, { force: true });
+      assert.equal(inlineSnap.isTriaged, true, "Inline-only AI note detected");
+      assert.equal(inlineSnap.triageOrigin, "ai");
+      assert.equal(inlineSnap.slotCounts[3], 1);
+
+      // 2b. Manual Note-Taker <mark class="hl-..."> note enters corpus saturation scan
+      const corpus = await plugin.scanVaultCorpusForSaturation();
+      assert.ok(
+        corpus.items.some((it) => it.path === manualMarkFile.path),
+        "Manual Note-Taker <mark class=\"hl-...\"> literature note included in saturation corpus"
+      );
+
+      // 3. Excalidraw Visual Book resolves back to parent paper note
+      const vbSnap = await plugin.computeRadarSnapshotForFile(vbFile, { force: true });
+      assert.equal(vbSnap.isTriaged, true);
+      assert.equal(vbSnap.citekey, "chen2023equity");
+      assert.equal(vbSnap.visualBookPath, vbFile.path);
+
+      // 4. ResearchRadarView renders bento logo, pin button, Highlights Only badge, ribbon & quote drawer
+      let batchCalls = 0;
+      let diffCalls = 0;
+      plugin.openBatchTriageModal = () => { batchCalls += 1; };
+      plugin.openRunHistoryDiffModal = () => { diffCalls += 1; };
+      const radarFactory = plugin._views["taxonomy-research-radar"];
+      const radarView = radarFactory({ app: mockApp });
+      await radarView.onOpen();
+      const logoSvg = radarView.contentEl.querySelector(".tpt-radar-logo-host")?.querySelector("svg");
+      assert.ok(logoSvg, "Research Radar bento logo SVG mounted in sidebar header");
+      assert.equal(logoSvg.getAttribute("aria-label"), "Research Radar logo");
+      assert.equal(radarView.contentEl.querySelectorAll(".tpt-radar-ribbon-seg").length, 1);
+      assert.ok(radarView.contentEl.querySelectorAll(".tpt-radar-badge").some((b) => b.textContent.includes("Highlights Only")));
+
+      // Clicking SUM pill on a highlights-only note triggers Triage (not Run History Diff)
+      const sumPill = radarView.contentEl.querySelectorAll(".tpt-radar-cov-pill").find((b) => b.textContent === "SUM");
+      assert.ok(sumPill, "SUM coverage pill rendered");
+      sumPill.click();
+      assert.equal(batchCalls, 1, "SUM pill launches Triage on highlights-only notes");
+      assert.equal(diffCalls, 0, "SUM pill does not open Run History Diff when no AI summary exists");
+
+      // Clicking the ribbon segment opens the inline Quote Evidence Drawer
+      radarView.contentEl.querySelector(".tpt-radar-ribbon-seg").click();
+      assert.equal(radarView.contentEl.querySelectorAll(".tpt-radar-quote-drawer").length, 1);
+
+      // Toggling Pin persists across active file change
+      const pinBtn = radarView.contentEl.querySelectorAll(".tpt-radar-icon-btn")[0];
+      pinBtn.click();
+      assert.equal(radarView.isPinned, true);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      globalThis.document = origDoc;
+      if (origDOMParser === undefined) delete globalThis.DOMParser;
+      else globalThis.DOMParser = origDOMParser;
+    }
+  });
 });

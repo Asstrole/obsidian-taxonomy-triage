@@ -11476,20 +11476,55 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!(file instanceof TFile)) return CommandCenterCore.computePaperRadarSnapshot(null);
     if (!this._radarDocCache) this._radarDocCache = new Map();
 
-    const ext = String(file.extension || "").toLowerCase();
-    let targetMd = ext === "md" ? file : null;
-    let sourcePdfPath = ext === "pdf" ? file.path : "";
-    let visualBookPath = "";
+    const taxonomy = this.resolveActiveTaxonomy();
+    const paletteSig = (taxonomy?.slots || [])
+      .map((s) => `${s.num}:${String(s.hex || "").toUpperCase()}`)
+      .join(",");
+
+    let workingFile = file;
+    let ext = String(workingFile.extension || "").toLowerCase();
+    let targetMd = ext === "md" && !/\.excalidraw\.md$/i.test(workingFile.path) ? workingFile : null;
+    let sourcePdfPath = ext === "pdf" ? workingFile.path : "";
+    let visualBookPath = /\.excalidraw\.md$/i.test(workingFile.path) ? workingFile.path : "";
+
+    // If an Excalidraw Visual Book is active, resolve back to its source paper note or PDF
+    if (/\.excalidraw\.md$/i.test(workingFile.path)) {
+      try {
+        const vbFm = this.app?.metadataCache?.getFileCache?.(workingFile)?.frontmatter || {};
+        const srcNoteRaw = String(vbFm.tpt_source_note || vbFm["source-note"] || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+        const srcPdfRaw = String(vbFm["source-pdf"] || vbFm.tpt_source_pdf || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+        if (srcNoteRaw) {
+          const direct = this.app?.vault?.getAbstractFileByPath?.(srcNoteRaw);
+          if (direct instanceof TFile) targetMd = direct;
+          else if (typeof this.app?.metadataCache?.getFirstLinkpathDest === "function") {
+            const dest = this.app.metadataCache.getFirstLinkpathDest(srcNoteRaw, workingFile.path);
+            if (dest instanceof TFile && String(dest.extension || "").toLowerCase() === "md") targetMd = dest;
+          }
+        }
+        if (srcPdfRaw) {
+          sourcePdfPath = srcPdfRaw;
+          if (!targetMd) {
+            const pdfFile = this.app?.vault?.getAbstractFileByPath?.(srcPdfRaw);
+            if (pdfFile instanceof TFile && String(pdfFile.extension || "").toLowerCase() === "pdf") {
+              workingFile = pdfFile;
+              ext = "pdf";
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     // For a PDF, try locating its companion AI Taxonomy Summary note & Visual Book cleanly
-    if (ext === "pdf") {
+    if (ext === "pdf" && !targetMd) {
       try {
-        const pdfState = this.detectPdfTriageState(file);
+        const pdfState = this.detectPdfTriageState(workingFile);
         if (pdfState?.summaryFile instanceof TFile) targetMd = pdfState.summaryFile;
-        if (pdfState?.visualBookFile instanceof TFile) visualBookPath = pdfState.visualBookFile.path;
+        if (!visualBookPath && pdfState?.visualBookFile instanceof TFile) {
+          visualBookPath = pdfState.visualBookFile.path;
+        }
         if (!targetMd && Array.isArray(this._lastCorpusSaturationItems)) {
           const hit = this._lastCorpusSaturationItems.find(
-            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === file.path || it.sourcePdfPath === file.name)
+            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === workingFile.path || it.sourcePdfPath === workingFile.name)
           );
           if (hit && hit.path) {
             const f = this.app?.vault?.getAbstractFileByPath?.(hit.path);
@@ -11499,9 +11534,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       } catch (_) {}
     }
 
-    const inspectFile = targetMd || file;
+    const inspectFile = targetMd || workingFile;
     const mtime = Number(inspectFile?.stat?.mtime || 0);
-    const cacheKey = `${inspectFile.path}|${mtime}`;
+    const cacheKey = `${inspectFile.path}|${mtime}|${paletteSig}`;
     let parsedDoc = !force ? this._radarDocCache.get(cacheKey) : null;
 
     if (!parsedDoc) {
@@ -11522,58 +11557,97 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
       const title = String(fm.title || inspectFile.basename || file.basename || "Untitled").trim();
       if (!sourcePdfPath && typeof fm["source-pdf"] === "string") {
-        sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").trim();
+        sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
       if (!visualBookPath && typeof fm.tpt_visual_book === "string") {
-        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").trim();
+        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
 
-      const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
-      const highlights = [];
+      const rawAuthors = fm.authors || fm.author || fm.creators || fm.creator;
+      const authors = Array.isArray(rawAuthors)
+        ? rawAuthors.map((a) => String(a || "").trim()).filter(Boolean)
+        : typeof rawAuthors === "string" && rawAuthors.trim()
+        ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
+        : [];
+      const year = String(fm.year || fm.publication_year || fm.published || fm.date || "").trim();
+      const publication = String(fm.publication || fm.journal || fm.venue || "").trim();
+      const doi = String(fm.doi || "").trim();
+      const thesis = String(fm.tpt_thesis || "").trim();
+      const methods = String(fm.tpt_methods || "").trim();
+      const openGaps = String(fm.tpt_open_gaps || "").trim();
+      let abstractText = String(fm.abstract || "").trim();
+      let auditHealth = String(fm.tpt_audit_health || "").trim();
+
+      let slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+      let highlights = [];
       let runHistory = [];
       let contentExcerpt = "";
       let hasSummaryMarkers = false;
+      let hasAiMarkers = false;
+      let triageOrigin = "none";
+      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
+      const zoteroGroupID = fm.zotero_group_id || fm["zotero-group-id"] || null;
+      let zoteroUri = String(fm.zotero_uri || fm["zotero-uri"] || "").trim();
+      if (!zoteroUri && zotKey && typeof CommandCenterCore.buildZoteroItemUri === "function") {
+        const prefix = zoteroGroupID != null && String(zoteroGroupID).trim() !== "" ? `groups/${zoteroGroupID}` : "library";
+        zoteroUri = CommandCenterCore.buildZoteroItemUri(prefix, zotKey, { action: "select" });
+      }
 
       if (targetMd instanceof TFile) {
         try {
           const content = await this.app.vault.cachedRead(targetMd);
           contentExcerpt = content.slice(0, 6000);
-          hasSummaryMarkers =
-            content.includes("TAXONOMY_TRIAGE_SUMMARY_START") ||
-            content.includes("[!tnt-") ||
-            content.includes("data-tnt-slot=");
 
-          const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
-          let cm;
-          while ((cm = calloutRe.exec(content)) !== null) {
-            const sn = cm[1];
-            const block = cm[2] || "";
-            const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
-            if (lineMatches.length) {
-              slotCounts[sn] += lineMatches.length;
-              for (const lm of lineMatches) {
-                if (highlights.length >= 40) break;
-                const qTxt = lm[1].trim();
-                const tail = lm[2] || "";
-                const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
-                highlights.push({
-                  slot: sn,
-                  pageLabel: pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "",
-                  text: qTxt,
-                });
+          if (!abstractText) {
+            const absM = /^##\s+Abstract\s*\n+((?:>?\s*[^\n#][^\n]*\n?){1,10})/im.exec(content);
+            if (absM) {
+              abstractText = absM[1].replace(/^>\s?/gm, "").replace(/\s+/g, " ").trim().slice(0, 1800);
+            }
+          }
+          if (!auditHealth) {
+            const audM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(content);
+            if (audM) auditHealth = audM[1];
+          }
+          // Only fall back to body-text Zotero/ZotFlow links when frontmatter lacks zotero-uri & zotero-key.
+          // Never infer zoteroGroupID from body prose (a Personal Library note may cite a Group Library paper).
+          if (!zoteroUri && !zotKey) {
+            const zUriM = /(zotero:\/\/(?:select|open-pdf)\/(?:library|groups\/[0-9]+)\/items\/[A-Z0-9]{8}[^\s)\]"']*)/i.exec(content);
+            if (zUriM) zoteroUri = zUriM[1];
+            else {
+              const zfAttM = /(obsidian:\/\/zotflow\?type=open-attachment[^\s)\]"']+)/i.exec(content);
+              if (zfAttM) zoteroUri = zfAttM[1];
+            }
+          }
+          if (!visualBookPath) {
+            const vbWikiM = /\[\[([^\]]*Visual Book[^\]]*\.excalidraw(?:\.md)?)(?:\|[^\]]*)?\]\]/i.exec(content);
+            if (vbWikiM) {
+              visualBookPath = vbWikiM[1].trim();
+            } else if (typeof this.resolveVisualBookPath === "function") {
+              const candidateVb = this.resolveVisualBookPath({ title: inspectFile.basename, citekey });
+              if (candidateVb?.fullPath) {
+                const vbFile = this.app?.vault?.getAbstractFileByPath?.(candidateVb.fullPath);
+                if (vbFile instanceof TFile) visualBookPath = vbFile.path;
+                else {
+                  const vbPdfPath = candidateVb.fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+                  const vbPdf = this.app?.vault?.getAbstractFileByPath?.(vbPdfPath);
+                  if (vbPdf instanceof TFile) visualBookPath = vbPdf.path;
+                }
               }
-            } else {
-              slotCounts[sn] += 1;
             }
           }
-          const inlineRe = /data-tnt-slot=["']([1-9])["'][^>]*>([^<]{8,300})</g;
-          let im;
-          while ((im = inlineRe.exec(content)) !== null) {
-            slotCounts[im[1]] += 1;
-            if (highlights.length < 40) {
-              highlights.push({ slot: im[1], pageLabel: "", text: im[2].trim() });
-            }
+
+          const signals =
+            typeof CommandCenterCore.extractRadarDocumentSignals === "function"
+              ? CommandCenterCore.extractRadarDocumentSignals(content, taxonomy)
+              : null;
+          if (signals) {
+            slotCounts = signals.slotCounts;
+            highlights = signals.highlights;
+            hasSummaryMarkers = signals.hasSummaryMarkers;
+            hasAiMarkers = signals.hasAiMarkers;
+            triageOrigin = signals.triageOrigin;
           }
+
           if (typeof CommandCenterCore.parseRunLedgerBlock === "function") {
             const parsedLedger = CommandCenterCore.parseRunLedgerBlock(content);
             if (Array.isArray(parsedLedger)) {
@@ -11590,18 +11664,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : typeof fm.tpt_lens_alignment === "string"
         ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
         : [];
-      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
       const readingTier = String(fm.tpt_reading_tier || "").trim();
-      const verifiedCount = Number(fm.tpt_verified_count || 0) || highlights.length;
+      const slotSum = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+      const verifiedCount = Number(fm.tpt_verified_count || 0) || Math.max(slotSum, highlights.length);
 
       parsedDoc = {
         id: inspectFile.path,
         key: citekey || zotKey || inspectFile.path,
         itemKey: zotKey,
         zoteroItemKey: zotKey,
+        zoteroGroupID,
+        zoteroUri,
         path: inspectFile.path,
         title,
         citekey,
+        authors,
+        year,
+        publication,
+        doi,
+        abstract: abstractText,
+        thesis,
+        methods,
+        openGaps,
+        auditHealth,
         fileKind: ext === "pdf" ? "pdf" : "markdown",
         readingTier,
         verifiedCount,
@@ -11611,10 +11696,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         tags,
         text: contentExcerpt,
         runHistory,
+        hasAiMarkers,
+        triageOrigin,
         isTriaged: Boolean(
           readingTier ||
             verifiedCount > 0 ||
-            Object.values(slotCounts).some((n) => n > 0) ||
+            slotSum > 0 ||
             runHistory.length > 0 ||
             hasSummaryMarkers
         ),
@@ -11643,11 +11730,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     } catch (_) {}
 
-    const taxonomy = this.resolveActiveTaxonomy();
     const activeObjectives = CommandCenterCore.normalizeCommandCenterObjectives(
       this.settings?.researchProfiles || []
     );
     const corpusItems = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+    const notebookLMLedger =
+      typeof this.getActiveNotebookLMLedger === "function" ? this.getActiveNotebookLMLedger() : null;
 
     return CommandCenterCore.computePaperRadarSnapshot(parsedDoc, {
       corpusItems,
@@ -11656,6 +11744,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       taxonomy,
       runHistory: parsedDoc.runHistory,
       maxNeighbors: 5,
+      notebookLMLedger,
     });
   }
 
@@ -11710,11 +11799,92 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       }
     }
-    if (nb.itemKey && typeof window !== "undefined" && typeof window.open === "function") {
-      window.open(`zotero://select/library/items/${nb.itemKey}`, "_blank");
+    if (nb.zoteroUri && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(nb.zoteroUri, "_blank");
       return true;
     }
+    if (nb.itemKey && typeof window !== "undefined" && typeof window.open === "function") {
+      const prefix = nb.zoteroGroupID != null && String(nb.zoteroGroupID).trim() !== "" ? `groups/${nb.zoteroGroupID}` : "library";
+      const uri =
+        typeof CommandCenterCore.buildZoteroItemUri === "function"
+          ? CommandCenterCore.buildZoteroItemUri(prefix, nb.itemKey, { action: "select" })
+          : `zotero://select/${prefix}/items/${nb.itemKey}`;
+      if (uri) {
+        window.open(uri, "_blank");
+        return true;
+      }
+    }
     new Notice(`Could not locate vault note for ${nb.label || nb.title || "neighbor"}.`);
+    return false;
+  }
+
+  async jumpToRadarQuote(file, quoteObj) {
+    if (!quoteObj) return false;
+    const linkUrl = String(quoteObj.linkUrl || "").trim();
+    if (/^(?:zotero|obsidian):\/\//i.test(linkUrl) && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(linkUrl, "_blank");
+      return true;
+    }
+    if (/^\[\[[^\]]+\]\]$/.test(linkUrl) && typeof this.app?.workspace?.openLinkText === "function") {
+      const inner = linkUrl.slice(2, -2);
+      await this.app.workspace.openLinkText(inner, file instanceof TFile ? file.path : "", true);
+      return true;
+    }
+    if (!(file instanceof TFile) || String(file.extension || "").toLowerCase() !== "md") {
+      new Notice("No source Markdown note available for this quote.");
+      return false;
+    }
+    const ws = this.app?.workspace;
+    let leaf = null;
+    if (ws && typeof ws.getLeaf === "function") {
+      leaf = ws.getLeaf(false) || ws.getLeaf("tab");
+      if (leaf && typeof leaf.openFile === "function") {
+        await leaf.openFile(file);
+      }
+    }
+    const needle = String(quoteObj.text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 28);
+    if (needle && this.app?.vault?.cachedRead) {
+      try {
+        const content = await this.app.vault.cachedRead(file);
+        const lines = content.split(/\r?\n/);
+        const lineIdx = lines.findIndex((ln) => ln.replace(/\s+/g, " ").toLowerCase().includes(needle));
+        const editor = leaf?.view?.editor || null;
+        if (lineIdx >= 0 && editor && typeof editor.setCursor === "function") {
+          editor.setCursor({ line: lineIdx, ch: 0 });
+          if (typeof editor.scrollIntoView === "function") {
+            editor.scrollIntoView({ from: { line: lineIdx, ch: 0 }, to: { line: lineIdx, ch: 0 } }, true);
+          }
+          return true;
+        }
+      } catch (_) {}
+    }
+    return true;
+  }
+
+  async openRadarSourcePdfOrZotero(snap, activeFile = null) {
+    const pdfPath = String((snap && snap.sourcePdfPath) || "").trim();
+    if (pdfPath) {
+      let pdfFile = this.app?.vault?.getAbstractFileByPath?.(pdfPath);
+      if (!(pdfFile instanceof TFile) && typeof this.app?.metadataCache?.getFirstLinkpathDest === "function") {
+        pdfFile = this.app.metadataCache.getFirstLinkpathDest(pdfPath, activeFile instanceof TFile ? activeFile.path : "");
+      }
+      if (pdfFile instanceof TFile) {
+        const ws = this.app?.workspace;
+        if (ws && typeof ws.getLeaf === "function") {
+          const leaf = ws.getLeaf("tab");
+          if (leaf && typeof leaf.openFile === "function") {
+            await leaf.openFile(pdfFile);
+            return true;
+          }
+        }
+      }
+    }
+    const zUri = String((snap && snap.zoteroUri) || "").trim();
+    if (zUri && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(zUri, "_blank");
+      return true;
+    }
+    new Notice("No linked Source PDF or Zotero item URI found for this paper.");
     return false;
   }
 
@@ -12046,20 +12216,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     let tier2Count = 0;
     let tier3Count = 0;
 
+    const activeTax = typeof this.resolveActiveTaxonomy === "function" ? this.resolveActiveTaxonomy() : null;
     for (const f of files) {
       if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
       if (/(?:^|\/)_archive\//i.test(f.path)) continue;
       const cache = this.app.metadataCache?.getFileCache?.(f) || null;
       const fm = cache?.frontmatter || null;
+      const hasPaperFm = Boolean(fm && (fm["zotero-key"] || fm.zotero_key || fm.citekey || fm.citationKey || fm["citation-key"]));
       const isTriagedNote = Boolean(
         (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
           (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
-          /AI Taxonomy Summary$/i.test(f.basename || "")
+          /AI Taxonomy Summary$/i.test(f.basename || "") ||
+          hasPaperFm
       );
       if (!isTriagedNote) continue;
       if (items.length >= 250) break;
       try {
         const txt = await this.app.vault.cachedRead(f);
+        const isActuallyAnnotated = Boolean(
+          (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
+            (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
+            /AI Taxonomy Summary$/i.test(f.basename || "") ||
+            /\[!zotflow-highlight-|\[!tnt-[1-9]|data-tnt-ai=|data-tnt-slot=|<mark\b[^>]*\bhl-|<span\b[^>]*\bstyle=["'][^"']*(?:background-color|(?<![a-z-])color\s*:)|<u\b[^>]*\bstyle=["'][^"']*text-decoration-color\s*:/i.test(txt)
+        );
+        if (!isActuallyAnnotated) continue;
+
         const quotes = [];
         const qRe = /^>\s*-\s*[“"]([^”"\n]{15,320})[”"]/gm;
         let m;
@@ -12067,36 +12248,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           quotes.push(m[1]);
         }
 
-        // Count per-slot coding passages from [!tnt-1..9] callout quote lines & inline data-tnt-slot spans
-        const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
-        const highlights = [];
+        // Count per-slot coding passages via unified Radar extractor (supports [!tnt-], ZotFlow, inline marks)
+        const signals =
+          typeof CommandCenterCore.extractRadarDocumentSignals === "function"
+            ? CommandCenterCore.extractRadarDocumentSignals(txt, activeTax)
+            : null;
+        const slotCounts = signals
+          ? signals.slotCounts
+          : { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+        const highlights = signals ? signals.highlights : [];
         const slot2Quotes = [];
         const slot7Quotes = [];
-        const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
-        let cm;
-        while ((cm = calloutRe.exec(txt)) !== null) {
-          const sn = cm[1];
-          const block = cm[2] || "";
-          const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
-          if (lineMatches.length) {
-            slotCounts[sn] += lineMatches.length;
-            for (const lm of lineMatches) {
-              const qTxt = lm[1].trim();
-              const tail = lm[2] || "";
-              const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
-              const pageLabel = pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "";
-              highlights.push({ slot: sn, pageLabel, text: qTxt });
-              if (sn === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: pageLabel, quote: qTxt });
-              if (sn === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: pageLabel, quote: qTxt });
-            }
-          } else {
-            slotCounts[sn] += 1;
-          }
-        }
-        const inlineRe = /data-tnt-slot=["']([1-9])["']/g;
-        let im;
-        while ((im = inlineRe.exec(txt)) !== null) {
-          slotCounts[im[1]] += 1;
+        for (const h of highlights) {
+          if (h.slot === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: h.pageLabel || "", quote: h.text });
+          if (h.slot === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: h.pageLabel || "", quote: h.text });
         }
 
         const readingTier = String((fm && fm.tpt_reading_tier) || "");
@@ -12146,11 +12311,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
           : [];
         const thesis = String((fm && fm.tpt_thesis) || "").trim();
+        const methods = String((fm && fm.tpt_methods) || "").trim();
+        const openGaps = String((fm && fm.tpt_open_gaps) || "").trim();
+        const fmLenses =
+          fm && Array.isArray(fm.tpt_lens_alignment)
+            ? fm.tpt_lens_alignment.map((x) => String(x || "").trim()).filter(Boolean)
+            : fm && typeof fm.tpt_lens_alignment === "string"
+            ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+            : [];
+        const zoteroItemKey = String((fm && (fm.zotero_key || fm["zotero-key"])) || "").trim();
+        const sourcePdfPath =
+          fm && typeof fm["source-pdf"] === "string"
+            ? fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim()
+            : "";
         const folderPath = f.parent && f.parent.path && f.parent.path !== "/" ? f.parent.path : "";
 
         items.push({
           id: f.path,
           itemKey: rawCitekey ? `@${rawCitekey}` : f.path,
+          zoteroItemKey,
+          sourcePdfPath,
           path: f.path,
           folderPath,
           fileName: f.name,
@@ -12159,6 +12339,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           year: pubYear,
           authors: authorsList,
           thesis,
+          methods,
+          openGaps,
+          lenses: fmLenses,
           frontmatter: fm,
           readingTier,
           tags: fileTags,

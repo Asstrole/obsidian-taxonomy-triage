@@ -27426,6 +27426,476 @@ const ResearcherCommandCenterCore = (() => {
 
   // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
 
+  /**
+   * Pure-vector 76x46 "logo" bento for Research Radar:
+   * a teal-cyan radar scope hub beaming into a mini Ego-Constellation tile and a 9-color coding ribbon card.
+   */
+  function renderResearchRadarLogoBentoSVG(theme = "dark") {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const acc = isLight ? "#0891b2" : "#22d3ee";
+    const sky = isLight ? "#0284c7" : "#38bdf8";
+    const rose = isLight ? "#e11d48" : "#fb7185";
+    const amber = isLight ? "#d97706" : "#fbbf24";
+    const violet = isLight ? "#7c3aed" : "#a78bfa";
+    const ok = isLight ? "#059669" : "#34d399";
+    const gradId = `tpt-radar-logo-hub-${isLight ? "light" : "dark"}`;
+    const hubTop = isLight ? "#06b6d4" : "#22d3ee";
+    const hubBottom = isLight ? "#115e59" : "#0f766e";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Research Radar logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+      `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+      `</linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+      // Radar scope rings & crosshairs
+      `<circle cx="19" cy="23" r="9.5" fill="none" stroke="#ffffff" stroke-opacity="0.42" stroke-width="1.2"/>`,
+      `<circle cx="19" cy="23" r="5.4" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.1" stroke-dasharray="2 1.8"/>`,
+      `<line x1="9.5" y1="23" x2="28.5" y2="23" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>`,
+      `<line x1="19" y1="13.5" x2="19" y2="32.5" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>`,
+      // Sweep wedge & beam
+      `<path d="M19 23 L19 13.8 A9.2 9.2 0 0 1 26.2 16.5 Z" fill="#ffffff" opacity="0.2"/>`,
+      `<line x1="19" y1="23" x2="26.2" y2="16.5" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>`,
+      `<circle cx="19" cy="23" r="1.6" fill="#ffffff"/>`,
+      // Radar blips
+      `<circle cx="24.5" cy="17.8" r="1.6" fill="${ok}" stroke="#ffffff" stroke-width="0.6"/>`,
+      `<circle cx="13.8" cy="27.6" r="1.5" fill="${rose}" stroke="#ffffff" stroke-width="0.6"/>`,
+      `<circle cx="23.8" cy="27.8" r="1.4" fill="${amber}" stroke="#ffffff" stroke-width="0.5"/>`,
+      // Connector beams into right bento tiles
+      `<path d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.85"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="${ok}"/>`,
+      // Right top tile: mini Ego-Constellation
+      `<rect x="40" y="5" width="31" height="17" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.58"/>`,
+      `<line x1="55.5" y1="13.5" x2="64.8" y2="9.6" stroke="${rose}" stroke-width="1.2" stroke-dasharray="2 1.4"/>`,
+      `<line x1="55.5" y1="13.5" x2="46.2" y2="9.6" stroke="${sky}" stroke-width="1.2"/>`,
+      `<line x1="55.5" y1="13.5" x2="47.2" y2="17.8" stroke="${ok}" stroke-width="1.2"/>`,
+      `<line x1="55.5" y1="13.5" x2="63.8" y2="17.8" stroke="${violet}" stroke-width="1.2"/>`,
+      `<circle cx="64.8" cy="9.6" r="1.9" fill="${rose}"/>`,
+      `<circle cx="46.2" cy="9.6" r="1.9" fill="${sky}"/>`,
+      `<circle cx="47.2" cy="17.8" r="1.9" fill="${ok}"/>`,
+      `<circle cx="63.8" cy="17.8" r="1.9" fill="${violet}"/>`,
+      `<circle cx="55.5" cy="13.5" r="2.2" fill="${acc}" stroke="${isLight ? "#0f172a" : "#ffffff"}" stroke-width="0.7"/>`,
+      // Right bottom tile: 9-color ribbon + objective bar + verified dot
+      `<rect x="40" y="25" width="31" height="16" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.52"/>`,
+      `<rect x="44" y="28.8" width="4.4" height="3.2" rx="1" fill="#ffd400"/>`,
+      `<rect x="49" y="28.8" width="3.8" height="3.2" rx="1" fill="#f19837"/>`,
+      `<rect x="53.4" y="28.8" width="3.8" height="3.2" rx="1" fill="${ok}"/>`,
+      `<rect x="57.8" y="28.8" width="3.4" height="3.2" rx="1" fill="${sky}"/>`,
+      `<rect x="61.8" y="28.8" width="2.8" height="3.2" rx="1" fill="${violet}"/>`,
+      `<rect x="65.1" y="28.8" width="1.9" height="3.2" rx="0.9" fill="${rose}"/>`,
+      `<rect x="44" y="34.6" width="15" height="2.4" rx="1.2" fill="${acc}" opacity="0.82"/>`,
+      `<circle cx="65.2" cy="35.8" r="2.2" fill="${ok}"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function parseLooseColorToHex(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const hexM = /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+    if (hexM) {
+      let h = hexM[1].toUpperCase();
+      if (h.length === 3) {
+        h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      } else if (h.length === 8) {
+        h = h.slice(0, 6);
+      }
+      return `#${h}`;
+    }
+    const rgbM = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
+    if (rgbM) {
+      const a = rgbM[4] !== undefined ? Number(rgbM[4]) : 1;
+      if (!Number.isFinite(a) || a <= 0.05) return "";
+      const toHex = (v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16).padStart(2, "0").toUpperCase();
+      return `#${toHex(rgbM[1])}${toHex(rgbM[2])}${toHex(rgbM[3])}`;
+    }
+    return "";
+  }
+
+  function isNeutralIgnoredColor(hex, { forBackground = false, forInlineText = false } = {}) {
+    const norm = parseLooseColorToHex(hex);
+    if (!norm) return true;
+    const [r, g, b] = hexToRgb(norm);
+    // Reject Zotero dark-mode neutral readable text gray (#7E8386) and near matches
+    if (Math.hypot(r - 0x7e, g - 0x83, b - 0x86) <= 6) return true;
+    if (forBackground || forInlineText) {
+      // Reject pure/opaque white and pure/opaque black copy-paste wrappers
+      if (r >= 240 && g >= 240 && b >= 240) return true;
+      if (r <= 24 && g <= 24 && b <= 24) return true;
+    }
+    return false;
+  }
+
+  function matchColorOrClassToSlot(hex, markClass, slotsArr, { allowFuzzy = true } = {}) {
+    const list = Array.isArray(slotsArr) ? slotsArr : [];
+    const mc = String(markClass || "").trim();
+    if (mc) {
+      const slotNumM = /^hl-slot-([1-9])$/i.exec(mc);
+      if (slotNumM) {
+        const hit = list.find((s) => String(s.num) === slotNumM[1]);
+        if (hit) return hit;
+      }
+      const m = /^hl-([a-z0-9-]+)$/i.exec(mc);
+      if (m) {
+        const key = m[1].toLowerCase();
+        const byMark = list.find(
+          (s) =>
+            String(s.mark || "").toLowerCase() === `hl-${key}` ||
+            String(s.id || "").toLowerCase() === key ||
+            String(s.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").includes(key)
+        );
+        if (byMark) return byMark;
+      }
+    }
+    const norm = parseLooseColorToHex(hex);
+    if (!norm) return null;
+    const exact = list.find((s) => validHex(s.hex, "").toUpperCase() === norm);
+    if (exact) return exact;
+    if (!allowFuzzy) return null;
+    const [r1, g1, b1] = hexToRgb(norm);
+    let best = null;
+    let bestD = Infinity;
+    for (const s of list) {
+      const [r2, g2, b2] = hexToRgb(validHex(s.hex, "#FFD400"));
+      const d = Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+      if (d <= 85 && d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  function stripRadarHtmlTags(str) {
+    return String(str || "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&#x26;|&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function extractRadarInlineLinkAndPage(str, fallbackLink = "") {
+    const s = String(str || "");
+    const md = /\[([^\]]+)\]\(((?:zotero:\/\/|obsidian:\/\/|https?:\/\/)[^)\s]+)\)/i.exec(s);
+    if (md) {
+      const pm = /(?:pp?\.?\s*|page[= ])([0-9ivxlcdm\-–]+)/i.exec(`${md[1]} ${md[2]}`);
+      return { linkUrl: md[2], pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const wiki = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/.exec(s);
+    if (wiki) {
+      const pm = /(?:#page=|pp?\.?\s*)([0-9ivxlcdm\-–]+)/i.exec(`${wiki[1]} ${wiki[2] || ""}`);
+      return { linkUrl: `[[${wiki[1]}]]`, pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const bare = /((?:zotero:\/\/open-pdf\/|zotero:\/\/select\/|obsidian:\/\/zotflow\?)[^\s)\]<>"']+)/i.exec(s);
+    if (bare) {
+      const pm = /[?&]page=([0-9ivxlcdm]+)/i.exec(bare[1]);
+      return { linkUrl: bare[1], pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const plainPg = /(?:\bpp?\.?\s*([0-9ivxlcdm]+(?:[–-][0-9ivxlcdm]+)?)\b)/i.exec(s);
+    return { linkUrl: fallbackLink || "", pageLabel: plainPg ? plainPg[1].trim() : "" };
+  }
+
+  /**
+   * Unified cross-plugin signal extractor for Research Radar.
+   * Recognizes [!tnt-1..9] summary callouts, ZotFlow callouts, legacy data-tnt-slot spans,
+   * and Taxonomy Triage / Note-Taker inline <mark>, <span style="background-color/color">, and <u> marks.
+   * Filters Zotero dark-mode neutral readable text gray (#7E8386) and opaque white/black paste wrappers.
+   */
+  function extractRadarDocumentSignals(markdownText, taxonomy = null) {
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const slotByNum = new Map(slotsArr.map((s) => [String(s.num), s]));
+    const src = String(markdownText || "").replace(/\r\n?/g, "\n");
+    const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+    const highlights = [];
+    const seenBySlot = new Map();
+    let aiSpanCount = 0;
+    let manualSpanCount = 0;
+
+    const recordHighlight = (slotNum, text, { pageLabel = "", linkUrl = "", origin = "manual", reason = "", countSlot = true } = {}) => {
+      const sn = String(slotNum || "");
+      if (!/^[1-9]$/.test(sn)) return false;
+      const clean = stripRadarHtmlTags(text);
+      if (!clean || clean.length < 4) return false;
+      const dedupeKey = `${sn}|${clean.toLowerCase().slice(0, 120)}`;
+      if (seenBySlot.has(dedupeKey)) return false;
+      seenBySlot.set(dedupeKey, true);
+      if (countSlot) {
+        slotCounts[sn] += 1;
+        if (origin === "ai") aiSpanCount += 1;
+        else manualSpanCount += 1;
+      }
+      if (highlights.length < 120) {
+        highlights.push({
+          slot: sn,
+          text: clean.slice(0, 420),
+          pageLabel: String(pageLabel || "").trim(),
+          linkUrl: String(linkUrl || "").trim(),
+          origin: origin === "ai" ? "ai" : "manual",
+          reason: String(reason || "").trim(),
+        });
+      }
+      return true;
+    };
+
+    const lines = src.split("\n");
+    const handledLineIdx = new Set();
+
+    // 1. [!tnt-1..9] AI summary callouts
+    for (let i = 0; i < lines.length; i++) {
+      const tntM = /^>\s*\[!tnt-([1-9])\][+-]?\s*(.*)$/i.exec(lines[i]);
+      if (!tntM) continue;
+      const sn = tntM[1];
+      handledLineIdx.add(i);
+      let j = i + 1;
+      let addedQuotes = 0;
+      let inTakeaways = false;
+      while (j < lines.length && /^>/.test(lines[j])) {
+        handledLineIdx.add(j);
+        const body = lines[j].replace(/^>\s?/, "").trim();
+        if (/^\*\*Takeaways\*\*/i.test(body)) {
+          inTakeaways = true;
+          j++;
+          continue;
+        }
+        if (/^\*\*Verified passages\*\*/i.test(body)) {
+          inTakeaways = false;
+          j++;
+          continue;
+        }
+        if (!inTakeaways && /^-\s+/.test(body)) {
+          const rawItem = body.replace(/^-\s+/, "").trim();
+          const qLine = /^[“"]([^”"\n]{8,480})[”"](.*)$/.exec(rawItem);
+          if (qLine) {
+            const li = extractRadarInlineLinkAndPage(qLine[2] || "");
+            let reason = "";
+            if (j + 1 < lines.length && /^>\s+-\s+\*(?:\[AI\]|Note:)/i.test(lines[j + 1])) {
+              handledLineIdx.add(j + 1);
+              reason = lines[j + 1].replace(/^>\s+-\s+\*(?:\[AI\]|Note:)?\s*/i, "").replace(/\*$/, "").trim();
+              j++;
+            }
+            if (recordHighlight(sn, qLine[1], { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin: "ai", reason })) {
+              addedQuotes += 1;
+            }
+          } else if (!/^\*\[AI\]/i.test(rawItem)) {
+            const li = extractRadarInlineLinkAndPage(rawItem);
+            const stripped = rawItem
+              .replace(/\s*—\s*(?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|pp?\.\s*\S+)\s*$/i, "")
+              .replace(/\s*\((?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|pp?\.\s*\S+(?:,\s*[^)]+)?)\)\s*$/i, "")
+              .replace(/^[“"]|[”"]$/g, "")
+              .trim();
+            if (stripped.length >= 10 && recordHighlight(sn, stripped, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin: "ai" })) {
+              addedQuotes += 1;
+            }
+          }
+        }
+        j++;
+      }
+      if (addedQuotes === 0 && slotByNum.has(sn)) {
+        slotCounts[sn] += 1;
+        aiSpanCount += 1;
+      }
+      i = j - 1;
+    }
+
+    // 2. ZotFlow literature-note callouts (> [!zotflow-highlight-#hex] ...)
+    for (let i = 0; i < lines.length; i++) {
+      if (handledLineIdx.has(i)) continue;
+      const zfM = /^>\s*\[!zotflow-(highlight|underline|note)-(#?[0-9a-f]{6})\]\s*(.*)$/i.exec(lines[i]);
+      if (!zfM) continue;
+      handledLineIdx.add(i);
+      const rawHex = parseLooseColorToHex(zfM[2]);
+      const headLink = extractRadarInlineLinkAndPage(zfM[3]);
+      const qParts = [];
+      const cParts = [];
+      let j = i + 1;
+      while (j < lines.length && /^>/.test(lines[j])) {
+        handledLineIdx.add(j);
+        const body = lines[j].replace(/^>\s?/, "");
+        if (/^<!--\s*ZF_ANNO_/.test(body.trim()) || /^\^?[A-Z0-9]{8}$/.test(body.trim())) {
+          j++;
+          continue;
+        }
+        if (/^>\s*/.test(body)) {
+          const q = body.replace(/^>\s?/, "").trim();
+          if (q) qParts.push(q);
+        } else if (body.trim() && !/^#[A-Za-z0-9_/-]+(?:\s+#[A-Za-z0-9_/-]+)*$/.test(body.trim())) {
+          cParts.push(body.trim());
+        }
+        j++;
+      }
+      if (rawHex && !isNeutralIgnoredColor(rawHex)) {
+        const slot = matchColorOrClassToSlot(rawHex, "", slotsArr);
+        if (slot) {
+          const text = stripRadarHtmlTags(qParts.join(" ") || cParts.join(" "));
+          const reason = qParts.length ? stripRadarHtmlTags(cParts.join(" ")) : "";
+          if (text) {
+            recordHighlight(slot.num, text, { pageLabel: headLink.pageLabel, linkUrl: headLink.linkUrl, origin: "manual", reason });
+          }
+        }
+      }
+      i = j - 1;
+    }
+
+    // 3. Legacy data-tnt-slot="1..9" elements
+    const legacySlotRe = /<([a-z0-9]+)\b([^>]*\bdata-tnt-slot=["']([1-9])["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+    let lm;
+    while ((lm = legacySlotRe.exec(src)) !== null) {
+      const attrs = lm[2] || "";
+      const sn = lm[3];
+      const inner = lm[4] || "";
+      const origin = /data-tnt-ai=["']1["']/i.test(attrs) ? "ai" : "manual";
+      const text = stripRadarHtmlTags(inner);
+      if (text) {
+        const li = extractRadarInlineLinkAndPage(inner);
+        recordHighlight(sn, text, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin });
+      }
+    }
+
+    // 4. Inline Taxonomy Triage / Note-Taker marks, colored spans, and underlines
+    const inlinePatterns = [
+      { re: /<mark\b([^>]*\bclass=["']([^"']+)["'][^>]*)>([\s\S]*?)<\/mark>/gi, kind: "mark" },
+      { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*background-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "bg" },
+      { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "text" },
+      { re: /<u\b([^>]*\bstyle=["'](?:[^"']*;)?\s*text-decoration-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi, kind: "underline" },
+    ];
+    for (let i = 0; i < lines.length; i++) {
+      if (handledLineIdx.has(i)) continue;
+      const line = lines[i];
+      if (!line || (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u "))) continue;
+      for (const pat of inlinePatterns) {
+        pat.re.lastIndex = 0;
+        let m;
+        while ((m = pat.re.exec(line)) !== null) {
+          const fullAttrs = m[1] || "";
+          if (/\bdata-tnt-slot=["']?[1-9]/.test(fullAttrs)) continue; // already counted above
+          const token = m[2] || "";
+          const inner = m[3] || "";
+          const text = stripRadarHtmlTags(inner);
+          if (!text || text.length < 4) continue;
+          const isAiInline = /\bdata-tnt-ai=["']1["']/i.test(fullAttrs);
+          let slot = null;
+          if (pat.kind === "mark") {
+            const markCls = token.split(/\s+/).find((c) => /^hl-/i.test(c)) || "";
+            if (!markCls) continue;
+            slot = matchColorOrClassToSlot("", markCls, slotsArr);
+          } else {
+            const hex = parseLooseColorToHex(token);
+            if (!hex) continue;
+            if (!isAiInline) {
+              if (pat.kind === "bg" && isNeutralIgnoredColor(hex, { forBackground: true })) continue;
+              if (pat.kind === "text" && isNeutralIgnoredColor(hex, { forInlineText: true })) continue;
+              if (pat.kind === "underline" && isNeutralIgnoredColor(hex)) continue;
+            }
+            slot = matchColorOrClassToSlot(hex, "", slotsArr);
+          }
+          if (!slot) continue;
+          const origin = isAiInline ? "ai" : "manual";
+          const trailing = line.slice(m.index + m[0].length, m.index + m[0].length + 240);
+          const li = extractRadarInlineLinkAndPage(`${inner} ${trailing}`);
+          recordHighlight(slot.num, text, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin });
+        }
+      }
+    }
+
+    const slotTotal = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    const hasAiMarkers = Boolean(
+      src.includes("TAXONOMY_TRIAGE_SUMMARY_START") ||
+        src.includes("TPT_RUN_LEDGER_V1") ||
+        />\s*\[!tnt-[1-9]\]/i.test(src) ||
+        /\bdata-tnt-ai=["']1["']/i.test(src)
+    );
+    const hasSummaryMarkers = Boolean(hasAiMarkers || slotTotal > 0);
+    const triageOrigin =
+      aiSpanCount > 0 && manualSpanCount > 0
+        ? "hybrid"
+        : hasAiMarkers || aiSpanCount > 0
+        ? "ai"
+        : manualSpanCount > 0 || slotTotal > 0
+        ? "highlights"
+        : "none";
+
+    return {
+      slotCounts,
+      slotTotal,
+      highlights,
+      aiSpanCount,
+      manualSpanCount,
+      hasSummaryMarkers,
+      hasAiMarkers,
+      triageOrigin,
+    };
+  }
+
+  /**
+   * Formats a single Radar quote into a clean Markdown blockquote with citation & page anchor.
+   */
+  function formatRadarQuoteCitation(quoteObj, snapshot = null) {
+    const q = quoteObj && typeof quoteObj === "object" ? quoteObj : { text: String(quoteObj || "") };
+    const text = stripRadarHtmlTags(q.text || q.quote || "").replace(/^[“"]|[”"]$/g, "");
+    if (!text) return "";
+    const ck = String((snapshot && snapshot.citekey) || "").replace(/^@+/, "").trim();
+    const title = String((snapshot && snapshot.title) || "").trim();
+    const page = String(q.pageLabel || q.page || "").replace(/^pp?\.?\s*/i, "").trim();
+    const refParts = [];
+    if (ck) refParts.push(`@${ck}`);
+    else if (title) refParts.push(title);
+    if (page) refParts.push(`p. ${page}`);
+    return refParts.length ? `> "${text}" (${refParts.join(", ")})` : `> "${text}"`;
+  }
+
+  /**
+   * Formats an active↔neighbor Radar edge into a synthesis-ready Markdown comparison block.
+   */
+  function formatRadarNeighborComparisonMD(snapshot, neighbor) {
+    if (!neighbor || typeof neighbor !== "object") return "";
+    const aLabel = String((snapshot && snapshot.displayLabel) || (snapshot && snapshot.citekey ? `@${snapshot.citekey}` : "Active Paper")).trim();
+    const bLabel = String(neighbor.label || (neighbor.citekey ? `@${neighbor.citekey}` : neighbor.title || "Neighbor")).trim();
+    const edgeType = String(neighbor.edgeType || "Related").trim();
+    const lines = [`**${edgeType}:** ${aLabel} ↔ ${bLabel}`];
+    if (neighbor.pivot) lines.push(`- **Pivot:** ${neighbor.pivot}`);
+    if (neighbor.quoteActive) lines.push(`- **${aLabel}:** ${stripRadarHtmlTags(neighbor.quoteActive)}`);
+    if (neighbor.quoteNeighbor) lines.push(`- **${bLabel}:** ${stripRadarHtmlTags(neighbor.quoteNeighbor)}`);
+    return lines.join("\n");
+  }
+
+  function formatCompactAuthorByline(authors = [], year = "", publication = "") {
+    const list = (Array.isArray(authors) ? authors : []).map((a) => String(a || "").trim()).filter(Boolean);
+    let authStr = "";
+    if (list.length === 1) {
+      authStr = list[0].includes(",") ? list[0].split(",")[0].trim() : list[0].split(/\s+/).pop();
+    } else if (list.length === 2) {
+      const last = (s) => (s.includes(",") ? s.split(",")[0].trim() : s.split(/\s+/).pop());
+      authStr = `${last(list[0])} & ${last(list[1])}`;
+    } else if (list.length >= 3) {
+      const first = list[0].includes(",") ? list[0].split(",")[0].trim() : list[0].split(/\s+/).pop();
+      authStr = `${first} et al.`;
+    }
+    const parts = [];
+    if (authStr) parts.push(authStr);
+    const yr = String(year || "").trim();
+    if (yr) parts.push(yr);
+    const pub = String(publication || "").trim();
+    if (pub) parts.push(clipSvgLabel(pub, 28));
+    return parts.join(" · ");
+  }
+
+  function normalizeAuditHealthState(raw) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (!s) return "unknown";
+    if (/healthy|pass|passed|clean|ok|verified|100%/.test(s)) return "healthy";
+    if (/warn|warning|review|issue|flag|drift|fail|mismatch|unverified/.test(s)) return "warn";
+    return "unknown";
+  }
+
   const RADAR_EDGE_STYLES = {
     "swanson-abc": { edgeType: "Swanson Bridge", kind: "swanson-abc", color: "#38BDF8", dashed: false, priority: 5 },
     contradicts: { edgeType: "Dialectical Clash", kind: "contradicts", color: "#FB7185", dashed: true, priority: 6 },
@@ -27624,14 +28094,17 @@ const ResearcherCommandCenterCore = (() => {
       taxonomy = null,
       runHistory = null,
       maxNeighbors = 5,
+      notebookLMLedger = null,
     } = {}
   ) {
     const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
-    const limit = Math.max(1, Math.min(5, Math.round(safeNum(maxNeighbors, 5))));
+    const limit = Math.max(1, Math.min(8, Math.round(safeNum(maxNeighbors, 5))));
+    const catalogLimit = Math.max(limit, 12);
 
     if (!activeDoc || typeof activeDoc !== "object") {
       return {
         isTriaged: false,
+        triageOrigin: "none",
         id: "",
         key: "",
         itemKey: "",
@@ -27640,6 +28113,16 @@ const ResearcherCommandCenterCore = (() => {
         citekey: "",
         displayLabel: "No Active Paper",
         fileKind: "",
+        authors: [],
+        authorByline: "",
+        year: "",
+        publication: "",
+        doi: "",
+        thesis: "",
+        methods: "",
+        openGaps: "",
+        auditHealth: "",
+        auditHealthState: "unknown",
         readingTier: "",
         tierKey: "",
         latestRunVersion: "",
@@ -27659,8 +28142,22 @@ const ResearcherCommandCenterCore = (() => {
           pct: 0,
         })),
         dominantSlot: null,
+        highlights: [],
         objectiveAlignments: [],
+        objectiveDriftWarning: { drifted: false, driftedObjectiveNames: [], reason: "" },
+        notebookLMStatus: "unknown",
+        coverage: {
+          summary: false,
+          visualBook: false,
+          notebookLM: false,
+          notebookLMStale: false,
+          constellation: false,
+          sourcePdf: false,
+        },
         egoNeighbors: [],
+        allEgoNeighbors: [],
+        totalNeighborCount: 0,
+        edgeKindCounts: {},
         neighborSource: "none",
         constellationEdgeCount: 0,
         zoteroUri: "",
@@ -27704,13 +28201,34 @@ const ResearcherCommandCenterCore = (() => {
         ? `${latestRunVersion} · ${compactDate}`
         : latestRunVersion || (compactDate ? `v1 · ${compactDate}` : "");
 
+    const rawHighlights = Array.isArray(activeDoc.highlights) ? activeDoc.highlights : [];
+    const normalizedHighlights = rawHighlights
+      .map((h) => {
+        if (!h) return null;
+        if (typeof h === "string") {
+          const txt = h.trim();
+          return txt ? { slot: "", text: txt, pageLabel: "", linkUrl: "", origin: "manual", reason: "" } : null;
+        }
+        const txt = String(h.text || h.quote || h.verbatimQuote || "").trim();
+        if (!txt) return null;
+        return {
+          slot: String(h.slot || h.slotNum || h.categorySlot || "").trim(),
+          text: txt,
+          pageLabel: String(h.pageLabel || h.page || "").trim(),
+          linkUrl: String(h.linkUrl || h.url || "").trim(),
+          origin: h.origin === "ai" ? "ai" : "manual",
+          reason: String(h.reason || "").trim(),
+        };
+      })
+      .filter(Boolean);
+
     const explicitVerified = safeNum(activeDoc.verifiedCount, NaN);
     const runVerified = latestRun ? safeNum(latestRun.pass1Verified, NaN) : NaN;
     const verifiedCount = Number.isFinite(explicitVerified) && explicitVerified > 0
       ? Math.round(explicitVerified)
       : Number.isFinite(runVerified) && runVerified > 0
       ? Math.round(runVerified)
-      : slotTotal;
+      : Math.max(slotTotal, normalizedHighlights.length);
 
     const runCount = Math.max(
       runs.length,
@@ -27725,6 +28243,22 @@ const ResearcherCommandCenterCore = (() => {
         slotTotal > 0 ||
         runCount > 0
     );
+
+    const triageOrigin = (() => {
+      const explicit = String(activeDoc.triageOrigin || "").trim().toLowerCase();
+      if (["ai", "hybrid", "highlights", "none"].includes(explicit)) return explicit;
+      if (!isTriaged) return "none";
+      const hasAi = Boolean(
+        runCount > 0 ||
+          tierInfo.readingTier ||
+          activeDoc.hasAiMarkers ||
+          normalizedHighlights.some((h) => h.origin === "ai")
+      );
+      const hasManual = normalizedHighlights.some((h) => h.origin === "manual");
+      if (hasAi && hasManual) return "hybrid";
+      if (hasAi) return "ai";
+      return slotTotal > 0 || normalizedHighlights.length > 0 ? "highlights" : "ai";
+    })();
 
     const slotBreakdown = slotsArr.map((s, idx) => {
       const count = slotCounts[idx] || 0;
@@ -27745,7 +28279,7 @@ const ResearcherCommandCenterCore = (() => {
       }
     }
 
-    // Objective Alignments
+    // Objective Alignments (also uses abstract/thesis/methods/openGaps for pre-triage screening)
     const normObjectives = normalizeCommandCenterObjectives(activeObjectives).filter((o) => !o.archived);
     const docExplicitLenses = new Set(
       [
@@ -27758,8 +28292,17 @@ const ResearcherCommandCenterCore = (() => {
         .filter(Boolean)
     );
     const docQuotes = extractDocQuoteStrings(activeDoc);
+    const thesis = clipSvgLabel(String(activeDoc.thesis || "").replace(/\s+/g, " ").trim(), 320);
+    const methods = clipSvgLabel(String(activeDoc.methods || "").replace(/\s+/g, " ").trim(), 320);
+    const openGaps = clipSvgLabel(String(activeDoc.openGaps || "").replace(/\s+/g, " ").trim(), 320);
+    const abstractText = String(activeDoc.abstract || "").trim();
+
     const docCorpusBlob = [
       String(activeDoc.title || ""),
+      abstractText,
+      thesis,
+      methods,
+      openGaps,
       String(activeDoc.text || ""),
       String(activeDoc.summary || ""),
       ...(Array.isArray(activeDoc.tags) ? activeDoc.tags.map((t) => String(t || "")) : []),
@@ -27843,7 +28386,46 @@ const ResearcherCommandCenterCore = (() => {
         a.name.localeCompare(b.name)
     );
 
-    // Ego-Constellation Neighbors
+    // Objective Drift Detection (checks aligned objectives for saved hash drift or newer updatedAt)
+    const objById = new Map(normObjectives.map((o) => [o.id, o]));
+    const latestRunTs = latestRunDate ? Date.parse(latestRunDate) : NaN;
+    const driftedObjectiveNames = [];
+    if (isTriaged) {
+      for (const oa of objectiveAlignments) {
+        const obj = objById.get(oa.id);
+        if (!obj) continue;
+        const hashDrifted = Boolean(obj.lastSavedHash && isObjectiveDrifted(obj));
+        const objUpdatedTs = obj.updatedAt ? Date.parse(obj.updatedAt) : NaN;
+        const newerThanRun = Number.isFinite(latestRunTs) && Number.isFinite(objUpdatedTs) && objUpdatedTs > latestRunTs;
+        if (hashDrifted || newerThanRun) {
+          driftedObjectiveNames.push(obj.name);
+        }
+      }
+    }
+    const objectiveDriftWarning = {
+      drifted: driftedObjectiveNames.length > 0,
+      driftedObjectiveNames,
+      reason: driftedObjectiveNames.length
+        ? `Aligned objective${driftedObjectiveNames.length === 1 ? "" : "s"} updated: ${driftedObjectiveNames.join(", ")}`
+        : "",
+    };
+
+    // Group-aware Zotero URI builder helper
+    const resolveUri = (itemKeyVal, groupIDVal, explicitUri = "") => {
+      const exp = String(explicitUri || "").trim();
+      if (exp) return exp;
+      const ik = String(itemKeyVal || "").trim();
+      if (!ik || ik.startsWith("@") || ik.includes("/") || ik.includes(".")) return "";
+      const gid = groupIDVal != null && String(groupIDVal).trim() !== "" ? String(groupIDVal).trim() : "";
+      const prefix = gid ? `groups/${gid}` : "library";
+      return buildZoteroItemUri(prefix, ik, { action: "select" });
+    };
+
+    const docZoteroKey = String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim();
+    const docGroupID = activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null;
+    const docZoteroUri = resolveUri(docZoteroKey, docGroupID, activeDoc.zoteroUri);
+
+    // Ego-Constellation Neighbors with identity-token deduplication
     const selfTokens = normalizeRadarIdentityTokens(activeDoc);
     const matchesSelf = (candObj) => {
       if (!candObj) return false;
@@ -27858,28 +28440,43 @@ const ResearcherCommandCenterCore = (() => {
       return false;
     };
 
-    const neighborByKey = new Map();
+    const neighborEntries = [];
     const putNeighbor = (nb) => {
       if (!nb) return;
-      const dedupeKey = String(
-        nb.itemKey ||
-          nb.path ||
-          (nb.citekey ? nb.citekey.toLowerCase().replace(/^@+/, "") : "") ||
-          nb.id ||
-          nb.title ||
-          nb.label
-      )
-        .trim()
-        .toLowerCase();
-      if (!dedupeKey) return;
-      const prev = neighborByKey.get(dedupeKey);
-      if (
-        !prev ||
-        (nb.source === "constellation" && prev.source !== "constellation") ||
-        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)))
-      ) {
-        neighborByKey.set(dedupeKey, nb);
+      const nbTokens = normalizeRadarIdentityTokens(nb);
+      if (!nbTokens.size) return;
+      let existingIdx = -1;
+      for (let i = 0; i < neighborEntries.length; i++) {
+        const eToks = neighborEntries[i].tokens;
+        for (const t of nbTokens) {
+          if (eToks.has(t)) {
+            existingIdx = i;
+            break;
+          }
+        }
+        if (existingIdx !== -1) break;
       }
+      if (existingIdx === -1) {
+        neighborEntries.push({ nb, tokens: nbTokens });
+        return;
+      }
+      const prev = neighborEntries[existingIdx].nb;
+      const replace =
+        (nb.source === "constellation" && prev.source !== "constellation") ||
+        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)));
+      const winner = replace ? nb : prev;
+      const loser = replace ? prev : nb;
+      // Preserve missing identifiers/metadata from the secondary match
+      const merged = Object.assign({}, winner, {
+        itemKey: winner.itemKey || loser.itemKey || "",
+        path: winner.path || loser.path || "",
+        citekey: winner.citekey || loser.citekey || "",
+        zoteroUri: winner.zoteroUri || loser.zoteroUri || "",
+        zoteroGroupID: winner.zoteroGroupID != null ? winner.zoteroGroupID : loser.zoteroGroupID != null ? loser.zoteroGroupID : null,
+        sharedLenses: winner.sharedLenses && winner.sharedLenses.length ? winner.sharedLenses : loser.sharedLenses || [],
+      });
+      const mergedTokens = new Set([...neighborEntries[existingIdx].tokens, ...nbTokens]);
+      neighborEntries[existingIdx] = { nb: merged, tokens: mergedTokens };
     };
 
     // Priority 1: Live Constellation edges (pre-oriented OR raw discoveryEdges)
@@ -27909,6 +28506,7 @@ const ResearcherCommandCenterCore = (() => {
         const pageB = String(e.pageNeighbor || e.pageB || "").trim();
         const qA = formatRadarQuoteSnippet(e.quoteActive || e.quoteA || e.summary || "", pageA);
         const qB = formatRadarQuoteSnippet(e.quoteNeighbor || e.quoteB || e.summary || "", pageB);
+        const nbGroupID = e.zoteroGroupID != null ? e.zoteroGroupID : docGroupID;
         putNeighbor({
           id: cand.id || label,
           key: cand.key || cand.citekey || cand.path,
@@ -27930,6 +28528,8 @@ const ResearcherCommandCenterCore = (() => {
           summary: String(e.summary || "").trim(),
           pivot: String(e.pivot || e.pivotB || "").trim(),
           sharedLenses: Array.isArray(e.sharedLenses) ? e.sharedLenses.slice() : [],
+          zoteroGroupID: nbGroupID,
+          zoteroUri: resolveUri(cand.itemKey, nbGroupID, e.zoteroUri),
           _priority: style.priority,
         });
         continue;
@@ -27962,6 +28562,7 @@ const ResearcherCommandCenterCore = (() => {
       const rawQB = aIsSelf ? e.quoteB || e.quoteNeighbor || "" : e.quoteA || e.quoteNeighbor || "";
       const ck = String(other.citekey || "").replace(/^@+/, "").trim();
       const label = formatCompactRadarLabel(ck, other.title, other.path);
+      const nbGroupID = e.zoteroGroupID != null ? e.zoteroGroupID : docGroupID;
       putNeighbor({
         id: String(other.id || other.itemKey || other.path || ck || label).trim(),
         key: String(other.itemKey || ck || other.path || other.id || "").trim(),
@@ -27983,14 +28584,17 @@ const ResearcherCommandCenterCore = (() => {
         summary: String(e.summary || "").trim(),
         pivot: String(e.pivotB || e.pivot || "").trim(),
         sharedLenses: [],
+        zoteroGroupID: nbGroupID,
+        zoteroUri: resolveUri(other.itemKey, nbGroupID, ""),
         _priority: style.priority,
       });
     }
 
-    const constellationCount = neighborByKey.size;
+    const constellationCount = neighborEntries.length;
 
     // Priority 2: Graceful Standalone Fallback across corpusItems
-    if (neighborByKey.size < limit && Array.isArray(corpusItems) && corpusItems.length) {
+    const fallbackTarget = Math.max(limit, 8);
+    if (neighborEntries.length < fallbackTarget && Array.isArray(corpusItems) && corpusItems.length) {
       const activeTags = new Set(
         (Array.isArray(activeDoc.tags) ? activeDoc.tags : [])
           .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
@@ -28054,10 +28658,9 @@ const ResearcherCommandCenterCore = (() => {
           continue;
         }
 
-        const hasGapFinding =
-          ((slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0)) ||
-            (itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0))) &&
-          (sharedLenses.length > 0 || sharedTokCount >= 2);
+        const activeHasGap = slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0);
+        const neighborHasGap = itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0);
+        const hasGapFinding = (activeHasGap || neighborHasGap) && (sharedLenses.length > 0 || sharedTokCount >= 2);
         const hasMethodTwin =
           slotCounts[5] > 0 && itemSlots[5] > 0 && (slotCounts[5] >= 2 || itemSlots[5] >= 2) && (sharedLenses.length > 0 || slotCos >= 0.45);
         const style = hasGapFinding
@@ -28085,6 +28688,21 @@ const ResearcherCommandCenterCore = (() => {
           ? `Shared terms: ${sharedToks.join(", ")}`
           : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
 
+        const activePreferredSlots = hasGapFinding
+          ? activeHasGap
+            ? ["7", "4", "1"]
+            : ["4", "1", "7"]
+          : hasMethodTwin
+          ? ["6", "3"]
+          : ["4", "1"];
+        const neighborPreferredSlots = hasGapFinding
+          ? activeHasGap
+            ? ["4", "1", "7"]
+            : ["7", "4", "1"]
+          : hasMethodTwin
+          ? ["6", "3"]
+          : ["4", "1"];
+
         const ck = String(item.citekey || "").replace(/^@+/, "").trim();
         const rawItemKey = String(item.itemKey || "").trim();
         const resolvedZotKey = String(
@@ -28092,6 +28710,7 @@ const ResearcherCommandCenterCore = (() => {
             item.parentKey ||
             (rawItemKey && !rawItemKey.startsWith("@") ? rawItemKey : "")
         ).trim();
+        const nbGroupID = item.zoteroGroupID != null ? item.zoteroGroupID : docGroupID;
         const label = formatCompactRadarLabel(ck, item.title, item.path);
         fallbackCandidates.push({
           id: String(item.id || resolvedZotKey || item.path || ck || label).trim(),
@@ -28107,25 +28726,28 @@ const ResearcherCommandCenterCore = (() => {
           dashed: style.dashed,
           score: Math.round(combined * 1000) / 1000,
           source: "fallback",
-          quoteActive: pickQuote(docQuotes, hasGapFinding ? ["7", "4", "1"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
-          quoteNeighbor: pickQuote(itemQuotes, hasGapFinding ? ["4", "1", "7"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          quoteActive: pickQuote(docQuotes, activePreferredSlots, overlapSummary),
+          quoteNeighbor: pickQuote(itemQuotes, neighborPreferredSlots, overlapSummary),
           pageActive: "",
           pageNeighbor: "",
           summary: overlapSummary,
           pivot: sharedLenses[0] || sharedTags[0] || sharedToks[0] || "",
           sharedLenses,
+          zoteroGroupID: nbGroupID,
+          zoteroUri: resolveUri(resolvedZotKey, nbGroupID, item.zoteroUri),
           _priority: style.priority,
         });
       }
 
       fallbackCandidates.sort((a, b) => b.score - a.score || b._priority - a._priority || a.label.localeCompare(b.label));
       for (const fc of fallbackCandidates) {
-        if (neighborByKey.size >= limit) break;
+        if (neighborEntries.length >= fallbackTarget) break;
         putNeighbor(fc);
       }
     }
 
-    const egoNeighbors = [...neighborByKey.values()]
+    const allEgoNeighbors = neighborEntries
+      .map((entry) => entry.nb)
       .sort((a, b) => {
         const srcA = a.source === "constellation" ? 1 : 0;
         const srcB = b.source === "constellation" ? 1 : 0;
@@ -28134,8 +28756,14 @@ const ResearcherCommandCenterCore = (() => {
         if (b.score !== a.score) return b.score - a.score;
         return a.label.localeCompare(b.label);
       })
-      .slice(0, limit)
+      .slice(0, catalogLimit)
       .map(({ _priority, ...clean }) => clean);
+
+    const egoNeighbors = allEgoNeighbors.slice(0, limit);
+    const edgeKindCounts = {};
+    for (const nb of allEgoNeighbors) {
+      edgeKindCounts[nb.kind] = (edgeKindCounts[nb.kind] || 0) + 1;
+    }
 
     const hasConst = egoNeighbors.some((n) => n.source === "constellation");
     const hasFall = egoNeighbors.some((n) => n.source === "fallback");
@@ -28144,9 +28772,73 @@ const ResearcherCommandCenterCore = (() => {
 
     const cleanCitekey = String(activeDoc.citekey || "").replace(/^@+/, "").trim();
     const title = String(activeDoc.title || cleanCitekey || activeDoc.path || "Untitled Paper").trim();
+    const authors = (Array.isArray(activeDoc.authors) ? activeDoc.authors : [])
+      .map((a) => String(a || "").trim())
+      .filter(Boolean);
+    const rawYear = String(activeDoc.year || "").trim();
+    const yearMatch = /\b(1[89]\d{2}|20\d{2})\b/.exec(rawYear) || /\b(1[89]\d{2}|20\d{2})\b/.exec(cleanCitekey);
+    const year = yearMatch ? yearMatch[1] : "";
+    const publication = String(activeDoc.publication || "").trim();
+    const doi = String(activeDoc.doi || "").trim();
+    const authorByline = formatCompactAuthorByline(authors, year, publication);
+    const auditHealth = String(activeDoc.auditHealth || "").trim();
+    const auditHealthState = normalizeAuditHealthState(auditHealth);
+
+    // NotebookLM sync status against optional ledger
+    let notebookLMStatus = "unknown";
+    if (notebookLMLedger && typeof notebookLMLedger === "object") {
+      const normLedger = normalizeNotebookLMLedger(notebookLMLedger);
+      const hashes = normLedger.syncedHashes || {};
+      const candidateKeys = [
+        getNotebookLMItemKey(activeDoc),
+        cleanCitekey ? `@${cleanCitekey}` : "",
+        cleanCitekey,
+        String(activeDoc.path || "").trim(),
+        docZoteroKey,
+      ].filter(Boolean);
+      let prevHash = "";
+      for (const ck of candidateKeys) {
+        if (hashes[ck]) {
+          prevHash = hashes[ck];
+          break;
+        }
+      }
+      if (prevHash) {
+        if (normalizedHighlights.length || activeDoc.text || activeDoc.contentHash) {
+          const curHash = computeNotebookLMItemHash({
+            contentHash: activeDoc.contentHash,
+            title,
+            citekey: cleanCitekey,
+            readingTier: tierInfo.readingTier,
+            thesis,
+            slotCounts,
+            passageCount: verifiedCount,
+            highlights: normalizedHighlights,
+            text: activeDoc.text || "",
+          });
+          notebookLMStatus = curHash === prevHash ? "synced" : "stale";
+        } else {
+          notebookLMStatus = "synced";
+        }
+      } else {
+        notebookLMStatus = "unsynced";
+      }
+    }
+
+    const visualBookPath = String(activeDoc.visualBookPath || "").trim();
+    const sourcePdfPath = String(activeDoc.sourcePdfPath || "").trim();
+    const coverage = {
+      summary: Boolean(isTriaged && triageOrigin !== "highlights"),
+      visualBook: Boolean(visualBookPath),
+      notebookLM: notebookLMStatus === "synced",
+      notebookLMStale: notebookLMStatus === "stale",
+      constellation: constellationCount > 0,
+      sourcePdf: Boolean(sourcePdfPath),
+    };
 
     return {
       isTriaged,
+      triageOrigin,
       id: String(activeDoc.id || activeDoc.itemKey || activeDoc.path || cleanCitekey || "").trim(),
       key: String(activeDoc.key || activeDoc.itemKey || cleanCitekey || activeDoc.path || "").trim(),
       itemKey: String(activeDoc.itemKey || activeDoc.zoteroItemKey || "").trim(),
@@ -28155,6 +28847,16 @@ const ResearcherCommandCenterCore = (() => {
       citekey: cleanCitekey,
       displayLabel: formatCompactRadarLabel(cleanCitekey, title, activeDoc.path),
       fileKind: String(activeDoc.fileKind || "").trim(),
+      authors,
+      authorByline,
+      year,
+      publication,
+      doi,
+      thesis,
+      methods,
+      openGaps,
+      auditHealth,
+      auditHealthState,
       readingTier: tierInfo.readingTier,
       tierKey: tierInfo.tierKey,
       latestRunVersion,
@@ -28167,21 +28869,28 @@ const ResearcherCommandCenterCore = (() => {
       slotTotal,
       slotBreakdown,
       dominantSlot,
+      highlights: normalizedHighlights,
       objectiveAlignments,
+      objectiveDriftWarning,
+      notebookLMStatus,
+      coverage,
       egoNeighbors,
+      allEgoNeighbors,
+      totalNeighborCount: allEgoNeighbors.length,
+      edgeKindCounts,
       neighborSource,
       constellationEdgeCount: constellationCount,
-      zoteroUri: String(activeDoc.zoteroUri || "").trim(),
-      zoteroItemKey: String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim(),
-      zoteroGroupID: activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null,
-      visualBookPath: String(activeDoc.visualBookPath || "").trim(),
-      sourcePdfPath: String(activeDoc.sourcePdfPath || "").trim(),
+      zoteroUri: docZoteroUri,
+      zoteroItemKey: docZoteroKey,
+      zoteroGroupID: docGroupID,
+      visualBookPath,
+      sourcePdfPath,
     };
   }
 
   function renderMiniEgoConstellationSVG(
     snapshot,
-    { width = 288, height = 186, selectedIndex = 0, theme = "dark" } = {}
+    { width = 288, height = 186, selectedIndex = 0, theme = "dark", neighborsOverride = null, maxVisible = 5 } = {}
   ) {
     const W = Math.max(220, Math.round(safeNum(width, 288)));
     const H = Math.max(148, Math.round(safeNum(height, 186)));
@@ -28211,52 +28920,70 @@ const ResearcherCommandCenterCore = (() => {
         };
 
     const snap = snapshot && typeof snapshot === "object" ? snapshot : computePaperRadarSnapshot(null);
-    const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors.slice(0, 5) : [];
+    const cap = Math.max(1, Math.min(8, Math.round(safeNum(maxVisible, 5))));
+    const rawPool = Array.isArray(neighborsOverride)
+      ? neighborsOverride
+      : Array.isArray(snap.egoNeighbors)
+      ? snap.egoNeighbors
+      : [];
+    const neighbors = rawPool.slice(0, cap);
     const n = neighbors.length;
     const selIdx = n > 0 ? Math.max(0, Math.min(n - 1, Math.round(safeNum(selectedIndex, 0)))) : -1;
 
     const cx = Math.round(W / 2);
-    const cy = n === 5 ? Math.round(H * 0.515) : Math.round(H * 0.495);
+    const cy = n >= 5 ? Math.round(H * 0.535) : Math.round(H * 0.505);
     const rawCenterColor = (snap.dominantSlot && validHex(snap.dominantSlot.hex, pal.centerAccent)) || pal.centerAccent;
     const centerColor = isLight && isNearWhiteHex(rawCenterColor) ? pal.centerAccent : rawCenterColor;
     const centerLabel = clipSvgLabel(snap.displayLabel || "Active Paper", 16);
     const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     const sans = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
 
-    const rx = Math.min(Math.round(W * 0.32), Math.max(58, cx - 50));
-    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 30));
-    const clampX = (x) => Math.max(48, Math.min(W - 48, Math.round(x)));
-    const clampY = (y) => Math.max(24, Math.min(H - 30, Math.round(y)));
+    const rx = Math.min(Math.round(W * 0.34), Math.max(60, cx - 44));
+    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 38));
+    const clampX = (x) => Math.max(46, Math.min(W - 46, Math.round(x)));
+    const clampY = (y, above = false) => Math.max(above ? 38 : 26, Math.min(H - 34, Math.round(y)));
 
     let positions = [];
     if (n === 1) {
-      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)) }];
+      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)), labelAbove: false }];
     } else if (n === 2) {
       positions = [
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)), labelAbove: false },
       ];
     } else if (n === 3) {
       positions = [
-        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08)) },
-        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)) },
-        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)) },
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08), true), labelAbove: true },
+        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)), labelAbove: false },
       ];
     } else if (n === 4) {
       positions = [
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)) },
-        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
-        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)), labelAbove: false },
+        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
+        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
       ];
-    } else if (n >= 5) {
+    } else if (n === 5) {
       positions = [
-        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.15)) },
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)) },
-        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
-        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.12), true), labelAbove: true },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)), labelAbove: false },
+        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
+        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
       ];
+    } else if (n >= 6) {
+      const startAngle = -Math.PI / 2;
+      const ringRx = Math.min(Math.round(W * 0.35), Math.max(62, cx - 44));
+      const ringRy = Math.min(Math.round(H * 0.34), Math.max(44, cy - 38));
+      positions = [];
+      for (let i = 0; i < n; i++) {
+        const ang = startAngle + (i * 2 * Math.PI) / n;
+        const above = Math.sin(ang) < -0.55;
+        const px = clampX(cx + Math.cos(ang) * ringRx);
+        const py = clampY(cy + Math.sin(ang) * ringRy, above);
+        positions.push({ x: px, y: py, labelAbove: above });
+      }
     }
 
     const parts = [
@@ -28294,19 +29021,24 @@ const ResearcherCommandCenterCore = (() => {
       const pos = positions[i];
       const isSel = i === selIdx;
       const col = validHex(nb.color, "#38BDF8");
-      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, 16);
-      const pillW = Math.min(104, Math.max(46, Math.round(lbl.length * 5.6 + 12)));
+      const maxChars = n >= 6 ? 12 : 16;
+      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, maxChars);
+      const pillW = Math.min(n >= 6 ? 82 : 96, Math.max(44, Math.round(lbl.length * 5.5 + 11)));
       const pillX = Math.max(4, Math.min(W - pillW - 4, Math.round(pos.x - pillW / 2)));
-      const pillY = Math.min(H - 18, pos.y + (isSel ? 13 : 11));
+      const rawPillY = pos.labelAbove ? pos.y - (isSel ? 33 : 29) : pos.y + (isSel ? 17 : 12);
+      const pillY = Math.max(3, Math.min(H - 17, rawPillY));
       const aria = `${lbl} — ${nb.edgeType || "Neighbor"}`;
 
       parts.push(
         `  <g class="tpt-ego-node${isSel ? " is-selected" : ""}" data-neighbor-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}" role="button" tabindex="0" aria-label="${escapeXmlAttr(aria)}">`,
         `    <circle cx="${pos.x}" cy="${pos.y}" r="17" fill="transparent" data-neighbor-index="${i}"/>`,
+        isSel
+          ? `    <circle cx="${pos.x}" cy="${pos.y}" r="15" fill="none" stroke="${col}" stroke-opacity="0.28" stroke-width="1.4" data-neighbor-index="${i}"/>`
+          : "",
         `    <circle cx="${pos.x}" cy="${pos.y}" r="${isSel ? "12" : "9.5"}" fill="${col}" fill-opacity="${isSel ? "0.32" : "0.18"}" stroke="${col}" stroke-width="${isSel ? "2.1" : "1.3"}" data-neighbor-index="${i}"/>`,
         `    <circle cx="${pos.x}" cy="${pos.y}" r="4.5" fill="${col}" stroke="${pal.dotStroke}" stroke-width="1.3" data-neighbor-index="${i}"/>`,
         `    <rect x="${pillX}" y="${pillY}" width="${pillW}" height="14" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${isSel ? col : pal.pillStroke}" stroke-width="${isSel ? "1.1" : "0.7"}" data-neighbor-index="${i}"/>`,
-        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="8.9" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
+        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="${n >= 6 ? "8.2" : "8.9"}" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
         `  </g>`
       );
     }
@@ -28319,7 +29051,7 @@ const ResearcherCommandCenterCore = (() => {
 
     parts.push(`</svg>`);
     return {
-      svg: parts.join("\n"),
+      svg: parts.filter(Boolean).join("\n"),
       width: W,
       height: H,
       neighborCount: n,
@@ -28497,6 +29229,13 @@ const ResearcherCommandCenterCore = (() => {
     RADAR_EDGE_STYLES,
     normalizeRadarEdgeKind,
     normalizeRadarSlotCounts,
+    renderResearchRadarLogoBentoSVG,
+    extractRadarDocumentSignals,
+    formatRadarQuoteCitation,
+    formatRadarNeighborComparisonMD,
+    parseLooseColorToHex,
+    isNeutralIgnoredColor,
+    matchColorOrClassToSlot,
     computePaperRadarSnapshot,
     renderMiniEgoConstellationSVG,
   };
@@ -36193,8 +36932,8 @@ if (typeof module === "object" && module && module.exports) {
 
 const { createResearchRadarViewClass } = (() => {
   const module = { exports: {} };
-/* Taxonomy Triage — Live Right-Sidebar Research Radar (ItemView)
- * Ambient, zero-context-switch intelligence for the active Markdown note or PDF.
+/* Taxonomy Triage — Live Right-Sidebar Research Radar V2 (ItemView)
+ * Ambient, zero-context-switch intelligence for the active Markdown note, PDF, or Visual Book.
  * Pure Obsidian + Web DOM APIs (Desktop & Mobile; DOMParser SVG import, safe workspace APIs).
  */
 "use strict";
@@ -36215,13 +36954,69 @@ function createResearchRadarViewClass({
       const doc = new DOMParser().parseFromString(String(svgString), "image/svg+xml");
       const svgEl = doc && doc.documentElement;
       if (svgEl && svgEl.nodeName && svgEl.nodeName.toLowerCase() === "svg") {
-        const ownerDoc = host.ownerDocument || document;
-        const imported = ownerDoc.importNode(svgEl, true);
-        host.appendChild(imported);
-        return imported;
+        const ownerDoc = host.ownerDocument || (typeof document !== "undefined" ? document : null);
+        if (ownerDoc && typeof ownerDoc.importNode === "function") {
+          const imported = ownerDoc.importNode(svgEl, true);
+          host.appendChild(imported);
+          return imported;
+        }
+        host.appendChild(svgEl);
+        return svgEl;
       }
     } catch (_) {}
     return null;
+  }
+
+  async function copyTextSafely(text, okMsg = "Copied to clipboard.", ownerDoc = null) {
+    const val = String(text || "").trim();
+    if (!val) return false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(val);
+        new Notice(okMsg);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const targetDoc = ownerDoc || (typeof document !== "undefined" ? document : null);
+      if (targetDoc && typeof targetDoc.createElement === "function" && targetDoc.body) {
+        const ta = targetDoc.createElement("textarea");
+        ta.value = val;
+        ta.setAttribute("readonly", "readonly");
+        ta.className = "tpt-radar-copy-shim";
+        targetDoc.body.appendChild(ta);
+        ta.select();
+        const ok = targetDoc.execCommand && targetDoc.execCommand("copy");
+        ta.remove();
+        if (ok) {
+          new Notice(okMsg);
+          return true;
+        }
+      }
+    } catch (_) {}
+    new Notice("Clipboard unavailable in this environment.");
+    return false;
+  }
+
+  const EDGE_FILTER_DEFS = [
+    { key: "all", label: "All", color: "#94A3B8" },
+    { key: "clash", label: "Clash", color: "#FB7185", matchKinds: ["contradicts", "friction"] },
+    { key: "bridge", label: "Bridge", color: "#38BDF8", matchKinds: ["swanson-abc"] },
+    { key: "gap", label: "Gap", color: "#34D399", matchKinds: ["gap-resolved", "gap-partial"] },
+    { key: "method", label: "Method", color: "#A78BFA", matchKinds: ["method-twin", "converges"] },
+    { key: "shared", label: "Shared", color: "#38BDF8", matchKinds: ["shared-lens", "taxonomy-twin", "direct-citation"] },
+  ];
+
+  function filterNeighborsByGroup(neighbors, filterKey) {
+    const list = Array.isArray(neighbors) ? neighbors : [];
+    if (!filterKey || filterKey === "all") return list;
+    const def = EDGE_FILTER_DEFS.find((d) => d.key === filterKey);
+    if (!def || !Array.isArray(def.matchKinds)) return list;
+    return list.filter((nb) => nb && def.matchKinds.includes(nb.kind));
+  }
+
+  function countEdgesForFilter(neighbors, filterKey) {
+    return filterNeighborsByGroup(neighbors, filterKey).length;
   }
 
   return class ResearchRadarView extends ItemView {
@@ -36230,9 +37025,16 @@ function createResearchRadarViewClass({
       this.plugin = plugin;
       this.activeFile = null;
       this.snapshot = null;
+      this.isPinned = false;
+      this.selectedSlotNum = null;
+      this.showAllSlotQuotes = false;
+      this.selectedEdgeKind = "all";
+      this.showAllNeighbors = false;
       this.selectedNeighborIndex = 0;
+      this.scholarlyExpanded = false;
       this._debounceTimer = null;
       this._unsubCC = null;
+      this._unsubReg = null;
       this._renderSeq = 0;
       this._egoStageEl = null;
       this._microCardHostEl = null;
@@ -36252,17 +37054,31 @@ function createResearchRadarViewClass({
 
     isLightTheme() {
       try {
-        return Boolean(document?.body?.classList?.contains("theme-light"));
+        return Boolean(typeof document !== "undefined" && document?.body?.classList?.contains("theme-light"));
       } catch (_) {
         return false;
       }
+    }
+
+    _shouldRefreshForVaultPath(changedPath) {
+      const p = String(changedPath || "").trim();
+      if (!p) return false;
+      if (this.activeFile && p === this.activeFile.path) return true;
+      if (this.snapshot?.path && p === this.snapshot.path) return true;
+      if (this.snapshot?.visualBookPath && p === this.snapshot.visualBookPath) return true;
+      if (this.snapshot?.sourcePdfPath && p === this.snapshot.sourcePdfPath) return true;
+      const base = this.activeFile?.basename ? String(this.activeFile.basename).toLowerCase() : "";
+      if (base && (p.toLowerCase().includes(base) && (/AI Taxonomy Summary\.md$/i.test(p) || /\.excalidraw\.md$/i.test(p)))) {
+        return true;
+      }
+      return false;
     }
 
     async onOpen() {
       if (this.app?.workspace?.on) {
         this.registerEvent(
           this.app.workspace.on("active-leaf-change", () => {
-            this.scheduleRefresh(false);
+            if (!this.isPinned) this.scheduleRefresh(false);
           })
         );
         this.registerEvent(
@@ -36274,7 +37090,25 @@ function createResearchRadarViewClass({
       if (this.app?.metadataCache?.on) {
         this.registerEvent(
           this.app.metadataCache.on("changed", (file) => {
-            if (file && this.activeFile && file.path === this.activeFile.path) {
+            if (file && this._shouldRefreshForVaultPath(file.path)) {
+              this.scheduleRefresh(true);
+            }
+          })
+        );
+      }
+      if (this.app?.vault?.on) {
+        for (const evName of ["modify", "create", "delete"]) {
+          this.registerEvent(
+            this.app.vault.on(evName, (file) => {
+              if (file && this._shouldRefreshForVaultPath(file.path)) {
+                this.scheduleRefresh(true);
+              }
+            })
+          );
+        }
+        this.registerEvent(
+          this.app.vault.on("rename", (file, oldPath) => {
+            if ((file && this._shouldRefreshForVaultPath(file.path)) || this._shouldRefreshForVaultPath(oldPath)) {
               this.scheduleRefresh(true);
             }
           })
@@ -36285,7 +37119,17 @@ function createResearchRadarViewClass({
           this.scheduleRefresh(true);
         });
       }
-      // Warm corpus cache lazily in background if empty so standalone fallback neighbors appear quickly
+      if (this.plugin && typeof this.plugin.getSuiteRegistry === "function") {
+        try {
+          const reg = this.plugin.getSuiteRegistry();
+          if (reg && typeof reg.onChange === "function") {
+            this._unsubReg = reg.onChange(() => {
+              this.scheduleRefresh(true);
+            });
+          }
+        } catch (_) {}
+      }
+      // Warm corpus cache lazily in background if empty so standalone fallback neighbors & switcher appear quickly
       if (
         this.plugin &&
         (!Array.isArray(this.plugin._lastCorpusSaturationItems) || !this.plugin._lastCorpusSaturationItems.length) &&
@@ -36308,6 +37152,10 @@ function createResearchRadarViewClass({
         this._unsubCC();
         this._unsubCC = null;
       }
+      if (typeof this._unsubReg === "function") {
+        this._unsubReg();
+        this._unsubReg = null;
+      }
       this._egoStageEl = null;
       this._microCardHostEl = null;
     }
@@ -36315,9 +37163,18 @@ function createResearchRadarViewClass({
     setTargetFile(file) {
       if (file instanceof TFile) {
         this.activeFile = file;
-        this.selectedNeighborIndex = 0;
+        this.resetPaperViewState();
         this.refresh({ force: true, explicitFile: file });
       }
+    }
+
+    resetPaperViewState() {
+      this.selectedNeighborIndex = 0;
+      this.selectedSlotNum = null;
+      this.showAllSlotQuotes = false;
+      this.selectedEdgeKind = "all";
+      this.showAllNeighbors = false;
+      this.scholarlyExpanded = false;
     }
 
     scheduleRefresh(force = false) {
@@ -36330,13 +37187,18 @@ function createResearchRadarViewClass({
 
     resolveTargetDocumentFile(explicitFile = null) {
       if (explicitFile instanceof TFile) return explicitFile;
+      if (this.isPinned && this.activeFile instanceof TFile) {
+        const stillPinned = this.app?.vault?.getAbstractFileByPath?.(this.activeFile.path);
+        if (stillPinned instanceof TFile) return stillPinned;
+        this.isPinned = false;
+      }
       const candidate =
         typeof this.app?.workspace?.getActiveFile === "function"
           ? this.app.workspace.getActiveFile()
           : null;
       if (candidate instanceof TFile) {
         const ext = String(candidate.extension || "").toLowerCase();
-        if ((ext === "md" && !/\.excalidraw\.md$/i.test(candidate.path)) || ext === "pdf") {
+        if (ext === "md" || ext === "pdf") {
           return candidate;
         }
       }
@@ -36357,7 +37219,7 @@ function createResearchRadarViewClass({
         return;
       }
       if (prevPath !== nextPath) {
-        this.selectedNeighborIndex = 0;
+        this.resetPaperViewState();
       }
       this.activeFile = file;
 
@@ -36371,8 +37233,13 @@ function createResearchRadarViewClass({
         const snap = await this.plugin.computeRadarSnapshotForFile(file, { force });
         if (seq !== this._renderSeq) return;
         this.snapshot = snap;
-        if (this.selectedNeighborIndex >= (snap?.egoNeighbors?.length || 0)) {
+        const pool = this.getFilteredNeighbors(snap);
+        if (this.selectedNeighborIndex >= pool.length) {
           this.selectedNeighborIndex = 0;
+        }
+        if (this.selectedSlotNum && !snap.slotBreakdown.some((sb) => sb.num === this.selectedSlotNum && sb.count > 0)) {
+          this.selectedSlotNum = null;
+          this.showAllSlotQuotes = false;
         }
         this.render();
       } catch (e) {
@@ -36380,17 +37247,70 @@ function createResearchRadarViewClass({
       }
     }
 
-    render() {
-      const { contentEl } = this;
-      if (!contentEl) return;
-      contentEl.empty();
-      contentEl.addClass("tpt-radar-root");
+    getAllNeighborsPool(snap) {
+      if (!snap || typeof snap !== "object") return [];
+      if (Array.isArray(snap.allEgoNeighbors) && snap.allEgoNeighbors.length) {
+        return snap.allEgoNeighbors;
+      }
+      return Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors : [];
+    }
 
-      // Header strip
+    getFilteredNeighbors(snap) {
+      const pool = this.getAllNeighborsPool(snap);
+      const filtered = filterNeighborsByGroup(pool, this.selectedEdgeKind);
+      if (this.selectedEdgeKind === "all" && !this.showAllNeighbors) {
+        return filtered.slice(0, 5);
+      }
+      return filtered.slice(0, 8);
+    }
+
+    buildHeaderSubtitle() {
+      if (this.isPinned && this.snapshot) {
+        return `Pinned · ${this.snapshot.displayLabel || this.activeFile?.basename || "Active Paper"}`;
+      }
+      try {
+        if (typeof this.plugin?.getActiveStudySummaryMeta === "function") {
+          const meta = this.plugin.getActiveStudySummaryMeta();
+          if (meta) {
+            const pack = meta.packName && meta.packName.length > 20 ? `${meta.packName.slice(0, 19)}…` : meta.packName || "Custom";
+            return `Study: ${pack} · ${meta.objectiveCount || 0} Obj`;
+          }
+        }
+      } catch (_) {}
+      return "Ambient Paper Intelligence";
+    }
+
+    renderHeader(contentEl, theme) {
       const head = contentEl.createDiv({ cls: "tpt-radar-head" });
-      const titleGrp = head.createDiv({ cls: "tpt-radar-head-title" });
-      titleGrp.createSpan({ cls: "tpt-radar-title-txt", text: "📡 Research Radar" });
+      const brand = head.createDiv({ cls: "tpt-radar-head-brand" });
+
+      const logoHost = brand.createDiv({ cls: "tpt-radar-logo-host" });
+      if (typeof CommandCenterCore?.renderResearchRadarLogoBentoSVG === "function") {
+        mountSvgStringSafely(logoHost, CommandCenterCore.renderResearchRadarLogoBentoSVG(theme));
+      }
+
+      const titles = brand.createDiv({ cls: "tpt-radar-head-titles" });
+      titles.createDiv({ cls: "tpt-radar-title-txt", text: "Research Radar" });
+      titles.createDiv({ cls: "tpt-radar-subtitle", text: this.buildHeaderSubtitle() });
+
       const headActs = head.createDiv({ cls: "tpt-radar-head-acts" });
+      const pinBtn = headActs.createEl("button", {
+        cls: `tpt-radar-icon-btn${this.isPinned ? " is-active" : ""}`,
+        text: "📌",
+      });
+      pinBtn.type = "button";
+      pinBtn.setAttribute?.("aria-pressed", String(this.isPinned));
+      setObsTip(
+        pinBtn,
+        this.isPinned
+          ? "Unpin paper so Research Radar follows your active tab again"
+          : "Pin this paper while browsing other notes"
+      );
+      pinBtn.addEventListener("click", () => {
+        this.isPinned = !this.isPinned;
+        this.render();
+      });
+
       const refBtn = headActs.createEl("button", { cls: "tpt-radar-icon-btn", text: "↻" });
       refBtn.type = "button";
       setObsTip(refBtn, "Refresh Research Radar for the active note");
@@ -36400,6 +37320,69 @@ function createResearchRadarViewClass({
       ccTopBtn.type = "button";
       setObsTip(ccTopBtn, "Open Researcher Suite Command Center");
       ccTopBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
+    }
+
+    renderPaperSwitcher(contentEl) {
+      const corpus = Array.isArray(this.plugin?._lastCorpusSaturationItems)
+        ? this.plugin._lastCorpusSaturationItems
+        : [];
+      if (!corpus.length && !this.activeFile) return;
+
+      const options = [];
+      const seenPaths = new Set();
+      if (this.activeFile && this.activeFile.path) {
+        seenPaths.add(this.activeFile.path);
+        const curLbl = this.snapshot?.citekey
+          ? `@${this.snapshot.citekey} · ${this.snapshot.title || this.activeFile.basename}`
+          : this.snapshot?.title || this.activeFile.basename;
+        options.push({ path: this.activeFile.path, label: curLbl });
+      }
+      const sorted = corpus
+        .filter((it) => it && it.path && !seenPaths.has(it.path))
+        .slice()
+        .sort((a, b) => {
+          const tRank = (s) => (/tier\s*1/i.test(s || "") ? 0 : /tier\s*2/i.test(s || "") ? 1 : /tier\s*3/i.test(s || "") ? 2 : 3);
+          return tRank(a.readingTier) - tRank(b.readingTier) || Number(b.mtime || 0) - Number(a.mtime || 0);
+        });
+      for (const it of sorted) {
+        if (options.length >= 41) break;
+        if (seenPaths.has(it.path)) continue;
+        seenPaths.add(it.path);
+        const shortTitle = String(it.title || it.fileName || it.path).slice(0, 48);
+        const lbl = it.citekey ? `@${it.citekey} · ${shortTitle}` : shortTitle;
+        options.push({ path: it.path, label: lbl });
+      }
+      if (options.length <= 1) return;
+
+      const wrap = contentEl.createDiv({ cls: "tpt-radar-switcher-wrap" });
+      const sel = wrap.createEl("select", { cls: "tpt-radar-switcher" });
+      sel.setAttribute?.("aria-label", "Switch Research Radar paper");
+      for (const opt of options) {
+        const el = sel.createEl("option", { text: opt.label });
+        el.value = opt.path;
+        if (this.activeFile && opt.path === this.activeFile.path) {
+          el.selected = true;
+        }
+      }
+      sel.addEventListener("change", () => {
+        const targetPath = String(sel.value || "").trim();
+        if (!targetPath) return;
+        const targetFile = this.app?.vault?.getAbstractFileByPath?.(targetPath);
+        if (targetFile instanceof TFile) {
+          this.setTargetFile(targetFile);
+        }
+      });
+    }
+
+    render() {
+      const { contentEl } = this;
+      if (!contentEl) return;
+      contentEl.empty();
+      contentEl.addClass("tpt-radar-root");
+
+      const theme = this.isLightTheme() ? "light" : "dark";
+      this.renderHeader(contentEl, theme);
+      this.renderPaperSwitcher(contentEl);
 
       // Empty state: no Markdown or PDF active yet
       if (!this.activeFile || !this.snapshot) {
@@ -36407,7 +37390,7 @@ function createResearchRadarViewClass({
         emptyCard.createDiv({ cls: "tpt-radar-doc-title", text: "Ambient Paper Intelligence" });
         emptyCard.createDiv({
           cls: "tpt-radar-muted",
-          text: "Open any Markdown literature note or PDF in your vault to inspect its 9-color coding ribbon, armed Objective alignment, and live Ego-Constellation neighbors.",
+          text: "Open any Markdown literature note, PDF, or Visual Book in your vault to inspect its 9-color coding ribbon, armed Objective alignment, and live Ego-Constellation neighbors.",
         });
         const btnRow = emptyCard.createDiv({ cls: "tpt-radar-actions" });
         const openCcBtn = btnRow.createEl("button", { cls: "tpt-radar-btn is-primary", text: "🎛️ Open Command Center" });
@@ -36420,20 +37403,33 @@ function createResearchRadarViewClass({
       const activeFile = this.activeFile;
       const isPdf = String(activeFile.extension || "").toLowerCase() === "pdf";
 
-      // Untriaged note / PDF calm state (zero clutter!)
+      // Untriaged note / PDF calm state with pre-triage Objective screening
       if (!snap.isTriaged) {
         const calmCard = contentEl.createDiv({ cls: "tpt-radar-card tpt-radar-calm" });
         const badgeRow = calmCard.createDiv({ cls: "tpt-radar-pills" });
         badgeRow.createSpan({ cls: "tpt-radar-badge", text: isPdf ? "📄 PDF" : "📝 Markdown" });
         badgeRow.createSpan({ cls: "tpt-radar-badge is-muted", text: "Untriaged" });
         if (snap.citekey) {
-          badgeRow.createSpan({ cls: "tpt-radar-badge is-mono", text: `@${snap.citekey}` });
+          const ckBtn = badgeRow.createEl("button", { cls: "tpt-radar-badge is-mono is-clickable", text: `@${snap.citekey}` });
+          ckBtn.type = "button";
+          setObsTip(ckBtn, `Copy [@${snap.citekey}]`);
+          ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
         }
         calmCard.createDiv({ cls: "tpt-radar-doc-title", text: snap.title || activeFile.basename });
+        if (snap.authorByline) {
+          calmCard.createDiv({ cls: "tpt-radar-byline", text: snap.authorByline });
+        }
         calmCard.createDiv({
           cls: "tpt-radar-muted",
-          text: "No Taxonomy Triage passes detected on this file yet. Run a first pass to illuminate its 9-color coding ribbon, PRISMA tier, and cross-corpus neighbors.",
+          text: "No Taxonomy Triage passes or mapped highlights detected yet. Run a first pass to illuminate its 9-color coding ribbon, PRISMA tier, and cross-corpus neighbors.",
         });
+
+        if (snap.objectiveAlignments.length > 0) {
+          const preObj = calmCard.createDiv({ cls: "tpt-radar-section" });
+          preObj.createDiv({ cls: "tpt-radar-kicker", text: "Pre-Triage Objective Match" });
+          this.renderObjectiveChips(preObj, snap.objectiveAlignments, 4);
+        }
+
         const actRow = calmCard.createDiv({ cls: "tpt-radar-actions" });
         const triageBtn = actRow.createEl("button", { cls: "tpt-radar-btn is-primary", text: "▶ Triage This Paper" });
         triageBtn.type = "button";
@@ -36448,15 +37444,36 @@ function createResearchRadarViewClass({
             });
           }
         });
-        const ccBtn = actRow.createEl("button", { cls: "tpt-radar-btn", text: "🎛️ Open Command Center" });
-        ccBtn.type = "button";
-        ccBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
+        if (snap.sourcePdfPath || snap.zoteroUri) {
+          const srcBtn = actRow.createEl("button", {
+            cls: "tpt-radar-btn",
+            text: snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero",
+          });
+          srcBtn.type = "button";
+          srcBtn.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
+        }
         return;
       }
 
-      // ── Triaged Document Card ─────────────────────────────────────────────
+      // ── Triaged / Annotated Document Card ─────────────────────────────────
       const card = contentEl.createDiv({ cls: "tpt-radar-card" });
       card.createDiv({ cls: "tpt-radar-doc-title", text: snap.title || activeFile.basename });
+
+      if (snap.authorByline || snap.citekey) {
+        const metaLine = card.createDiv({ cls: "tpt-radar-byline-row" });
+        if (snap.authorByline) {
+          metaLine.createSpan({ cls: "tpt-radar-byline", text: snap.authorByline });
+        }
+        if (snap.citekey) {
+          const ckBtn = metaLine.createEl("button", {
+            cls: "tpt-radar-badge is-mono is-clickable",
+            text: `@${snap.citekey}`,
+          });
+          ckBtn.type = "button";
+          setObsTip(ckBtn, `Click to copy [@${snap.citekey}]`);
+          ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
+        }
+      }
 
       const metaRow = card.createDiv({ cls: "tpt-radar-pills" });
       if (snap.readingTier) {
@@ -36468,7 +37485,10 @@ function createResearchRadarViewClass({
             : "is-emerald";
         metaRow.createSpan({ cls: `tpt-radar-badge ${tierCls}`, text: snap.readingTier });
       }
-      if (snap.latestRunBadge || snap.runCount > 0) {
+      if (snap.triageOrigin === "highlights" && !snap.runCount) {
+        const hlBadge = metaRow.createSpan({ cls: "tpt-radar-badge is-sky", text: "🎨 Highlights Only" });
+        setObsTip(hlBadge, "Detected from manual/ZotFlow highlights (no AI triage run recorded yet).");
+      } else if (snap.latestRunBadge || snap.runCount > 0) {
         const runBtn = metaRow.createEl("button", {
           cls: "tpt-radar-badge is-violet is-clickable",
           text: snap.latestRunBadge || `v${Math.max(1, snap.runCount)}`,
@@ -36485,16 +37505,167 @@ function createResearchRadarViewClass({
         cls: "tpt-radar-badge",
         text: `${snap.verifiedCount} quote${snap.verifiedCount === 1 ? "" : "s"}`,
       });
+      if (snap.auditHealthState === "healthy") {
+        metaRow.createSpan({ cls: "tpt-radar-badge is-emerald", text: "🛡️ Healthy" });
+      } else if (snap.auditHealthState === "warn") {
+        metaRow.createSpan({ cls: "tpt-radar-badge is-amber", text: "⚠️ Audit Review" });
+      }
+      if (snap.objectiveDriftWarning?.drifted) {
+        const driftBtn = metaRow.createEl("button", {
+          cls: "tpt-radar-badge is-amber is-clickable",
+          text: "⚠️ Objective updated",
+        });
+        driftBtn.type = "button";
+        setObsTip(driftBtn, `${snap.objectiveDriftWarning.reason}\nClick to open Pass-2 Re-Synthesis`);
+        driftBtn.addEventListener("click", () => {
+          const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+          if (targetMd) this.plugin.openRunHistoryDiffModal(targetMd);
+          else this.plugin.activateCommandCenterView("objectives");
+        });
+      }
 
-      // 9-Color Coding Ribbon
+      // Suite Coverage Mini-Strip (SUM · VB · NLM · CON)
+      if (snap.coverage) {
+        const covRow = card.createDiv({ cls: "tpt-radar-coverage" });
+        const mkCov = (lbl, stateCls, tip, onClick) => {
+          const el = covRow.createEl("button", { cls: `tpt-radar-cov-pill ${stateCls}`, text: lbl });
+          el.type = "button";
+          setObsTip(el, tip);
+          if (onClick) el.addEventListener("click", onClick);
+          return el;
+        };
+        mkCov(
+          "SUM",
+          snap.coverage.summary ? "is-ok" : "is-off",
+          snap.coverage.summary ? "AI Taxonomy Summary detected — click to view run history" : "No AI Summary yet — click to run AI Triage",
+          () => {
+            const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+            if (!snap.coverage.summary) {
+              if (isPdf) {
+                this.plugin.analyzeVaultPdf(activeFile);
+              } else if (targetMd) {
+                this.plugin.openBatchTriageModal([targetMd], `📝 Triage Note: ${targetMd.basename}`, {
+                  modeHint: "inline-only",
+                });
+              }
+              return;
+            }
+            if (targetMd) this.plugin.openRunHistoryDiffModal(targetMd);
+          }
+        );
+        mkCov(
+          "VB",
+          snap.coverage.visualBook ? "is-ok" : "is-off",
+          snap.coverage.visualBook ? "Visual Book ready — click to open" : "No Visual Book yet — click to generate",
+          () => this.handleVisualBookAction(snap, activeFile, isPdf)
+        );
+        const nlmCls = snap.coverage.notebookLM
+          ? "is-ok"
+          : snap.coverage.notebookLMStale
+          ? "is-warn"
+          : "is-off";
+        const nlmTip = snap.coverage.notebookLM
+          ? "Synced with NotebookLM Ledger"
+          : snap.coverage.notebookLMStale
+          ? "Modified since last NotebookLM sync — delta ready"
+          : "Not synced to NotebookLM yet";
+        mkCov("NLM", nlmCls, nlmTip, () => this.plugin.activateCommandCenterView("notebooklm"));
+        mkCov(
+          "CON",
+          snap.coverage.constellation ? "is-ok" : "is-off",
+          snap.coverage.constellation
+            ? `${snap.constellationEdgeCount} live Constellation edge(s) — click to expand`
+            : "Click to expand in Taxonomy Constellation",
+          () => this.plugin.openPaperInConstellation(snap, activeFile)
+        );
+      }
+
+      // Collapsible Thesis / Methods / Open Gaps Drawer
+      if (snap.thesis || snap.methods || snap.openGaps) {
+        const brief = card.createDiv({ cls: "tpt-radar-brief" });
+        const toggleBtn = brief.createEl("button", {
+          cls: "tpt-radar-brief-toggle",
+          text: `${this.scholarlyExpanded ? "▾" : "▸"} Thesis, Methods & Gaps`,
+        });
+        toggleBtn.type = "button";
+        toggleBtn.addEventListener("click", () => {
+          this.scholarlyExpanded = !this.scholarlyExpanded;
+          this.render();
+        });
+        if (this.scholarlyExpanded) {
+          const body = brief.createDiv({ cls: "tpt-radar-brief-body" });
+          if (snap.thesis) {
+            const r = body.createDiv({ cls: "tpt-radar-brief-row" });
+            r.createEl("strong", { text: "Thesis: " });
+            r.appendText(snap.thesis);
+          }
+          if (snap.methods) {
+            const r = body.createDiv({ cls: "tpt-radar-brief-row" });
+            r.createEl("strong", { text: "Methods: " });
+            r.appendText(snap.methods);
+          }
+          if (snap.openGaps) {
+            const r = body.createDiv({ cls: "tpt-radar-brief-row" });
+            r.createEl("strong", { text: "Open Gaps: " });
+            r.appendText(snap.openGaps);
+          }
+        }
+      }
+
+      // Interactive Proportional 9-Color Coding Ribbon + Slot Quote Drawer
       if (snap.slotTotal > 0) {
-        const ribbon = card.createDiv({ cls: "tpt-radar-ribbon" });
+        const ribbonSec = card.createDiv({ cls: "tpt-radar-section" });
+        const ribbon = ribbonSec.createDiv({ cls: "tpt-radar-ribbon" });
+        const toggleSlot = (slotNum) => {
+          if (this.selectedSlotNum === slotNum) {
+            this.selectedSlotNum = null;
+            this.showAllSlotQuotes = false;
+          } else {
+            this.selectedSlotNum = slotNum;
+            this.showAllSlotQuotes = false;
+          }
+          this.render();
+        };
+
         for (const sb of snap.slotBreakdown) {
           if (!sb.count) continue;
-          const seg = ribbon.createDiv({ cls: "tpt-radar-ribbon-seg" });
+          const isSel = this.selectedSlotNum === sb.num;
+          const isDim = Boolean(this.selectedSlotNum && !isSel);
+          const seg = ribbon.createDiv({
+            cls: `tpt-radar-ribbon-seg${isSel ? " is-selected" : ""}${isDim ? " is-dimmed" : ""}`,
+          });
+          seg.setAttribute?.("role", "button");
+          seg.setAttribute?.("tabindex", "0");
+          seg.setAttribute?.("aria-pressed", String(isSel));
           setCssVar(seg, "--tpt-seg-color", sb.hex);
-          setCssVar(seg, "--tpt-seg-pct", `${Math.max(3, sb.pct)}%`);
-          setObsTip(seg, `Slot ${sb.num} · ${sb.name}: ${sb.count} (${sb.pct}%)`);
+          setCssVar(seg, "--tpt-seg-weight", String(sb.count));
+          setObsTip(seg, `Slot ${sb.num} · ${sb.name}: ${sb.count} (${sb.pct}%)\nClick to inspect quotes`);
+          seg.addEventListener("click", () => toggleSlot(sb.num));
+          seg.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              toggleSlot(sb.num);
+            }
+          });
+        }
+
+        const slotChips = ribbonSec.createDiv({ cls: "tpt-radar-slot-chips" });
+        for (const sb of snap.slotBreakdown) {
+          if (!sb.count) continue;
+          const isSel = this.selectedSlotNum === sb.num;
+          const chip = slotChips.createEl("button", {
+            cls: `tpt-radar-slot-chip${isSel ? " is-selected" : ""}`,
+          });
+          chip.type = "button";
+          const dot = chip.createSpan({ cls: "tpt-radar-dot", text: "●" });
+          setCssVar(dot, "--tpt-dot-color", sb.hex);
+          chip.createSpan({ text: `${sb.num} (${sb.count})` });
+          setObsTip(chip, `Slot ${sb.num} · ${sb.name} — click to ${isSel ? "hide" : "view"} passages`);
+          chip.addEventListener("click", () => toggleSlot(sb.num));
+        }
+
+        if (this.selectedSlotNum) {
+          this.renderSlotQuoteDrawer(ribbonSec, snap, activeFile);
         }
       }
 
@@ -36502,83 +37673,138 @@ function createResearchRadarViewClass({
       if (snap.objectiveAlignments.length > 0) {
         const objSec = card.createDiv({ cls: "tpt-radar-section" });
         objSec.createDiv({ cls: "tpt-radar-kicker", text: "Armed Objective Alignment" });
-        const chipRow = objSec.createDiv({ cls: "tpt-radar-pills" });
-        for (const oa of snap.objectiveAlignments.slice(0, 5)) {
-          const chip = chipRow.createEl("button", { cls: "tpt-radar-obj-chip" });
-          chip.type = "button";
-          const dot = chip.createSpan({ cls: "tpt-radar-dot", text: "●" });
-          setCssVar(dot, "--tpt-dot-color", oa.color || "#FFD400");
-          chip.createSpan({ text: `${oa.name} (${oa.scorePct}%)` });
-          setObsTip(
-            chip,
-            oa.matchedLenses.length
-              ? `Matched lenses: ${oa.matchedLenses.join(", ")}\nClick to open in Command Center Tab 1`
-              : `Objective alignment ${oa.scorePct}% — click to open in Command Center Tab 1`
-          );
-          chip.addEventListener("click", () => {
-            this.plugin.activateCommandCenterView("objectives", { filterQuery: oa.name });
-          });
-        }
+        this.renderObjectiveChips(objSec, snap.objectiveAlignments, 5);
       }
 
       // Interactive Mini Ego-Constellation SVG
       const egoSec = contentEl.createDiv({ cls: "tpt-radar-card" });
       const egoHead = egoSec.createDiv({ cls: "tpt-radar-subhead" });
       egoHead.createSpan({ cls: "tpt-radar-kicker", text: "Mini Ego-Constellation" });
+      const egoHeadBadges = egoHead.createDiv({ cls: "tpt-radar-pills" });
       const srcLbl =
         snap.neighborSource === "constellation"
-          ? "🌌 Live Constellation"
+          ? "🌌 Live"
           : snap.neighborSource === "hybrid"
-          ? "🌌 Constellation + Corpus"
+          ? "🌌 Hybrid"
           : snap.neighborSource === "fallback"
-          ? "🧭 Corpus Similarity"
+          ? "🧭 Corpus"
           : "Standalone";
-      egoHead.createSpan({ cls: "tpt-radar-badge is-muted", text: srcLbl });
+      egoHeadBadges.createSpan({ cls: "tpt-radar-badge is-muted", text: srcLbl });
+
+      const allPool = this.getAllNeighborsPool(snap);
+      if (allPool.length > 5 && this.selectedEdgeKind === "all") {
+        const toggleAllBtn = egoHeadBadges.createEl("button", {
+          cls: "tpt-radar-badge is-clickable",
+          text: this.showAllNeighbors ? `Show 5` : `Show All (${Math.min(8, allPool.length)})`,
+        });
+        toggleAllBtn.type = "button";
+        toggleAllBtn.addEventListener("click", () => {
+          this.showAllNeighbors = !this.showAllNeighbors;
+          this.selectedNeighborIndex = 0;
+          this.renderEgoInteractiveRegion(snap);
+          this.render();
+        });
+      }
+
+      // Edge-kind filter bar when ≥ 2 distinct edge kinds exist
+      const availableFilters = EDGE_FILTER_DEFS.filter(
+        (d) => d.key !== "all" && countEdgesForFilter(allPool, d.key) > 0
+      );
+      if (availableFilters.length >= 2) {
+        const filterRow = egoSec.createDiv({ cls: "tpt-radar-edge-filters" });
+        const mkFilter = (def, cnt) => {
+          const isAct = this.selectedEdgeKind === def.key;
+          const btn = filterRow.createEl("button", {
+            cls: `tpt-radar-filter-pill${isAct ? " is-active" : ""}`,
+          });
+          btn.type = "button";
+          if (def.key !== "all") {
+            const dot = btn.createSpan({ cls: "tpt-radar-dot", text: "●" });
+            setCssVar(dot, "--tpt-dot-color", def.color);
+          }
+          btn.createSpan({ text: `${def.label} (${cnt})` });
+          btn.addEventListener("click", () => {
+            this.selectedEdgeKind = def.key;
+            this.selectedNeighborIndex = 0;
+            this.render();
+          });
+        };
+        mkFilter(EDGE_FILTER_DEFS[0], allPool.length);
+        for (const def of availableFilters) {
+          mkFilter(def, countEdgesForFilter(allPool, def.key));
+        }
+      }
 
       this._egoStageEl = egoSec.createDiv({ cls: "tpt-radar-svg-wrap" });
       this._microCardHostEl = egoSec.createDiv({ cls: "tpt-radar-micro-host" });
       this.renderEgoInteractiveRegion(snap);
 
-      // 1-Click Suite Action Strip
+      // Compact Edge Legend Row
+      const legend = egoSec.createDiv({ cls: "tpt-radar-legend" });
+      const mkLeg = (cls, col, label) => {
+        const item = legend.createSpan({ cls: "tpt-radar-legend-item" });
+        const sw = item.createSpan({ cls: `tpt-radar-legend-line ${cls}` });
+        setCssVar(sw, "--tpt-leg-color", col);
+        item.createSpan({ text: label });
+      };
+      mkLeg("is-dashed", "#FB7185", "Clash");
+      mkLeg("", "#38BDF8", "Bridge");
+      mkLeg("", "#34D399", "Gap → Finding");
+      mkLeg("", "#A78BFA", "Method");
+
+      // 1-Click Suite Action Strip (context-aware, deduplicated from header)
       const stripCard = contentEl.createDiv({ cls: "tpt-radar-card" });
       stripCard.createDiv({ cls: "tpt-radar-kicker", text: "1-Click Suite Actions" });
       const strip = stripCard.createDiv({ cls: "tpt-radar-actions" });
 
-      const btnResynth = strip.createEl("button", { cls: "tpt-radar-btn is-primary", text: "🔄 Re-Synth" });
-      btnResynth.type = "button";
-      setObsTip(btnResynth, "Surgical Pass-2 Re-Synthesis using preserved Pass-1 verified quotes");
-      btnResynth.addEventListener("click", () => {
-        const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
-        if (targetMd) {
-          this.plugin.openRunHistoryDiffModal(targetMd);
-        } else if (isPdf) {
-          this.plugin.analyzeVaultPdf(activeFile);
-        } else {
-          new Notice("Run a first triage pass on this file before Pass-2 Re-Synthesis.");
-        }
-      });
-
-      const btnVb = strip.createEl("button", { cls: "tpt-radar-btn", text: "🎨 Visual Book" });
-      btnVb.type = "button";
-      setObsTip(btnVb, "Open existing Visual Book or generate an offline Excalidraw Visual Book");
-      btnVb.addEventListener("click", async () => {
-        try {
-          if (snap.visualBookPath) {
-            const vbFile = this.app.vault.getAbstractFileByPath(snap.visualBookPath);
-            if (vbFile instanceof TFile) {
-              await this.plugin.openVisualBookFile(vbFile);
-              return;
-            }
-          }
+      if (snap.triageOrigin === "highlights" && !snap.runCount) {
+        const btnAiTriage = strip.createEl("button", { cls: "tpt-radar-btn is-primary", text: "▶ AI Triage" });
+        btnAiTriage.type = "button";
+        setObsTip(btnAiTriage, "Run AI Taxonomy Triage on this highlighted note");
+        btnAiTriage.addEventListener("click", () => {
+          const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
           if (isPdf) {
-            await this.plugin.analyzeVaultPdf(activeFile, null, { forceVisualBook: true });
-          } else {
-            await this.plugin.buildOfflineVisualBook({ preferredNote: activeFile });
+            this.plugin.openBatchTriageModal([activeFile], `🧠 Triage PDF: ${activeFile.basename}`, {
+              onSingleInteractivePreview: () => this.plugin.analyzeVaultPdf(activeFile),
+            });
+          } else if (targetMd) {
+            this.plugin.openBatchTriageModal([targetMd], `📝 Triage Note: ${targetMd.basename}`, {
+              modeHint: "inline-only",
+            });
           }
-        } catch (e) {
-          new Notice(`Visual Book action failed: ${e.message}`);
-        }
+        });
+      } else {
+        const hasDrift = Boolean(snap.objectiveDriftWarning?.drifted);
+        const btnResynth = strip.createEl("button", {
+          cls: `tpt-radar-btn ${hasDrift ? "is-amber" : "is-primary"}`,
+          text: hasDrift ? "🔄 Re-Synth · Drift" : "🔄 Re-Synth",
+        });
+        btnResynth.type = "button";
+        setObsTip(
+          btnResynth,
+          hasDrift
+            ? `${snap.objectiveDriftWarning.reason} — run Surgical Pass-2 Re-Synthesis`
+            : "Surgical Pass-2 Re-Synthesis using preserved Pass-1 verified quotes"
+        );
+        btnResynth.addEventListener("click", () => {
+          const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+          if (targetMd) {
+            this.plugin.openRunHistoryDiffModal(targetMd);
+          } else if (isPdf) {
+            this.plugin.analyzeVaultPdf(activeFile);
+          } else {
+            new Notice("Run a first triage pass on this file before Pass-2 Re-Synthesis.");
+          }
+        });
+      }
+
+      const btnVb = strip.createEl("button", {
+        cls: `tpt-radar-btn${snap.visualBookPath ? " is-emerald" : ""}`,
+        text: snap.visualBookPath ? "🎨 Open Visual Book" : "🎨 Visual Book",
       });
+      btnVb.type = "button";
+      setObsTip(btnVb, snap.visualBookPath ? "Open existing Visual Book" : "Generate an offline Excalidraw Visual Book");
+      btnVb.addEventListener("click", () => this.handleVisualBookAction(snap, activeFile, isPdf));
 
       const btnAudit = strip.createEl("button", { cls: "tpt-radar-btn", text: "🛡️ Audit" });
       btnAudit.type = "button";
@@ -36599,12 +37825,134 @@ function createResearchRadarViewClass({
         await this.plugin.openPaperInConstellation(snap, activeFile);
       });
 
-      const btnCockpit = strip.createEl("button", { cls: "tpt-radar-btn", text: "🎛️ Cockpit" });
-      btnCockpit.type = "button";
-      setObsTip(btnCockpit, "Open Researcher Suite Command Center");
-      btnCockpit.addEventListener("click", () => {
-        this.plugin.activateCommandCenterView("objectives");
+      if (snap.sourcePdfPath || snap.zoteroUri) {
+        const btnSrc = strip.createEl("button", {
+          cls: "tpt-radar-btn",
+          text: snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero",
+        });
+        btnSrc.type = "button";
+        setObsTip(btnSrc, snap.sourcePdfPath ? "Open linked source PDF" : "Select item in Zotero");
+        btnSrc.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
+      }
+
+      const btnNlm = strip.createEl("button", { cls: "tpt-radar-btn", text: "📓 NotebookLM" });
+      btnNlm.type = "button";
+      setObsTip(btnNlm, "Open NotebookLM Studio in Command Center");
+      btnNlm.addEventListener("click", () => this.plugin.activateCommandCenterView("notebooklm"));
+    }
+
+    renderObjectiveChips(parent, alignments, maxCount = 5) {
+      const chipRow = parent.createDiv({ cls: "tpt-radar-pills" });
+      for (const oa of alignments.slice(0, maxCount)) {
+        const chip = chipRow.createEl("button", { cls: "tpt-radar-obj-chip" });
+        chip.type = "button";
+        const dot = chip.createSpan({ cls: "tpt-radar-dot", text: "●" });
+        setCssVar(dot, "--tpt-dot-color", oa.color || "#FFD400");
+        chip.createSpan({ text: `${oa.name} (${oa.scorePct}%)` });
+        setObsTip(
+          chip,
+          oa.matchedLenses.length
+            ? `Matched lenses: ${oa.matchedLenses.join(", ")}\nClick to open in Command Center Tab 1`
+            : `Objective alignment ${oa.scorePct}% — click to open in Command Center Tab 1`
+        );
+        chip.addEventListener("click", () => {
+          this.plugin.activateCommandCenterView("objectives", { filterQuery: oa.name });
+        });
+      }
+    }
+
+    renderSlotQuoteDrawer(parent, snap, activeFile) {
+      const sb = snap.slotBreakdown.find((s) => s.num === this.selectedSlotNum);
+      if (!sb) return;
+      const quotes = (Array.isArray(snap.highlights) ? snap.highlights : []).filter(
+        (h) => String(h.slot) === String(sb.num)
+      );
+      const drawer = parent.createDiv({ cls: "tpt-radar-quote-drawer" });
+      setCssVar(drawer, "--tpt-slot-color", sb.hex);
+
+      const dHead = drawer.createDiv({ cls: "tpt-radar-subhead" });
+      const titleSpan = dHead.createSpan({ cls: "tpt-radar-drawer-title" });
+      const dot = titleSpan.createSpan({ cls: "tpt-radar-dot", text: "●" });
+      setCssVar(dot, "--tpt-dot-color", sb.hex);
+      titleSpan.appendText(` Slot ${sb.num} · ${sb.name} (${sb.count})`);
+      const closeBtn = dHead.createEl("button", { cls: "tpt-radar-icon-btn", text: "×" });
+      closeBtn.type = "button";
+      setObsTip(closeBtn, "Close passage drawer");
+      closeBtn.addEventListener("click", () => {
+        this.selectedSlotNum = null;
+        this.showAllSlotQuotes = false;
+        this.render();
       });
+
+      if (!quotes.length) {
+        drawer.createDiv({
+          cls: "tpt-radar-muted",
+          text: `${sb.count} coded item(s) counted for Slot ${sb.num}, without inline quote excerpts cached.`,
+        });
+        return;
+      }
+
+      const shown = this.showAllSlotQuotes ? quotes : quotes.slice(0, 12);
+      const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
+      for (const q of shown) {
+        const row = drawer.createDiv({ cls: "tpt-radar-quote-item" });
+        row.createDiv({ cls: "tpt-radar-micro-quote", text: q.text });
+        const meta = row.createDiv({ cls: "tpt-radar-quote-meta" });
+        const left = meta.createDiv({ cls: "tpt-radar-pills" });
+        if (q.pageLabel) {
+          left.createSpan({ cls: "tpt-radar-badge is-mono", text: `p. ${q.pageLabel}` });
+        }
+        left.createSpan({
+          cls: `tpt-radar-badge ${q.origin === "ai" ? "is-violet" : "is-muted"}`,
+          text: q.origin === "ai" ? "AI" : "Manual",
+        });
+        const right = meta.createDiv({ cls: "tpt-radar-head-acts" });
+        const copyBtn = right.createEl("button", { cls: "tpt-radar-btn is-sm", text: "📋 Copy" });
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", () => {
+          const formatted =
+            typeof CommandCenterCore?.formatRadarQuoteCitation === "function"
+              ? CommandCenterCore.formatRadarQuoteCitation(q, snap)
+              : `> "${q.text}"`;
+          copyTextSafely(formatted, "Copied quote with citation.", this.contentEl?.ownerDocument);
+        });
+        const jumpBtn = right.createEl("button", { cls: "tpt-radar-btn is-sm", text: "↗ Jump" });
+        jumpBtn.type = "button";
+        jumpBtn.addEventListener("click", () => {
+          this.plugin.jumpToRadarQuote?.(targetMd || activeFile, q);
+        });
+      }
+
+      if (quotes.length > 12) {
+        const moreBtn = drawer.createEl("button", {
+          cls: "tpt-radar-btn is-sm",
+          text: this.showAllSlotQuotes ? "Show fewer" : `Show all ${quotes.length}`,
+        });
+        moreBtn.type = "button";
+        moreBtn.addEventListener("click", () => {
+          this.showAllSlotQuotes = !this.showAllSlotQuotes;
+          this.render();
+        });
+      }
+    }
+
+    async handleVisualBookAction(snap, activeFile, isPdf) {
+      try {
+        if (snap.visualBookPath) {
+          const vbFile = this.app?.vault?.getAbstractFileByPath?.(snap.visualBookPath);
+          if (vbFile instanceof TFile) {
+            await this.plugin.openVisualBookFile(vbFile);
+            return;
+          }
+        }
+        if (isPdf) {
+          await this.plugin.analyzeVaultPdf(activeFile, null, { forceVisualBook: true });
+        } else {
+          await this.plugin.buildOfflineVisualBook({ preferredNote: activeFile });
+        }
+      } catch (e) {
+        new Notice(`Visual Book action failed: ${e.message}`);
+      }
     }
 
     renderEgoInteractiveRegion(snap) {
@@ -36612,12 +37960,19 @@ function createResearchRadarViewClass({
       this._egoStageEl.empty();
       this._microCardHostEl.empty();
 
+      const neighbors = this.getFilteredNeighbors(snap);
+      if (this.selectedNeighborIndex >= neighbors.length) {
+        this.selectedNeighborIndex = 0;
+      }
+
       const theme = this.isLightTheme() ? "light" : "dark";
       const svgRes = CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
         width: 288,
-        height: 186,
+        height: neighbors.length > 5 ? 204 : 186,
         selectedIndex: this.selectedNeighborIndex,
         theme,
+        neighborsOverride: neighbors,
+        maxVisible: Math.max(5, neighbors.length),
       });
       const svgNode = mountSvgStringSafely(this._egoStageEl, svgRes.svg);
       if (svgNode) {
@@ -36627,7 +37982,7 @@ function createResearchRadarViewClass({
             : null;
           if (!hit) return;
           const idx = Number(hit.getAttribute("data-neighbor-index"));
-          if (Number.isFinite(idx) && idx >= 0 && idx < (snap.egoNeighbors || []).length) {
+          if (Number.isFinite(idx) && idx >= 0 && idx < neighbors.length) {
             if (idx !== this.selectedNeighborIndex) {
               this.selectedNeighborIndex = idx;
               this.renderEgoInteractiveRegion(snap);
@@ -36639,15 +37994,25 @@ function createResearchRadarViewClass({
           if (ev.key === "Enter" || ev.key === " ") {
             ev.preventDefault();
             handleSelectEvent(ev);
+          } else if (ev.key === "ArrowRight" && neighbors.length > 1) {
+            ev.preventDefault();
+            this.selectedNeighborIndex = (this.selectedNeighborIndex + 1) % neighbors.length;
+            this.renderEgoInteractiveRegion(snap);
+          } else if (ev.key === "ArrowLeft" && neighbors.length > 1) {
+            ev.preventDefault();
+            this.selectedNeighborIndex = (this.selectedNeighborIndex - 1 + neighbors.length) % neighbors.length;
+            this.renderEgoInteractiveRegion(snap);
           }
         });
       }
 
-      const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors : [];
       if (!neighbors.length) {
         this._microCardHostEl.createDiv({
           cls: "tpt-radar-muted",
-          text: "Click 🌌 Expand below to map cross-corpus Swanson Bridges, Dialectical Clashes, and Gap → Finding pairs.",
+          text:
+            this.selectedEdgeKind !== "all"
+              ? "No neighbor edges match this filter. Click All to inspect the full local ego graph."
+              : "Click 🌌 Expand below to map cross-corpus Swanson Bridges, Dialectical Clashes, and Gap → Finding pairs.",
         });
         return;
       }
@@ -36659,9 +38024,45 @@ function createResearchRadarViewClass({
       setCssVar(micro, "--tpt-edge-color", nb.color || "#38BDF8");
 
       const mHead = micro.createDiv({ cls: "tpt-radar-micro-head" });
-      mHead.createSpan({ cls: "tpt-radar-micro-type", text: nb.edgeType || "Neighbor" });
+      const mHeadLeft = mHead.createDiv({ cls: "tpt-radar-pills" });
+      mHeadLeft.createSpan({ cls: "tpt-radar-micro-type", text: nb.edgeType || "Neighbor" });
+      if (Number.isFinite(Number(nb.score)) && Number(nb.score) > 0) {
+        mHeadLeft.createSpan({
+          cls: "tpt-radar-badge is-mono",
+          text: `${Math.round(Number(nb.score) * 100)}%`,
+        });
+      }
       const keySpan = mHead.createSpan({ cls: "tpt-radar-micro-key", text: nb.label || nb.citekey || nb.title });
       setCssVar(keySpan, "--tpt-edge-color", nb.color || "#38BDF8");
+
+      if (neighbors.length > 1) {
+        const nav = micro.createDiv({ cls: "tpt-radar-micro-nav" });
+        const prevBtn = nav.createEl("button", { cls: "tpt-radar-icon-btn", text: "‹" });
+        prevBtn.type = "button";
+        setObsTip(prevBtn, "Previous neighbor");
+        prevBtn.addEventListener("click", () => {
+          this.selectedNeighborIndex = (this.selectedNeighborIndex - 1 + neighbors.length) % neighbors.length;
+          this.renderEgoInteractiveRegion(snap);
+        });
+        nav.createSpan({
+          cls: "tpt-radar-muted",
+          text: `${this.selectedNeighborIndex + 1} / ${neighbors.length}`,
+        });
+        const nextBtn = nav.createEl("button", { cls: "tpt-radar-icon-btn", text: "›" });
+        nextBtn.type = "button";
+        setObsTip(nextBtn, "Next neighbor");
+        nextBtn.addEventListener("click", () => {
+          this.selectedNeighborIndex = (this.selectedNeighborIndex + 1) % neighbors.length;
+          this.renderEgoInteractiveRegion(snap);
+        });
+      }
+
+      if (nb.pivot || nb.summary) {
+        micro.createDiv({
+          cls: "tpt-radar-micro-pivot",
+          text: nb.pivot ? `Pivot: ${nb.pivot}` : nb.summary,
+        });
+      }
 
       if (nb.quoteActive) {
         const qA = micro.createDiv({ cls: "tpt-radar-micro-quote is-muted" });
@@ -36680,7 +38081,21 @@ function createResearchRadarViewClass({
       openNbBtn.addEventListener("click", async () => {
         await this.plugin.openRadarNeighbor(nb);
       });
-      if (nb.source === "constellation") {
+
+      const copyPairBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm", text: "📋 Copy Pair" });
+      copyPairBtn.type = "button";
+      copyPairBtn.addEventListener("click", () => {
+        const md =
+          typeof CommandCenterCore?.formatRadarNeighborComparisonMD === "function"
+            ? CommandCenterCore.formatRadarNeighborComparisonMD(snap, nb)
+            : `**${nb.edgeType || "Neighbor"}:** ${snap.displayLabel} ↔ ${nb.label}`;
+        copyTextSafely(md, "Copied comparison pair.", this.contentEl?.ownerDocument);
+      });
+
+      const hasConstellation =
+        nb.source === "constellation" ||
+        Boolean(this.plugin?.app?.plugins?.plugins?.["taxonomy-constellation"]);
+      if (hasConstellation) {
         const focusBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm is-violet", text: "🌌 Inspect Edge" });
         focusBtn.type = "button";
         focusBtn.addEventListener("click", async () => {
@@ -36690,12 +38105,14 @@ function createResearchRadarViewClass({
     }
 
     resolveTargetMarkdownForAction(snap, activeFile) {
-      if (activeFile instanceof TFile && String(activeFile.extension || "").toLowerCase() === "md") {
+      if (activeFile instanceof TFile && String(activeFile.extension || "").toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(activeFile.path)) {
         return activeFile;
       }
       if (snap && snap.path) {
         const f = this.app?.vault?.getAbstractFileByPath?.(snap.path);
-        if (f instanceof TFile && String(f.extension || "").toLowerCase() === "md") return f;
+        if (f instanceof TFile && String(f.extension || "").toLowerCase() === "md" && !/\.excalidraw\.md$/i.test(f.path)) {
+          return f;
+        }
       }
       return null;
     }
@@ -48187,20 +49604,55 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!(file instanceof TFile)) return CommandCenterCore.computePaperRadarSnapshot(null);
     if (!this._radarDocCache) this._radarDocCache = new Map();
 
-    const ext = String(file.extension || "").toLowerCase();
-    let targetMd = ext === "md" ? file : null;
-    let sourcePdfPath = ext === "pdf" ? file.path : "";
-    let visualBookPath = "";
+    const taxonomy = this.resolveActiveTaxonomy();
+    const paletteSig = (taxonomy?.slots || [])
+      .map((s) => `${s.num}:${String(s.hex || "").toUpperCase()}`)
+      .join(",");
+
+    let workingFile = file;
+    let ext = String(workingFile.extension || "").toLowerCase();
+    let targetMd = ext === "md" && !/\.excalidraw\.md$/i.test(workingFile.path) ? workingFile : null;
+    let sourcePdfPath = ext === "pdf" ? workingFile.path : "";
+    let visualBookPath = /\.excalidraw\.md$/i.test(workingFile.path) ? workingFile.path : "";
+
+    // If an Excalidraw Visual Book is active, resolve back to its source paper note or PDF
+    if (/\.excalidraw\.md$/i.test(workingFile.path)) {
+      try {
+        const vbFm = this.app?.metadataCache?.getFileCache?.(workingFile)?.frontmatter || {};
+        const srcNoteRaw = String(vbFm.tpt_source_note || vbFm["source-note"] || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+        const srcPdfRaw = String(vbFm["source-pdf"] || vbFm.tpt_source_pdf || "").replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+        if (srcNoteRaw) {
+          const direct = this.app?.vault?.getAbstractFileByPath?.(srcNoteRaw);
+          if (direct instanceof TFile) targetMd = direct;
+          else if (typeof this.app?.metadataCache?.getFirstLinkpathDest === "function") {
+            const dest = this.app.metadataCache.getFirstLinkpathDest(srcNoteRaw, workingFile.path);
+            if (dest instanceof TFile && String(dest.extension || "").toLowerCase() === "md") targetMd = dest;
+          }
+        }
+        if (srcPdfRaw) {
+          sourcePdfPath = srcPdfRaw;
+          if (!targetMd) {
+            const pdfFile = this.app?.vault?.getAbstractFileByPath?.(srcPdfRaw);
+            if (pdfFile instanceof TFile && String(pdfFile.extension || "").toLowerCase() === "pdf") {
+              workingFile = pdfFile;
+              ext = "pdf";
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     // For a PDF, try locating its companion AI Taxonomy Summary note & Visual Book cleanly
-    if (ext === "pdf") {
+    if (ext === "pdf" && !targetMd) {
       try {
-        const pdfState = this.detectPdfTriageState(file);
+        const pdfState = this.detectPdfTriageState(workingFile);
         if (pdfState?.summaryFile instanceof TFile) targetMd = pdfState.summaryFile;
-        if (pdfState?.visualBookFile instanceof TFile) visualBookPath = pdfState.visualBookFile.path;
+        if (!visualBookPath && pdfState?.visualBookFile instanceof TFile) {
+          visualBookPath = pdfState.visualBookFile.path;
+        }
         if (!targetMd && Array.isArray(this._lastCorpusSaturationItems)) {
           const hit = this._lastCorpusSaturationItems.find(
-            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === file.path || it.sourcePdfPath === file.name)
+            (it) => it && it.sourcePdfPath && (it.sourcePdfPath === workingFile.path || it.sourcePdfPath === workingFile.name)
           );
           if (hit && hit.path) {
             const f = this.app?.vault?.getAbstractFileByPath?.(hit.path);
@@ -48210,9 +49662,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       } catch (_) {}
     }
 
-    const inspectFile = targetMd || file;
+    const inspectFile = targetMd || workingFile;
     const mtime = Number(inspectFile?.stat?.mtime || 0);
-    const cacheKey = `${inspectFile.path}|${mtime}`;
+    const cacheKey = `${inspectFile.path}|${mtime}|${paletteSig}`;
     let parsedDoc = !force ? this._radarDocCache.get(cacheKey) : null;
 
     if (!parsedDoc) {
@@ -48233,58 +49685,97 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
       const title = String(fm.title || inspectFile.basename || file.basename || "Untitled").trim();
       if (!sourcePdfPath && typeof fm["source-pdf"] === "string") {
-        sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").trim();
+        sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
       if (!visualBookPath && typeof fm.tpt_visual_book === "string") {
-        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").trim();
+        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
 
-      const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
-      const highlights = [];
+      const rawAuthors = fm.authors || fm.author || fm.creators || fm.creator;
+      const authors = Array.isArray(rawAuthors)
+        ? rawAuthors.map((a) => String(a || "").trim()).filter(Boolean)
+        : typeof rawAuthors === "string" && rawAuthors.trim()
+        ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
+        : [];
+      const year = String(fm.year || fm.publication_year || fm.published || fm.date || "").trim();
+      const publication = String(fm.publication || fm.journal || fm.venue || "").trim();
+      const doi = String(fm.doi || "").trim();
+      const thesis = String(fm.tpt_thesis || "").trim();
+      const methods = String(fm.tpt_methods || "").trim();
+      const openGaps = String(fm.tpt_open_gaps || "").trim();
+      let abstractText = String(fm.abstract || "").trim();
+      let auditHealth = String(fm.tpt_audit_health || "").trim();
+
+      let slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+      let highlights = [];
       let runHistory = [];
       let contentExcerpt = "";
       let hasSummaryMarkers = false;
+      let hasAiMarkers = false;
+      let triageOrigin = "none";
+      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
+      const zoteroGroupID = fm.zotero_group_id || fm["zotero-group-id"] || null;
+      let zoteroUri = String(fm.zotero_uri || fm["zotero-uri"] || "").trim();
+      if (!zoteroUri && zotKey && typeof CommandCenterCore.buildZoteroItemUri === "function") {
+        const prefix = zoteroGroupID != null && String(zoteroGroupID).trim() !== "" ? `groups/${zoteroGroupID}` : "library";
+        zoteroUri = CommandCenterCore.buildZoteroItemUri(prefix, zotKey, { action: "select" });
+      }
 
       if (targetMd instanceof TFile) {
         try {
           const content = await this.app.vault.cachedRead(targetMd);
           contentExcerpt = content.slice(0, 6000);
-          hasSummaryMarkers =
-            content.includes("TAXONOMY_TRIAGE_SUMMARY_START") ||
-            content.includes("[!tnt-") ||
-            content.includes("data-tnt-slot=");
 
-          const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
-          let cm;
-          while ((cm = calloutRe.exec(content)) !== null) {
-            const sn = cm[1];
-            const block = cm[2] || "";
-            const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
-            if (lineMatches.length) {
-              slotCounts[sn] += lineMatches.length;
-              for (const lm of lineMatches) {
-                if (highlights.length >= 40) break;
-                const qTxt = lm[1].trim();
-                const tail = lm[2] || "";
-                const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
-                highlights.push({
-                  slot: sn,
-                  pageLabel: pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "",
-                  text: qTxt,
-                });
+          if (!abstractText) {
+            const absM = /^##\s+Abstract\s*\n+((?:>?\s*[^\n#][^\n]*\n?){1,10})/im.exec(content);
+            if (absM) {
+              abstractText = absM[1].replace(/^>\s?/gm, "").replace(/\s+/g, " ").trim().slice(0, 1800);
+            }
+          }
+          if (!auditHealth) {
+            const audM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(content);
+            if (audM) auditHealth = audM[1];
+          }
+          // Only fall back to body-text Zotero/ZotFlow links when frontmatter lacks zotero-uri & zotero-key.
+          // Never infer zoteroGroupID from body prose (a Personal Library note may cite a Group Library paper).
+          if (!zoteroUri && !zotKey) {
+            const zUriM = /(zotero:\/\/(?:select|open-pdf)\/(?:library|groups\/[0-9]+)\/items\/[A-Z0-9]{8}[^\s)\]"']*)/i.exec(content);
+            if (zUriM) zoteroUri = zUriM[1];
+            else {
+              const zfAttM = /(obsidian:\/\/zotflow\?type=open-attachment[^\s)\]"']+)/i.exec(content);
+              if (zfAttM) zoteroUri = zfAttM[1];
+            }
+          }
+          if (!visualBookPath) {
+            const vbWikiM = /\[\[([^\]]*Visual Book[^\]]*\.excalidraw(?:\.md)?)(?:\|[^\]]*)?\]\]/i.exec(content);
+            if (vbWikiM) {
+              visualBookPath = vbWikiM[1].trim();
+            } else if (typeof this.resolveVisualBookPath === "function") {
+              const candidateVb = this.resolveVisualBookPath({ title: inspectFile.basename, citekey });
+              if (candidateVb?.fullPath) {
+                const vbFile = this.app?.vault?.getAbstractFileByPath?.(candidateVb.fullPath);
+                if (vbFile instanceof TFile) visualBookPath = vbFile.path;
+                else {
+                  const vbPdfPath = candidateVb.fullPath.replace(/\.excalidraw\.md$/i, ".pdf");
+                  const vbPdf = this.app?.vault?.getAbstractFileByPath?.(vbPdfPath);
+                  if (vbPdf instanceof TFile) visualBookPath = vbPdf.path;
+                }
               }
-            } else {
-              slotCounts[sn] += 1;
             }
           }
-          const inlineRe = /data-tnt-slot=["']([1-9])["'][^>]*>([^<]{8,300})</g;
-          let im;
-          while ((im = inlineRe.exec(content)) !== null) {
-            slotCounts[im[1]] += 1;
-            if (highlights.length < 40) {
-              highlights.push({ slot: im[1], pageLabel: "", text: im[2].trim() });
-            }
+
+          const signals =
+            typeof CommandCenterCore.extractRadarDocumentSignals === "function"
+              ? CommandCenterCore.extractRadarDocumentSignals(content, taxonomy)
+              : null;
+          if (signals) {
+            slotCounts = signals.slotCounts;
+            highlights = signals.highlights;
+            hasSummaryMarkers = signals.hasSummaryMarkers;
+            hasAiMarkers = signals.hasAiMarkers;
+            triageOrigin = signals.triageOrigin;
           }
+
           if (typeof CommandCenterCore.parseRunLedgerBlock === "function") {
             const parsedLedger = CommandCenterCore.parseRunLedgerBlock(content);
             if (Array.isArray(parsedLedger)) {
@@ -48301,18 +49792,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : typeof fm.tpt_lens_alignment === "string"
         ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
         : [];
-      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
       const readingTier = String(fm.tpt_reading_tier || "").trim();
-      const verifiedCount = Number(fm.tpt_verified_count || 0) || highlights.length;
+      const slotSum = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+      const verifiedCount = Number(fm.tpt_verified_count || 0) || Math.max(slotSum, highlights.length);
 
       parsedDoc = {
         id: inspectFile.path,
         key: citekey || zotKey || inspectFile.path,
         itemKey: zotKey,
         zoteroItemKey: zotKey,
+        zoteroGroupID,
+        zoteroUri,
         path: inspectFile.path,
         title,
         citekey,
+        authors,
+        year,
+        publication,
+        doi,
+        abstract: abstractText,
+        thesis,
+        methods,
+        openGaps,
+        auditHealth,
         fileKind: ext === "pdf" ? "pdf" : "markdown",
         readingTier,
         verifiedCount,
@@ -48322,10 +49824,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         tags,
         text: contentExcerpt,
         runHistory,
+        hasAiMarkers,
+        triageOrigin,
         isTriaged: Boolean(
           readingTier ||
             verifiedCount > 0 ||
-            Object.values(slotCounts).some((n) => n > 0) ||
+            slotSum > 0 ||
             runHistory.length > 0 ||
             hasSummaryMarkers
         ),
@@ -48354,11 +49858,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     } catch (_) {}
 
-    const taxonomy = this.resolveActiveTaxonomy();
     const activeObjectives = CommandCenterCore.normalizeCommandCenterObjectives(
       this.settings?.researchProfiles || []
     );
     const corpusItems = Array.isArray(this._lastCorpusSaturationItems) ? this._lastCorpusSaturationItems : [];
+    const notebookLMLedger =
+      typeof this.getActiveNotebookLMLedger === "function" ? this.getActiveNotebookLMLedger() : null;
 
     return CommandCenterCore.computePaperRadarSnapshot(parsedDoc, {
       corpusItems,
@@ -48367,6 +49872,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       taxonomy,
       runHistory: parsedDoc.runHistory,
       maxNeighbors: 5,
+      notebookLMLedger,
     });
   }
 
@@ -48421,11 +49927,92 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       }
     }
-    if (nb.itemKey && typeof window !== "undefined" && typeof window.open === "function") {
-      window.open(`zotero://select/library/items/${nb.itemKey}`, "_blank");
+    if (nb.zoteroUri && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(nb.zoteroUri, "_blank");
       return true;
     }
+    if (nb.itemKey && typeof window !== "undefined" && typeof window.open === "function") {
+      const prefix = nb.zoteroGroupID != null && String(nb.zoteroGroupID).trim() !== "" ? `groups/${nb.zoteroGroupID}` : "library";
+      const uri =
+        typeof CommandCenterCore.buildZoteroItemUri === "function"
+          ? CommandCenterCore.buildZoteroItemUri(prefix, nb.itemKey, { action: "select" })
+          : `zotero://select/${prefix}/items/${nb.itemKey}`;
+      if (uri) {
+        window.open(uri, "_blank");
+        return true;
+      }
+    }
     new Notice(`Could not locate vault note for ${nb.label || nb.title || "neighbor"}.`);
+    return false;
+  }
+
+  async jumpToRadarQuote(file, quoteObj) {
+    if (!quoteObj) return false;
+    const linkUrl = String(quoteObj.linkUrl || "").trim();
+    if (/^(?:zotero|obsidian):\/\//i.test(linkUrl) && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(linkUrl, "_blank");
+      return true;
+    }
+    if (/^\[\[[^\]]+\]\]$/.test(linkUrl) && typeof this.app?.workspace?.openLinkText === "function") {
+      const inner = linkUrl.slice(2, -2);
+      await this.app.workspace.openLinkText(inner, file instanceof TFile ? file.path : "", true);
+      return true;
+    }
+    if (!(file instanceof TFile) || String(file.extension || "").toLowerCase() !== "md") {
+      new Notice("No source Markdown note available for this quote.");
+      return false;
+    }
+    const ws = this.app?.workspace;
+    let leaf = null;
+    if (ws && typeof ws.getLeaf === "function") {
+      leaf = ws.getLeaf(false) || ws.getLeaf("tab");
+      if (leaf && typeof leaf.openFile === "function") {
+        await leaf.openFile(file);
+      }
+    }
+    const needle = String(quoteObj.text || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 28);
+    if (needle && this.app?.vault?.cachedRead) {
+      try {
+        const content = await this.app.vault.cachedRead(file);
+        const lines = content.split(/\r?\n/);
+        const lineIdx = lines.findIndex((ln) => ln.replace(/\s+/g, " ").toLowerCase().includes(needle));
+        const editor = leaf?.view?.editor || null;
+        if (lineIdx >= 0 && editor && typeof editor.setCursor === "function") {
+          editor.setCursor({ line: lineIdx, ch: 0 });
+          if (typeof editor.scrollIntoView === "function") {
+            editor.scrollIntoView({ from: { line: lineIdx, ch: 0 }, to: { line: lineIdx, ch: 0 } }, true);
+          }
+          return true;
+        }
+      } catch (_) {}
+    }
+    return true;
+  }
+
+  async openRadarSourcePdfOrZotero(snap, activeFile = null) {
+    const pdfPath = String((snap && snap.sourcePdfPath) || "").trim();
+    if (pdfPath) {
+      let pdfFile = this.app?.vault?.getAbstractFileByPath?.(pdfPath);
+      if (!(pdfFile instanceof TFile) && typeof this.app?.metadataCache?.getFirstLinkpathDest === "function") {
+        pdfFile = this.app.metadataCache.getFirstLinkpathDest(pdfPath, activeFile instanceof TFile ? activeFile.path : "");
+      }
+      if (pdfFile instanceof TFile) {
+        const ws = this.app?.workspace;
+        if (ws && typeof ws.getLeaf === "function") {
+          const leaf = ws.getLeaf("tab");
+          if (leaf && typeof leaf.openFile === "function") {
+            await leaf.openFile(pdfFile);
+            return true;
+          }
+        }
+      }
+    }
+    const zUri = String((snap && snap.zoteroUri) || "").trim();
+    if (zUri && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(zUri, "_blank");
+      return true;
+    }
+    new Notice("No linked Source PDF or Zotero item URI found for this paper.");
     return false;
   }
 
@@ -48757,20 +50344,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     let tier2Count = 0;
     let tier3Count = 0;
 
+    const activeTax = typeof this.resolveActiveTaxonomy === "function" ? this.resolveActiveTaxonomy() : null;
     for (const f of files) {
       if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
       if (/(?:^|\/)_archive\//i.test(f.path)) continue;
       const cache = this.app.metadataCache?.getFileCache?.(f) || null;
       const fm = cache?.frontmatter || null;
+      const hasPaperFm = Boolean(fm && (fm["zotero-key"] || fm.zotero_key || fm.citekey || fm.citationKey || fm["citation-key"]));
       const isTriagedNote = Boolean(
         (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
           (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
-          /AI Taxonomy Summary$/i.test(f.basename || "")
+          /AI Taxonomy Summary$/i.test(f.basename || "") ||
+          hasPaperFm
       );
       if (!isTriagedNote) continue;
       if (items.length >= 250) break;
       try {
         const txt = await this.app.vault.cachedRead(f);
+        const isActuallyAnnotated = Boolean(
+          (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
+            (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
+            /AI Taxonomy Summary$/i.test(f.basename || "") ||
+            /\[!zotflow-highlight-|\[!tnt-[1-9]|data-tnt-ai=|data-tnt-slot=|<mark\b[^>]*\bhl-|<span\b[^>]*\bstyle=["'][^"']*(?:background-color|(?<![a-z-])color\s*:)|<u\b[^>]*\bstyle=["'][^"']*text-decoration-color\s*:/i.test(txt)
+        );
+        if (!isActuallyAnnotated) continue;
+
         const quotes = [];
         const qRe = /^>\s*-\s*[“"]([^”"\n]{15,320})[”"]/gm;
         let m;
@@ -48778,36 +50376,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           quotes.push(m[1]);
         }
 
-        // Count per-slot coding passages from [!tnt-1..9] callout quote lines & inline data-tnt-slot spans
-        const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
-        const highlights = [];
+        // Count per-slot coding passages via unified Radar extractor (supports [!tnt-], ZotFlow, inline marks)
+        const signals =
+          typeof CommandCenterCore.extractRadarDocumentSignals === "function"
+            ? CommandCenterCore.extractRadarDocumentSignals(txt, activeTax)
+            : null;
+        const slotCounts = signals
+          ? signals.slotCounts
+          : { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+        const highlights = signals ? signals.highlights : [];
         const slot2Quotes = [];
         const slot7Quotes = [];
-        const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>[^\n]*\n?)*)/gm;
-        let cm;
-        while ((cm = calloutRe.exec(txt)) !== null) {
-          const sn = cm[1];
-          const block = cm[2] || "";
-          const lineMatches = [...block.matchAll(/^>\s*-\s*[“"]([^”"\n]{10,450})[”"]([^\n]*)/gm)];
-          if (lineMatches.length) {
-            slotCounts[sn] += lineMatches.length;
-            for (const lm of lineMatches) {
-              const qTxt = lm[1].trim();
-              const tail = lm[2] || "";
-              const pgM = /(?:\|\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]\]|\[\s*pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\]|\bpp?\.?\s*([0-9ivxlcdm]+)\b)/i.exec(tail);
-              const pageLabel = pgM ? String(pgM[1] || pgM[2] || pgM[3] || "").trim() : "";
-              highlights.push({ slot: sn, pageLabel, text: qTxt });
-              if (sn === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: pageLabel, quote: qTxt });
-              if (sn === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: pageLabel, quote: qTxt });
-            }
-          } else {
-            slotCounts[sn] += 1;
-          }
-        }
-        const inlineRe = /data-tnt-slot=["']([1-9])["']/g;
-        let im;
-        while ((im = inlineRe.exec(txt)) !== null) {
-          slotCounts[im[1]] += 1;
+        for (const h of highlights) {
+          if (h.slot === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: h.pageLabel || "", quote: h.text });
+          if (h.slot === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: h.pageLabel || "", quote: h.text });
         }
 
         const readingTier = String((fm && fm.tpt_reading_tier) || "");
@@ -48857,11 +50439,26 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
           : [];
         const thesis = String((fm && fm.tpt_thesis) || "").trim();
+        const methods = String((fm && fm.tpt_methods) || "").trim();
+        const openGaps = String((fm && fm.tpt_open_gaps) || "").trim();
+        const fmLenses =
+          fm && Array.isArray(fm.tpt_lens_alignment)
+            ? fm.tpt_lens_alignment.map((x) => String(x || "").trim()).filter(Boolean)
+            : fm && typeof fm.tpt_lens_alignment === "string"
+            ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+            : [];
+        const zoteroItemKey = String((fm && (fm.zotero_key || fm["zotero-key"])) || "").trim();
+        const sourcePdfPath =
+          fm && typeof fm["source-pdf"] === "string"
+            ? fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim()
+            : "";
         const folderPath = f.parent && f.parent.path && f.parent.path !== "/" ? f.parent.path : "";
 
         items.push({
           id: f.path,
           itemKey: rawCitekey ? `@${rawCitekey}` : f.path,
+          zoteroItemKey,
+          sourcePdfPath,
           path: f.path,
           folderPath,
           fileName: f.name,
@@ -48870,6 +50467,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           year: pubYear,
           authors: authorsList,
           thesis,
+          methods,
+          openGaps,
+          lenses: fmLenses,
           frontmatter: fm,
           readingTier,
           tags: fileTags,
