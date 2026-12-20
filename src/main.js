@@ -12977,8 +12977,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const assets = Array.isArray(cachedAssets) ? cachedAssets : await this.scanVaultResearchAssets();
     const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
     const scannedNotes = [];
-    const MAX_GENERAL_SCAN = 2500;
+    const MAX_GENERAL_SCAN = 10000;
     let generalScanned = 0;
+    let filesCheckedCount = 0;
     let totalEligibleNotes = 0;
     let truncated = false;
 
@@ -12993,11 +12994,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         /AI Taxonomy Summary$/i.test(f.basename || "");
       let content = "";
       if (looksRelevant) {
+        filesCheckedCount++;
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
       } else if (generalScanned < MAX_GENERAL_SCAN) {
         generalScanned++;
+        filesCheckedCount++;
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
@@ -13029,16 +13032,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       }
 
-      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID.
-      // Never infer isGroup from body prose, or mixed Personal + Group citation notes get falsely rewritten!
-      const libIdRaw = String(fm["library-id"] || fm.libraryID || fm.zotero_group_id || fm.group_id || "").trim();
+      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID
+      // (zotero_group_id / group_id / zotero_library_type: "group" / /groups/<id> URL).
+      // Never infer Group membership from ZotFlow's bare numeric `library-id` (which holds the Personal User ID!)
+      // or from body prose (which can legitimately cite both Group and Personal papers).
       const fmZotUrl = String(fm["zotero-url"] || fm.zotero_uri || fm.zoteroUrl || "").trim();
       const fmGrpM = /\/groups\/(\d+)\b/i.exec(fmZotUrl);
-      const explicitGroupId = fmGrpM
-        ? fmGrpM[1]
-        : libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && String(fm.zotero_library_type || fm.library_type || "").toLowerCase() !== "user"
-        ? libIdRaw
-        : "";
+      const explicitGrpField = String(fm.zotero_group_id || fm.group_id || fm.groupID || "").trim();
+      const libType = String(fm.zotero_library_type || fm.library_type || "").trim().toLowerCase();
+      const libIdRaw = String(fm["library-id"] || fm.libraryID || "").trim();
+      let explicitGroupId = "";
+      if (fmGrpM) {
+        explicitGroupId = fmGrpM[1];
+      } else if (/^\d+$/.test(explicitGrpField) && explicitGrpField !== "0" && explicitGrpField !== "1") {
+        explicitGroupId = explicitGrpField;
+      } else if (libType === "group" && /^\d+$/.test(libIdRaw) && libIdRaw !== "0" && libIdRaw !== "1") {
+        explicitGroupId = libIdRaw;
+      }
+      // Extra guard: if the note explicitly embeds zotero.org/users/<id> matching that ID, it is a Personal User ID, not a Group!
+      if (explicitGroupId && new RegExp(`zotero\\.org(?:/|%2F)users(?:/|%2F)${explicitGroupId}\\b`, "i").test(content)) {
+        explicitGroupId = "";
+      }
       const isGroup = Boolean(explicitGroupId);
 
       scannedNotes.push({
@@ -13103,6 +13117,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       driftedObjectives,
       registryPlugins: this.getDetectedSuitePlugins(),
       scanMeta: {
+        filesCheckedCount,
         scannedNotesCount: scannedNotes.length,
         totalNotesCount: totalEligibleNotes,
         truncated,

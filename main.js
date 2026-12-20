@@ -27255,17 +27255,20 @@ const ResearcherCommandCenterCore = (() => {
       const reason = dObj.missingFile
         ? `Linked objective file missing (${dObj.filePath || dObj.notePath || "unknown path"})`
         : "Saved settings differ from linked objective note on disk";
+      const fileHint = String(dObj.filePath || dObj.notePath || "").trim();
       addIssue({
         id: `obj_${fnv1aHash(oid)}`,
         category: "objective_drift",
         severity: "warn",
         targetId: oid,
         targetLabel: label,
-        path: String(dObj.filePath || dObj.notePath || ""),
+        path: fileHint,
         itemID: dObj.itemID || null,
         preview: {
           autoRepairable: false,
-          detail: reason,
+          detail: fileHint
+            ? `Linked note: ${fileHint} — open Drifted Objectives to sync or reload`
+            : "Open Drifted Objectives to save settings to note or reload from disk",
         },
         message: `${label}: ${reason}`,
         repairAction: "inspect_objective_drift",
@@ -27293,6 +27296,7 @@ const ResearcherCommandCenterCore = (() => {
     }
 
     const normScanMeta = {
+      filesCheckedCount: safeNum(scanMeta && scanMeta.filesCheckedCount, safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length)),
       scannedNotesCount: safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length),
       totalNotesCount: safeNum(scanMeta && scanMeta.totalNotesCount, noteList.length),
       scannedAssetsCount: assetList.length,
@@ -29530,8 +29534,10 @@ function createCommandCenterViewClass(deps) {
       safety.createEl("code", { text: "_Archive/" });
       safety.createSpan({ text: " while preserving Obsidian wiki-links." });
       if (audit && audit.scanMeta) {
-        const scopeText = ` · Scanned ${audit.scanMeta.scannedNotesCount} note(s) & ${audit.scanMeta.scannedAssetsCount} asset(s)${
-          audit.scanMeta.truncated ? ` (general scan capped at ${audit.scanMeta.scannedNotesCount}/${audit.scanMeta.totalNotesCount})` : ""
+        const checked = audit.scanMeta.filesCheckedCount || audit.scanMeta.scannedNotesCount || 0;
+        const total = audit.scanMeta.totalNotesCount || checked;
+        const scopeText = ` · Audited ${checked.toLocaleString()}/${total.toLocaleString()} vault note(s) (${audit.scanMeta.scannedNotesCount} Zotero/triage) & ${audit.scanMeta.scannedAssetsCount} asset(s)${
+          audit.scanMeta.truncated ? " (capped)" : ""
         }.`;
         safety.createSpan({ cls: "tpt-cc-muted", text: scopeText });
       }
@@ -29848,10 +29854,14 @@ function createCommandCenterViewClass(deps) {
             const detailMsg = String(item.message || "").startsWith(`${labelText}: `)
               ? String(item.message || "").slice(labelText.length + 2)
               : String(item.message || "");
-            if (detailMsg) {
+            const suppressDuplicateSub =
+              item.category === "superseded_clutter" && item.preview?.detail && String(item.preview.detail).startsWith("Superseded by ");
+            if (detailMsg && !suppressDuplicateSub) {
               row.createDiv({ cls: "tpt-cc-muted tpt-cc-handyman-row-msg", text: detailMsg });
             }
-            this.renderDryRunPreview(row, item);
+            if (!(item.preview?.detail && item.preview.detail === detailMsg)) {
+              this.renderDryRunPreview(row, item);
+            }
           }
           if (filteredItems.length > 500) {
             listWrap.createDiv({
@@ -49608,8 +49618,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const assets = Array.isArray(cachedAssets) ? cachedAssets : await this.scanVaultResearchAssets();
     const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
     const scannedNotes = [];
-    const MAX_GENERAL_SCAN = 2500;
+    const MAX_GENERAL_SCAN = 10000;
     let generalScanned = 0;
+    let filesCheckedCount = 0;
     let totalEligibleNotes = 0;
     let truncated = false;
 
@@ -49624,11 +49635,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         /AI Taxonomy Summary$/i.test(f.basename || "");
       let content = "";
       if (looksRelevant) {
+        filesCheckedCount++;
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
       } else if (generalScanned < MAX_GENERAL_SCAN) {
         generalScanned++;
+        filesCheckedCount++;
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
@@ -49660,16 +49673,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       }
 
-      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID.
-      // Never infer isGroup from body prose, or mixed Personal + Group citation notes get falsely rewritten!
-      const libIdRaw = String(fm["library-id"] || fm.libraryID || fm.zotero_group_id || fm.group_id || "").trim();
+      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID
+      // (zotero_group_id / group_id / zotero_library_type: "group" / /groups/<id> URL).
+      // Never infer Group membership from ZotFlow's bare numeric `library-id` (which holds the Personal User ID!)
+      // or from body prose (which can legitimately cite both Group and Personal papers).
       const fmZotUrl = String(fm["zotero-url"] || fm.zotero_uri || fm.zoteroUrl || "").trim();
       const fmGrpM = /\/groups\/(\d+)\b/i.exec(fmZotUrl);
-      const explicitGroupId = fmGrpM
-        ? fmGrpM[1]
-        : libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && String(fm.zotero_library_type || fm.library_type || "").toLowerCase() !== "user"
-        ? libIdRaw
-        : "";
+      const explicitGrpField = String(fm.zotero_group_id || fm.group_id || fm.groupID || "").trim();
+      const libType = String(fm.zotero_library_type || fm.library_type || "").trim().toLowerCase();
+      const libIdRaw = String(fm["library-id"] || fm.libraryID || "").trim();
+      let explicitGroupId = "";
+      if (fmGrpM) {
+        explicitGroupId = fmGrpM[1];
+      } else if (/^\d+$/.test(explicitGrpField) && explicitGrpField !== "0" && explicitGrpField !== "1") {
+        explicitGroupId = explicitGrpField;
+      } else if (libType === "group" && /^\d+$/.test(libIdRaw) && libIdRaw !== "0" && libIdRaw !== "1") {
+        explicitGroupId = libIdRaw;
+      }
+      // Extra guard: if the note explicitly embeds zotero.org/users/<id> matching that ID, it is a Personal User ID, not a Group!
+      if (explicitGroupId && new RegExp(`zotero\\.org(?:/|%2F)users(?:/|%2F)${explicitGroupId}\\b`, "i").test(content)) {
+        explicitGroupId = "";
+      }
       const isGroup = Boolean(explicitGroupId);
 
       scannedNotes.push({
@@ -49734,6 +49758,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       driftedObjectives,
       registryPlugins: this.getDetectedSuitePlugins(),
       scanMeta: {
+        filesCheckedCount,
         scannedNotesCount: scannedNotes.length,
         totalNotesCount: totalEligibleNotes,
         truncated,
