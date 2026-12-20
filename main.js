@@ -17371,6 +17371,20 @@ const ResearcherCommandCenterCore = (() => {
       ],
       quickTip: "Mark your packet synced in the ledger only after uploading or pasting it into Google NotebookLM.",
     },
+    handyman: {
+      id: "handyman",
+      title: "Handyman's Workbench",
+      kicker: "SUITE DIAGNOSTICS & SAFE REPAIRS",
+      accent: "#f59e0b",
+      summary: "Dry-run diagnostic sweep with exact before/after previews and non-destructive 1-click repairs across triaged notes, zotero:// links, YAML metadata, Visual Books, Objectives, and superseded duplicates.",
+      guideHeadline: "Plumb & Square Workspace Maintenance",
+      guideCards: [
+        { title: "Repairs vs. Cleanup Split", desc: "Separates real structural issues (broken links, palette drift, missing metadata) from reclaimable duplicates and protected hand-edited Visual Books." },
+        { title: "Dry-Run Before/After Diffs", desc: "Inspect exact link rewrites, YAML patches, and 9-slot palette diffs with per-item checkboxes before writing a single byte." },
+        { title: "Non-Destructive Guardrails", desc: "Never deletes parent PDFs, manual annotations, or prose — archiving moves superseded outputs to _Archive/ while preserving wiki-links." },
+      ],
+      quickTip: "Click 🔧 Handyman in the Command Center top bar from any tab to run a live workspace sweep, or copy a clean Markdown diagnostic report from the footer.",
+    },
   };
 
   function renderTabBentoBannerSVG(tabId, { theme = "dark", variant = "banner" } = {}) {
@@ -17501,6 +17515,33 @@ const ResearcherCommandCenterCore = (() => {
         parts.push(`<circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#f472b6" stroke-width="3" stroke-dasharray="16 32"/>`);
         parts.push(`<rect x="65" y="33" width="73" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
         parts.push(`<path d="M72 49 L85 41 L98 45 L112 38 L130 40" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else if (id === "handyman") {
+        // Handyman Bento SVG: left pegboard + warm amber wrench & square ticks, vertical amber accent bar, top-right emerald bubble spirit level, bottom-right diagnostic checklist
+        parts.push(`<rect x="6" y="6" width="60" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.65"/>`);
+        // Subtle pegboard holes
+        for (let py = 13; py <= 49; py += 12) {
+          for (let px = 14; px <= 58; px += 11) {
+            parts.push(`<circle cx="${px}" cy="${py}" r="1.15" fill="${muted}" opacity="0.28"/>`);
+          }
+        }
+        // Corner carpenter's square mark
+        parts.push(`<path d="M12 49 L12 37 M12 49 L26 49" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>`);
+        // Stylized amber wrench silhouette (box-end ring + open jaw aligned cleanly at 45°)
+        parts.push(`<path d="M23.5 41.5 L42 23" stroke="${acc}" stroke-width="4.2" stroke-linecap="round"/>`);
+        parts.push(`<circle cx="22" cy="43" r="4.2" fill="${acc}"/><circle cx="22" cy="43" r="1.8" fill="${cell}"/>`);
+        parts.push(`<circle cx="45" cy="20" r="6.6" fill="${acc}"/>`);
+        parts.push(`<rect x="44" y="17.2" width="7.5" height="5.4" rx="1" transform="rotate(-45 45 20)" fill="${cell}"/>`);
+        // Vertical amber accent rule
+        parts.push(`<line x1="70" y1="10" x2="70" y2="52" stroke="${acc}" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>`);
+        // Top-right tile: Glowing emerald spirit-level vial ("plumb & square")
+        parts.push(`<rect x="74" y="6" width="64" height="23" rx="6" fill="${cell2}" stroke="#34d399" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="81" y="13" width="50" height="9" rx="4.5" fill="#10b981" opacity="0.2" stroke="#34d399" stroke-width="1"/>`);
+        parts.push(`<line x1="99" y1="13.5" x2="99" y2="21.5" stroke="${acc}" stroke-width="1" opacity="0.85"/><line x1="113" y1="13.5" x2="113" y2="21.5" stroke="${acc}" stroke-width="1" opacity="0.85"/>`);
+        parts.push(`<rect x="101.5" y="15" width="9" height="5" rx="2.5" fill="#34d399"/>`);
+        // Bottom-right tile: Diagnostic checklist with emerald ticks & amber indicator
+        parts.push(`<rect x="74" y="33" width="64" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="83" cy="40.5" r="2.4" fill="#34d399"/><rect x="89" y="38.8" width="28" height="3.4" rx="1.7" fill="${fg}" opacity="0.8"/><rect x="121" y="38.8" width="11" height="3.4" rx="1.7" fill="#34d399" opacity="0.5"/>`);
+        parts.push(`<circle cx="83" cy="48.5" r="2.4" fill="${acc}"/><rect x="89" y="46.8" width="23" height="3.4" rx="1.7" fill="${muted}" opacity="0.75"/><rect x="116" y="46.8" width="16" height="3.4" rx="1.7" fill="${acc}" opacity="0.45"/>`);
       } else {
         parts.push(`<rect x="6" y="6" width="46" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
         parts.push(`<rect x="12" y="13" width="26" height="4" rx="2" fill="${acc}"/><rect x="12" y="21" width="34" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="28" width="28" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="39" width="32" height="9" rx="4" fill="#fbbf24" opacity="0.2" stroke="${acc}" stroke-width="0.8"/>`);
@@ -26784,15 +26825,131 @@ const ResearcherCommandCenterCore = (() => {
     };
   }
 
+  const HANDYMAN_CATEGORIES = [
+    {
+      id: "broken_zotero_uri",
+      tier: "repair",
+      icon: "🔗",
+      obsidianTitle: "Malformed zotero:// & Loopback URIs",
+      zoteroTitle: "Group / Personal zotero:// URI Mismatches",
+      desc: "Detects raw IPv4 loopback (:23119), empty item/group paths, or Group-scoped notes still pointing at personal library URIs.",
+    },
+    {
+      id: "palette_drift",
+      tier: "repair",
+      icon: "🎨",
+      obsidianTitle: "Cross-Suite 9-Color Palette Drift",
+      zoteroTitle: "Cross-Suite 9-Color Palette Drift",
+      desc: "Detects installed Researcher Suite companion plugins whose 9-slot color taxonomy differs from your active canonical palette.",
+    },
+    {
+      id: "missing_triage_frontmatter",
+      tier: "repair",
+      icon: "📋",
+      obsidianTitle: "Missing Legacy Triage YAML Frontmatter",
+      zoteroTitle: "Legacy #ai-summary Missing Run Ledger",
+      desc: "Safely backfills missing tpt_reading_tier / tpt_verified_count frontmatter (Obsidian) or tpt-run-v1 ledger blocks (Zotero) without touching prose.",
+    },
+    {
+      id: "orphan_summary_callout",
+      tier: "repair",
+      icon: "📄",
+      obsidianTitle: "Missing Source PDFs & Summary Markers",
+      zoteroTitle: "Malformed Summary Blocks",
+      desc: "Flags triaged notes whose linked source-pdf target moved/missing, or whose summary callout markers are unbalanced or duplicated.",
+    },
+    {
+      id: "objective_drift",
+      tier: "repair",
+      icon: "🎯",
+      obsidianTitle: "Drifted / Unsynced Objective Notes",
+      zoteroTitle: "Drifted / Unsynced Objective Notes",
+      desc: "Surfaces active Research Objectives whose linked Markdown/Zotero note drifted from saved settings or was moved/renamed.",
+    },
+    {
+      id: "stale_visual_book_hash",
+      tier: "repair",
+      icon: "🖼️",
+      obsidianTitle: "Outdated Visual Books (Objective Version)",
+      zoteroTitle: "Outdated Visual Boards (Objective Version)",
+      desc: "Visual outputs generated under an older Research Objective version or lagging source hash.",
+    },
+    {
+      id: "superseded_clutter",
+      tier: "cleanup",
+      icon: "🧹",
+      obsidianTitle: "Superseded Duplicate Assets",
+      zoteroTitle: "Superseded Duplicate Outputs",
+      desc: "Older iterations superseded by a newer output for the same parent study. Safely archive to _Archive/ or move to Trash to reclaim space.",
+    },
+    {
+      id: "protected_edited_visual",
+      tier: "info",
+      icon: "🛡️",
+      obsidianTitle: "Hand-Edited Visual Books (Protected)",
+      zoteroTitle: "Hand-Edited Visual Boards (Protected)",
+      desc: "Excalidraw Visual Books you intentionally edited by hand — protected by the tpt_generated_hash guard so future runs will never overwrite them.",
+    },
+  ];
+
+  function extractZoteroUriRepairPreview(text, { isGroup = false, groupId = "", maxSamples = 4 } = {}) {
+    const s = String(text || "");
+    const gid = String(groupId || "").replace(/[^0-9]/g, "");
+    const samples = [];
+    const seen = new Set();
+    const pushSample = (before, after) => {
+      const key = `${before}=>${after}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (samples.length < maxSamples) samples.push({ before, after });
+    };
+
+    let m;
+    const reLoop = /http:\/\/127\.0\.0\.1[:]23119\b/gi;
+    while ((m = reLoop.exec(s)) !== null) {
+      pushSample(m[0], "http://localhost:23119");
+    }
+    if (isGroup && gid) {
+      const rePers = /\bzotero:\/\/(open-pdf|select)\/library\/items\/([A-Z0-9]{8})\b/gi;
+      while ((m = rePers.exec(s)) !== null) {
+        pushSample(m[0], `zotero://${m[1].toLowerCase()}/groups/${gid}/items/${m[2].toUpperCase()}`);
+      }
+    } else if (!isGroup) {
+      const reEmpty = /\bzotero:\/\/(open-pdf|select)\/groups\/+\/items\/([A-Z0-9]{8})\b/gi;
+      while ((m = reEmpty.exec(s)) !== null) {
+        pushSample(m[0], `zotero://${m[1].toLowerCase()}/library/items/${m[2].toUpperCase()}`);
+      }
+    }
+    const res = repairBrokenZoteroUrisInText(s, { isGroup, groupId: gid });
+    return {
+      samples,
+      fixableCount: res.fixedCount,
+      autoRepairable: res.changed,
+    };
+  }
+
+  function safeNonEmptyAssetLabel(obj, fallback = "Unnamed item") {
+    if (!obj || typeof obj !== "object") return fallback;
+    const pathBase = String(obj.path || "").split("/").filter(Boolean).pop() || "";
+    const candidates = [obj.fileName, obj.title, pathBase, obj.name, obj.id, obj.itemKey];
+    for (const c of candidates) {
+      const cleaned = String(c || "").trim();
+      if (cleaned) return cleaned;
+    }
+    return fallback;
+  }
+
   /**
-   * Pure-JS Handyman's Workbench Diagnostic Auditor.
+   * Pure-JS Handyman's Workbench Diagnostic Auditor (V2).
    * Categorizes actionable issues across:
-   * - `broken_zotero_uri`
-   * - `stale_visual_book_hash`
-   * - `missing_triage_frontmatter`
-   * - `palette_drift`
-   * - `superseded_clutter`
-   * - `orphan_summary_callout`
+   * - `broken_zotero_uri` (tier: repair)
+   * - `palette_drift` (tier: repair)
+   * - `missing_triage_frontmatter` (tier: repair)
+   * - `orphan_summary_callout` (tier: repair)
+   * - `objective_drift` (tier: repair)
+   * - `stale_visual_book_hash` (tier: repair)
+   * - `superseded_clutter` (tier: cleanup)
+   * - `protected_edited_visual` (tier: info)
    */
   function runSuiteDiagnosticAudit({
     notes = [],
@@ -26800,9 +26957,11 @@ const ResearcherCommandCenterCore = (() => {
     canonicalSlots = null,
     peerPalettes = [],
     currentObjectives = [],
+    driftedObjectives = [],
     registryPlugins = [],
     defaultIsGroup = false,
     defaultGroupId = "",
+    scanMeta = null,
   } = {}) {
     const byCategory = {
       broken_zotero_uri: [],
@@ -26811,25 +26970,29 @@ const ResearcherCommandCenterCore = (() => {
       palette_drift: [],
       superseded_clutter: [],
       orphan_summary_callout: [],
+      objective_drift: [],
+      protected_edited_visual: [],
     };
+    const tierByCategory = {};
+    for (const c of HANDYMAN_CATEGORIES) tierByCategory[c.id] = c.tier;
+
     const issues = [];
     const addIssue = (issue) => {
-      if (!byCategory[issue.category]) byCategory[issue.category] = [];
-      byCategory[issue.category].push(issue);
-      issues.push(issue);
+      const cat = issue.category;
+      const enriched = Object.assign({ tier: tierByCategory[cat] || "repair" }, issue);
+      if (!byCategory[cat]) byCategory[cat] = [];
+      byCategory[cat].push(enriched);
+      issues.push(enriched);
     };
 
-    const activeObjById = new Map(
-      normalizeCommandCenterObjectives(currentObjectives)
-        .filter((o) => !o.archived)
-        .map((o) => [o.id, o])
-    );
+    const normObjectives = normalizeCommandCenterObjectives(currentObjectives);
+    const activeObjById = new Map(normObjectives.filter((o) => !o.archived).map((o) => [o.id, o]));
 
     // 1. Scan notes for broken zotero:// URIs, missing frontmatter/ledger, and orphan summary callouts
     const noteList = Array.isArray(notes) ? notes.filter((n) => n && typeof n === "object") : [];
     for (const note of noteList) {
       const refId = String(note.id || note.path || note.itemKey || note.title || "note").trim();
-      const label = String(note.title || note.path || note.fileName || refId).trim();
+      const label = safeNonEmptyAssetLabel(note, refId || "Untitled note");
       const content = String(note.content || note.text || note.html || "");
       const fm = note.frontmatter && typeof note.frontmatter === "object" ? note.frontmatter : {};
       const isGroup = note.isGroup !== undefined ? Boolean(note.isGroup) : Boolean(defaultIsGroup);
@@ -26857,6 +27020,7 @@ const ResearcherCommandCenterCore = (() => {
           : badLoopback
           ? "Uses raw IPv4 loopback (:23119) instead of http://localhost:23119"
           : "Malformed zotero:// deep-link URI";
+        const uriPreview = extractZoteroUriRepairPreview(content, { isGroup, groupId });
         addIssue({
           id: `uri_${fnv1aHash(refId)}`,
           category: "broken_zotero_uri",
@@ -26865,6 +27029,9 @@ const ResearcherCommandCenterCore = (() => {
           targetLabel: label,
           path: String(note.path || ""),
           itemID: note.itemID || null,
+          isGroup,
+          groupId,
+          preview: uriPreview,
           message: `${label}: ${reason}`,
           repairAction: "repair_zotero_uri",
         });
@@ -26883,10 +27050,14 @@ const ResearcherCommandCenterCore = (() => {
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,
             category: "missing_triage_frontmatter",
-            severity: "info",
+            severity: "warn",
             targetId: refId,
             targetLabel: label,
             itemID: note.itemID || null,
+            preview: {
+              autoRepairable: true,
+              addSummary: "Appends non-destructive <!-- TPT_RUN_LEDGER_V1 --> metadata block",
+            },
             message: `${label}: Legacy #ai-summary note missing tpt-run-v1 provenance ledger block`,
             repairAction: "backfill_zotero_ledger",
           });
@@ -26896,21 +27067,26 @@ const ResearcherCommandCenterCore = (() => {
         const missingCount = fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "";
         if (missingTier || missingCount) {
           const missingFields = [missingTier ? "tpt_reading_tier" : "", missingCount ? "tpt_verified_count" : ""].filter(Boolean);
+          const derived = deriveBackfillTriageFrontmatter(content, fm, { taxonomy: canonicalSlots });
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,
             category: "missing_triage_frontmatter",
-            severity: "info",
+            severity: "warn",
             targetId: refId,
             targetLabel: label,
             path: String(note.path || ""),
             missingFields,
+            preview: {
+              autoRepairable: derived.needsBackfill,
+              patch: derived.patch,
+            },
             message: `${label}: Legacy triaged note missing YAML ${missingFields.join(" & ")}`,
             repairAction: "backfill_frontmatter",
           });
         }
       }
 
-      // Check 1C: Orphan or broken summary callout markers
+      // Check 1C: Orphan or broken summary callout markers / missing source-pdf
       const starts = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_START\s*-->/g) || []).length;
       const ends = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_END\s*-->/g) || []).length;
       if (starts !== ends || starts > 1 || Boolean(note.missingSourcePdf)) {
@@ -26919,7 +27095,7 @@ const ResearcherCommandCenterCore = (() => {
             ? `Unbalanced summary markers (${starts} start vs ${ends} end)`
             : starts > 1
             ? `Duplicate summary blocks (${starts} blocks)`
-            : "Summary note references a missing source-pdf target";
+            : `Missing source-pdf target${note.missingSourcePdfTarget ? ` (${note.missingSourcePdfTarget})` : ""}`;
         addIssue({
           id: `orph_${fnv1aHash(refId)}`,
           category: "orphan_summary_callout",
@@ -26928,23 +27104,51 @@ const ResearcherCommandCenterCore = (() => {
           targetLabel: label,
           path: String(note.path || ""),
           itemID: note.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: why,
+          },
           message: `${label}: ${why}`,
           repairAction: "inspect_orphan_summary",
         });
       }
     }
 
-    // 2. Stale Visual Book / Visual Board hashes + Superseded Clutter
+    // 2. Stale Visual Book / Visual Board hashes + Protected Hand-Edited Visual Books + Superseded Clutter
     const assetList = Array.isArray(assets) ? assets.filter((a) => a && typeof a === "object") : [];
+    const assetById = new Map();
+    for (const a of assetList) {
+      if (a && a.id) assetById.set(String(a.id), a);
+    }
+
     for (const asset of assetList) {
       const refId = String(asset.id || asset.path || asset.itemKey || asset.title || "asset").trim();
-      const label = String(asset.fileName || asset.title || asset.path || refId).trim();
+      const label = safeNonEmptyAssetLabel(asset, refId || "Visual output");
       const fm = asset.frontmatter && typeof asset.frontmatter === "object" ? asset.frontmatter : {};
       const genHash = String(asset.generatedHash || asset.tpt_generated_hash || fm.tpt_generated_hash || "").trim();
       const expHash = String(asset.expectedHash || "").trim();
+
+      if (Boolean(asset.isHandEdited)) {
+        addIssue({
+          id: `edit_${fnv1aHash(refId)}`,
+          category: "protected_edited_visual",
+          severity: "info",
+          targetId: refId,
+          targetLabel: label,
+          path: String(asset.path || ""),
+          itemID: asset.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: String(asset.staleReason || "Manually edited — overwrite guard active (future runs will not clobber your edits)"),
+          },
+          message: `${label}: Hand-edited Visual Book protected by hash guard`,
+          repairAction: "inspect_protected_visual",
+        });
+        continue;
+      }
+
       let objStale = false;
       let staleDetail = "";
-
       if (genHash && expHash && genHash !== expHash) {
         objStale = true;
         staleDetail = `tpt_generated_hash (${genHash.slice(0, 8)}) lags source/objective hash (${expHash.slice(0, 8)})`;
@@ -26963,11 +27167,15 @@ const ResearcherCommandCenterCore = (() => {
         addIssue({
           id: `hash_${fnv1aHash(refId)}`,
           category: "stale_visual_book_hash",
-          severity: "info",
+          severity: "warn",
           targetId: refId,
           targetLabel: label,
           path: String(asset.path || ""),
           itemID: asset.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: staleDetail,
+          },
           message: `${label}: ${staleDetail}`,
           repairAction: "inspect_stale_visual",
         });
@@ -26976,23 +27184,36 @@ const ResearcherCommandCenterCore = (() => {
 
     const enrichedAssets = detectSupersededAssets(assetList);
     const superseded = enrichedAssets.filter((a) => a.isSuperseded);
+    let reclaimBytes = 0;
     if (superseded.length > 0) {
-      const reclaimBytes = superseded.reduce((acc, a) => acc + safeNum(a.sizeBytes, 0), 0);
+      reclaimBytes = superseded.reduce((acc, a) => acc + safeNum(a.sizeBytes, 0), 0);
       for (const sup of superseded) {
         const refId = String(sup.id || sup.path || sup.title || "sup").trim();
-        const label = String(sup.fileName || sup.title || refId).trim();
+        const label = safeNonEmptyAssetLabel(sup, refId || "Superseded output");
+        const newer = sup.supersededById ? assetById.get(String(sup.supersededById)) : null;
+        const newerLabel = newer ? safeNonEmptyAssetLabel(newer, "") : "";
+        const sizeLabel = formatBytesHuman(sup.sizeBytes);
         addIssue({
           id: `sup_${fnv1aHash(refId)}`,
           category: "superseded_clutter",
           severity: "info",
           targetId: refId,
+          assetId: String(sup.id || ""),
           targetLabel: label,
           path: String(sup.path || ""),
           itemID: sup.itemID || null,
           sizeBytes: safeNum(sup.sizeBytes, 0),
+          sizeLabel,
           reclaimBytesTotal: reclaimBytes,
           supersededById: sup.supersededById || "",
-          message: `${label}: Superseded duplicate (${formatBytesHuman(sup.sizeBytes)})`,
+          supersededByLabel: newerLabel,
+          preview: {
+            autoRepairable: true,
+            detail: newerLabel
+              ? `Superseded by ${newerLabel} (${sizeLabel})`
+              : `Older duplicate (${sizeLabel})`,
+          },
+          message: `${label}: Superseded duplicate (${sizeLabel})`,
           repairAction: "archive_superseded",
         });
       }
@@ -27010,6 +27231,11 @@ const ResearcherCommandCenterCore = (() => {
             targetId: peer.id,
             targetLabel: peer.name,
             driftedSlots: peer.driftedSlots,
+            preview: {
+              autoRepairable: true,
+              driftedSlots: peer.driftedSlots,
+              peerName: peer.name,
+            },
             message: `${peer.name}: Differs from canonical 9-slot palette on slot(s) ${peer.driftedSlots.join(", ")}`,
             repairAction: "broadcast_palette",
           });
@@ -27017,23 +27243,166 @@ const ResearcherCommandCenterCore = (() => {
       }
     }
 
+    // 4. Drifted / Missing Objective Note Links
+    const rawDriftedObjs = Array.isArray(driftedObjectives) ? driftedObjectives : [];
+    const seenObjDrift = new Set();
+    for (const dObj of rawDriftedObjs) {
+      if (!dObj || typeof dObj !== "object") continue;
+      const oid = String(dObj.id || dObj.name || "").trim();
+      if (!oid || seenObjDrift.has(oid)) continue;
+      seenObjDrift.add(oid);
+      const label = String(dObj.name || oid).trim();
+      const reason = dObj.missingFile
+        ? `Linked objective file missing (${dObj.filePath || dObj.notePath || "unknown path"})`
+        : "Saved settings differ from linked objective note on disk";
+      addIssue({
+        id: `obj_${fnv1aHash(oid)}`,
+        category: "objective_drift",
+        severity: "warn",
+        targetId: oid,
+        targetLabel: label,
+        path: String(dObj.filePath || dObj.notePath || ""),
+        itemID: dObj.itemID || null,
+        preview: {
+          autoRepairable: false,
+          detail: reason,
+        },
+        message: `${label}: ${reason}`,
+        repairAction: "inspect_objective_drift",
+      });
+    }
+
     const regList = Array.isArray(registryPlugins) ? registryPlugins : [];
     const installedCount = regList.filter((p) => p && p.installed !== false).length;
 
+    const repairCount = issues.filter((i) => i.tier === "repair").length;
+    const cleanupCount = issues.filter((i) => i.tier === "cleanup").length;
+    const infoCount = issues.filter((i) => i.tier === "info").length;
+    const reclaimLabel = formatBytesHuman(reclaimBytes);
+    const plumbAndSquare = repairCount === 0;
+
+    let summaryLabel = "Suite 100% square — 0 diagnostic issues detected.";
+    if (repairCount > 0 && cleanupCount > 0) {
+      summaryLabel = `${repairCount} repair${repairCount === 1 ? "" : "s"} needed · ${cleanupCount} superseded duplicate${cleanupCount === 1 ? "" : "s"} (${reclaimLabel} reclaimable).`;
+    } else if (repairCount > 0) {
+      summaryLabel = `${repairCount} repair${repairCount === 1 ? "" : "s"} needed across workspace.`;
+    } else if (cleanupCount > 0) {
+      summaryLabel = `Plumb & square (0 repairs) · ${cleanupCount} superseded duplicate${cleanupCount === 1 ? "" : "s"} (${reclaimLabel} reclaimable).`;
+    } else if (infoCount > 0) {
+      summaryLabel = `Plumb & square (0 repairs) · ${infoCount} hand-edited Visual Book${infoCount === 1 ? "" : "s"} protected.`;
+    }
+
+    const normScanMeta = {
+      scannedNotesCount: safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length),
+      totalNotesCount: safeNum(scanMeta && scanMeta.totalNotesCount, noteList.length),
+      scannedAssetsCount: assetList.length,
+      truncated: Boolean(scanMeta && scanMeta.truncated),
+    };
+
     return {
       totalIssues: issues.length,
+      repairCount,
+      cleanupCount,
+      infoCount,
+      reclaimBytes,
+      reclaimLabel,
+      plumbAndSquare,
       healthy: issues.length === 0,
       byCategory,
       issues,
-      summaryLabel:
-        issues.length === 0
-          ? "Suite 100% square — 0 diagnostic issues detected."
-          : `${issues.length} actionable diagnostic item${issues.length === 1 ? "" : "s"} found across workspace.`,
+      summaryLabel,
+      scanMeta: normScanMeta,
       registrySummary: {
         totalPlugins: regList.length,
         installedCount,
       },
     };
+  }
+
+  function computeHandymanPassiveBadge({ audit = null, driftInfo = null, assets = [], objectiveDriftCount = 0 } = {}) {
+    if (audit && typeof audit === "object") {
+      const repairs = safeNum(audit.repairCount, 0);
+      const cleanup = safeNum(audit.cleanupCount, 0);
+      if (repairs > 0) {
+        return {
+          tone: "warn",
+          label: `🔧 Handyman (${repairs})`,
+          shortStatus: `${repairs} repair${repairs === 1 ? "" : "s"}${cleanup > 0 ? ` · ${cleanup} cleanup` : ""}`,
+          tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+        };
+      }
+      if (cleanup > 0) {
+        return {
+          tone: "cleanup",
+          label: `🔧 Handyman · ${cleanup} old`,
+          shortStatus: `✓ 0 repairs · ${cleanup} superseded (${audit.reclaimLabel || "0 B"})`,
+          tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+        };
+      }
+      return {
+        tone: "ok",
+        label: "🔧 Handyman ✓",
+        shortStatus: "✓ Plumb & square — 0 repairs",
+        tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+      };
+    }
+    const drifted = safeNum(driftInfo && driftInfo.driftedCount, 0) + safeNum(objectiveDriftCount, 0);
+    const superseded = (Array.isArray(assets) ? assets : []).filter((a) => a && a.isSuperseded).length;
+    if (drifted > 0) {
+      return {
+        tone: "warn",
+        label: `🔧 Handyman (${drifted})`,
+        shortStatus: `${drifted} drift item${drifted === 1 ? "" : "s"} detected (run sweep for full audit)`,
+        tooltip: "Open Handyman's Workbench to inspect palette/objective drift and run a full workspace sweep",
+      };
+    }
+    if (superseded > 0) {
+      return {
+        tone: "cleanup",
+        label: `🔧 Handyman · ${superseded} old`,
+        shortStatus: `${superseded} superseded duplicate${superseded === 1 ? "" : "s"} ready to review`,
+        tooltip: "Open Handyman's Workbench to sweep workspace diagnostics and clean superseded duplicates",
+      };
+    }
+    return {
+      tone: "idle",
+      label: "🔧 Handyman",
+      shortStatus: "Click to run a full workspace diagnostic sweep",
+      tooltip: "Open Handyman's Workbench — dry-run diagnostics, safe 1-click repairs & duplicate cleanup",
+    };
+  }
+
+  function buildHandymanDiagnosticReportMD(audit, { workspaceName = "Workspace", platform = "Obsidian", dateISO = "" } = {}) {
+    const dt = String(dateISO || new Date().toISOString().slice(0, 10));
+    if (!audit || typeof audit !== "object") {
+      return `# 🔧 Handyman's Workbench Diagnostic Report\n\n- **Workspace:** ${workspaceName} (${platform})\n- **Date:** ${dt}\n- **Status:** No diagnostic sweep recorded yet.\n`;
+    }
+    const lines = [
+      `# 🔧 Handyman's Workbench Diagnostic Report`,
+      ``,
+      `- **Workspace:** ${workspaceName} (${platform})`,
+      `- **Date:** ${dt}`,
+      `- **Summary:** ${audit.summaryLabel}`,
+      `- **Repairs Needed:** ${safeNum(audit.repairCount, 0)}`,
+      `- **Superseded Duplicates:** ${safeNum(audit.cleanupCount, 0)} (${audit.reclaimLabel || "0 B"} reclaimable)`,
+      `- **Protected Hand-Edited Visual Books:** ${safeNum(audit.infoCount, 0)}`,
+      `- **Scan Scope:** ${audit.scanMeta?.scannedNotesCount || 0} notes · ${audit.scanMeta?.scannedAssetsCount || 0} assets${audit.scanMeta?.truncated ? " (capped)" : ""}`,
+      ``,
+    ];
+    for (const cat of HANDYMAN_CATEGORIES) {
+      const list = audit.byCategory?.[cat.id] || [];
+      if (!list.length) continue;
+      const title = platform === "Zotero" ? cat.zoteroTitle : cat.obsidianTitle;
+      lines.push(`## ${cat.icon} ${title} (${list.length})`);
+      for (const item of list.slice(0, 100)) {
+        lines.push(`- **${item.targetLabel || item.targetId}:** ${item.message.replace(`${item.targetLabel}: `, "")}`);
+      }
+      if (list.length > 100) {
+        lines.push(`- *…and ${list.length - 100} additional item(s).*`);
+      }
+      lines.push(``);
+    }
+    return lines.join("\n");
   }
 
   // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
@@ -28044,10 +28413,14 @@ const ResearcherCommandCenterCore = (() => {
     compileNotebookLMStudioPacket,
     resolveNotebookLMSynthesisMarkdown,
     HANDYMAN_MOTTOS,
+    HANDYMAN_CATEGORIES,
     getHandymanMotto,
     repairBrokenZoteroUrisInText,
+    extractZoteroUriRepairPreview,
     deriveBackfillTriageFrontmatter,
     runSuiteDiagnosticAudit,
+    computeHandymanPassiveBadge,
+    buildHandymanDiagnosticReportMD,
     createSuiteRegistryAdapter,
     createRunLedgerEntry,
     appendRunLedgerEntry,
@@ -28945,6 +29318,603 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class HandymanWorkbenchModal extends Modal {
+    constructor(app, { view, autoSweep = true, initialCategory = "" } = {}) {
+      super(app);
+      this.view = view;
+      this.autoSweep = Boolean(autoSweep);
+      this.selectedCategory = String(initialCategory || "");
+      this.searchQuery = "";
+      this.checkedIds = new Set();
+      this.busy = false;
+      this._initializedSelectionForAudit = null;
+    }
+
+    onOpen() {
+      if (this.modalEl) {
+        this.modalEl.addClass("tpt-cc-handyman-modal");
+      }
+      this.rerender();
+      if (this.autoSweep && (!this.view?.handymanAudit || this.view.handymanAudit.stale)) {
+        this.runSweep({ silent: true });
+      }
+    }
+
+    async runSweep({ silent = false } = {}) {
+      if (!this.view || this.busy) return;
+      this.busy = true;
+      this.view.handymanBusy = true;
+      this.rerender();
+      try {
+        this.view.handymanAudit = await this.view.plugin.runObsidianHandymanSweep(this.view.researchAssets);
+        this._initializedSelectionForAudit = null;
+        if (!silent) {
+          new Notice(`🩺 Handyman Sweep: ${this.view.handymanAudit.summaryLabel}`);
+        }
+      } catch (e) {
+        new Notice(`Diagnostic sweep failed: ${e.message}`);
+      } finally {
+        this.busy = false;
+        this.view.handymanBusy = false;
+        this.rerender();
+        this.view.render();
+      }
+    }
+
+    syncDefaultCategoryAndChecks(audit) {
+      if (!audit || this._initializedSelectionForAudit === audit) return;
+      this._initializedSelectionForAudit = audit;
+      const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+      if (!this.selectedCategory || !audit.byCategory?.[this.selectedCategory]?.length) {
+        const firstNonEmpty = cats.find((c) => (audit.byCategory?.[c.id] || []).length > 0);
+        this.selectedCategory = firstNonEmpty ? firstNonEmpty.id : cats[0]?.id || "broken_zotero_uri";
+      }
+      this.checkedIds.clear();
+      for (const issue of audit.issues || []) {
+        if (issue && (issue.tier === "repair" || issue.tier === "cleanup") && issue.preview?.autoRepairable !== false) {
+          this.checkedIds.add(String(issue.id));
+        }
+      }
+    }
+
+    getThemeMode() {
+      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+    }
+
+    renderDryRunPreview(parent, item) {
+      const prev = item && item.preview ? item.preview : null;
+      if (!prev) return;
+
+      if (item.category === "broken_zotero_uri" && Array.isArray(prev.samples) && prev.samples.length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({ cls: "tpt-cc-handyman-diff-kicker", text: `DRY-RUN DIFF (${prev.fixableCount} link${prev.fixableCount === 1 ? "" : "s"})` });
+        for (const smp of prev.samples) {
+          const line = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+          line.createEl("code", { cls: "tpt-cc-diff-before", text: smp.before });
+          line.createSpan({ cls: "tpt-cc-muted", text: " → " });
+          line.createEl("code", { cls: "tpt-cc-diff-after", text: smp.after });
+        }
+        return;
+      }
+
+      if (item.category === "missing_triage_frontmatter" && prev.patch && Object.keys(prev.patch).length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({ cls: "tpt-cc-handyman-diff-kicker", text: "DRY-RUN YAML PATCH (prose untouched)" });
+        const line = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+        const yamlText = Object.entries(prev.patch)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("  ·  ");
+        line.createEl("code", { cls: "tpt-cc-diff-after", text: yamlText });
+        return;
+      }
+
+      if (item.category === "palette_drift" && Array.isArray(prev.driftedSlots) && prev.driftedSlots.length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({
+          cls: "tpt-cc-handyman-diff-kicker",
+          text: `DRIFTED SLOTS (${prev.driftedSlots.join(", ")})`,
+        });
+        const ribRow = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+        ribRow.createSpan({ cls: "tpt-cc-muted", text: "Canonical target: " });
+        this.view.makeDotRibbon(ribRow, this.view.plugin.resolveActiveTaxonomy().slots);
+        return;
+      }
+
+      if (prev.detail) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff is-subtle" });
+        box.createSpan({ cls: "tpt-cc-muted", text: prev.detail });
+      }
+    }
+
+    rerender() {
+      const { contentEl } = this;
+      if (!contentEl || !this.view) return;
+      const prevScroll = contentEl.querySelector(".tpt-cc-handyman-list-full")?.scrollTop || 0;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.addClass("tpt-cc-handyman-modal-body");
+
+      const audit = this.view.handymanAudit;
+      if (audit) this.syncDefaultCategoryAndChecks(audit);
+
+      const theme = this.getThemeMode();
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.handyman;
+      const showMottos = this.view.plugin.settings.showHandymanMottos !== false;
+      const mottoIdx = Number(this.view.plugin.settings.handymanMottoIndex || 0);
+      const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
+
+      // 1. Warm Amber Handyman Bento Header Banner
+      const banner = contentEl.createDiv({ cls: "tpt-cc-page-banner tpt-cc-handyman-banner" });
+      setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#f59e0b");
+
+      const svgBox = banner.createDiv({ cls: "tpt-cc-page-banner-graphic" });
+      appendSvgNodeSafely(
+        svgBox,
+        CommandCenterCore.renderTabBentoBannerSVG("handyman", { theme, variant: "banner" })
+      );
+
+      const copy = banner.createDiv({ cls: "tpt-cc-page-banner-copy" });
+      const topRow = copy.createDiv({ cls: "tpt-cc-title-line" });
+      topRow.createSpan({ cls: "tpt-cc-page-banner-kicker", text: guide.kicker });
+      topRow.createEl("h3", { cls: "tpt-cc-page-banner-title", text: guide.title });
+
+      if (audit) {
+        topRow.createSpan({
+          cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+          text: audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs",
+        });
+        if (audit.cleanupCount > 0) {
+          topRow.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`,
+          });
+        }
+        if (audit.infoCount > 0) {
+          topRow.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🛡️ ${audit.infoCount} protected`,
+          });
+        }
+      }
+
+      if (showMottos) {
+        const mottoRow = copy.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
+        mottoRow.createSpan({ cls: "tpt-cc-handyman-motto", text: `“${mottoText}”` });
+        const nextBtn = mottoRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "↻" });
+        setObsTip(nextBtn, "Rotate workshop motto");
+        nextBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.handymanMottoIndex = (mottoIdx + 1) % CommandCenterCore.HANDYMAN_MOTTOS.length;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+        const hideBtn = mottoRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "×" });
+        setObsTip(hideBtn, "Hide workshop mottos (re-enable anytime in Settings or footer)");
+        hideBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.showHandymanMottos = false;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+      } else {
+        copy.createDiv({ cls: "tpt-cc-page-banner-desc", text: guide.summary });
+      }
+
+      const rightActs = banner.createDiv({ cls: "tpt-cc-page-banner-actions tpt-cc-btn-row" });
+      const sweepTopBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: this.busy ? "Sweeping…" : "🩺 Re-Sweep",
+      });
+      sweepTopBtn.disabled = this.busy;
+      sweepTopBtn.addEventListener("click", () => this.runSweep({ silent: false }));
+
+      const guideBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
+        text: "? Visual Guide",
+      });
+      setObsTip(guideBtn, "Open visual overview & safety notes for Handyman's Workbench");
+      guideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          new TabVisualGuideModal(this.app, { tabId: "handyman", theme }).open();
+        }
+      });
+
+      // 2. Emerald Safety Guarantee Banner
+      const safety = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
+      safety.createEl("strong", { text: "Dry-Run Safety Guarantee: " });
+      safety.createSpan({
+        text: "Every repair previews exact before/after changes before writing. Handyman NEVER deletes parent PDFs, manual highlights, or prose. Archiving superseded duplicates moves files into ",
+      });
+      safety.createEl("code", { text: "_Archive/" });
+      safety.createSpan({ text: " while preserving Obsidian wiki-links." });
+      if (audit && audit.scanMeta) {
+        const scopeText = ` · Scanned ${audit.scanMeta.scannedNotesCount} note(s) & ${audit.scanMeta.scannedAssetsCount} asset(s)${
+          audit.scanMeta.truncated ? ` (general scan capped at ${audit.scanMeta.scannedNotesCount}/${audit.scanMeta.totalNotesCount})` : ""
+        }.`;
+        safety.createSpan({ cls: "tpt-cc-muted", text: scopeText });
+      }
+
+      // 3. Split Body: Left Category Rail | Right Dry-Run Inspector
+      if (this.busy && !audit) {
+        const loading = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
+        loading.createEl("strong", { text: "🩺 Sweeping vault notes, frontmatter, Visual Books & suite palettes…" });
+      } else if (!audit) {
+        const empty = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
+        empty.createDiv({ text: "Run a workspace sweep to inspect suite health, broken URIs, palette drift, and superseded duplicates." });
+        const goBtn = empty.createEl("button", {
+          type: "button",
+          cls: "mod-cta tpt-cc-btn tpt-cc-mt-12",
+          text: "🩺 Run Suite Diagnostic Sweep",
+        });
+        goBtn.addEventListener("click", () => this.runSweep({ silent: false }));
+      } else {
+        const split = contentEl.createDiv({ cls: "tpt-cc-handyman-split" });
+        const rail = split.createDiv({ cls: "tpt-cc-handyman-rail" });
+        const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+        const repairCats = cats.filter((c) => c.tier === "repair");
+        const houseCats = cats.filter((c) => c.tier !== "repair");
+
+        const renderRailSection = (heading, catList) => {
+          rail.createDiv({ cls: "tpt-cc-chart-tabs-kicker tpt-cc-handyman-rail-kicker", text: heading });
+          for (const cat of catList) {
+            const list = audit.byCategory?.[cat.id] || [];
+            const isSel = this.selectedCategory === cat.id;
+            const btn = rail.createEl("button", {
+              type: "button",
+              cls: `tpt-cc-handyman-cat-btn${isSel ? " is-selected" : ""}${list.length === 0 ? " is-clean" : ""}`,
+            });
+            const rowTop = btn.createDiv({ cls: "tpt-cc-handyman-cat-top" });
+            rowTop.createSpan({ cls: "tpt-cc-handyman-cat-label", text: `${cat.icon} ${cat.obsidianTitle}` });
+            const badgeCls =
+              list.length === 0
+                ? "tpt-cc-badge tpt-cc-badge-ok"
+                : cat.tier === "repair"
+                ? "tpt-cc-badge tpt-cc-badge-warn"
+                : "tpt-cc-badge";
+            rowTop.createSpan({ cls: badgeCls, text: list.length === 0 ? "✓" : String(list.length) });
+            if (cat.id === "superseded_clutter" && list.length > 0 && audit.reclaimLabel) {
+              btn.createDiv({ cls: "tpt-cc-muted tpt-cc-handyman-cat-sub", text: `${audit.reclaimLabel} reclaimable` });
+            }
+            btn.addEventListener("click", () => {
+              this.selectedCategory = cat.id;
+              this.searchQuery = "";
+              this.rerender();
+            });
+          }
+        };
+
+        renderRailSection("NEEDS REPAIR", repairCats);
+        renderRailSection("HOUSEKEEPING & INFO", houseCats);
+
+        // Right Inspector Pane
+        const inspector = split.createDiv({ cls: "tpt-cc-handyman-inspector" });
+        const activeCat = cats.find((c) => c.id === this.selectedCategory) || cats[0];
+        const allItems = audit.byCategory?.[activeCat.id] || [];
+        const q = this.searchQuery.trim().toLowerCase();
+        const filteredItems = q
+          ? allItems.filter(
+              (it) =>
+                String(it.targetLabel || "").toLowerCase().includes(q) ||
+                String(it.message || "").toLowerCase().includes(q) ||
+                String(it.path || "").toLowerCase().includes(q)
+            )
+          : allItems;
+
+        const isSelectableCat =
+          activeCat.id === "broken_zotero_uri" ||
+          activeCat.id === "missing_triage_frontmatter" ||
+          activeCat.id === "superseded_clutter";
+
+        const checkedInCat = filteredItems.filter((it) => this.checkedIds.has(String(it.id)));
+
+        const iHead = inspector.createDiv({ cls: "tpt-cc-handyman-insp-head" });
+        const iTitleWrap = iHead.createDiv();
+        iTitleWrap.createDiv({
+          cls: "tpt-cc-snapshot-diff-title",
+          text: `${activeCat.icon} ${activeCat.obsidianTitle} (${allItems.length})`,
+        });
+        iTitleWrap.createDiv({ cls: "tpt-cc-muted", text: activeCat.desc });
+
+        // Action Bar for Selected Category
+        const actBar = inspector.createDiv({ cls: "tpt-cc-handyman-actbar" });
+        if (allItems.length > 0) {
+          const sInput = actBar.createEl("input", {
+            type: "search",
+            cls: "tpt-cc-search-input tpt-cc-handyman-search",
+            placeholder: `Filter ${allItems.length} item(s)…`,
+          });
+          sInput.value = this.searchQuery;
+          sInput.addEventListener("input", () => {
+            this.searchQuery = sInput.value;
+            this.rerender();
+            const again = contentEl.querySelector(".tpt-cc-handyman-search");
+            if (again) {
+              again.focus();
+              again.setSelectionRange(this.searchQuery.length, this.searchQuery.length);
+            }
+          });
+        }
+
+        const actBtns = actBar.createDiv({ cls: "tpt-cc-btn-row" });
+        if (isSelectableCat && filteredItems.length > 0) {
+          const allChecked = checkedInCat.length === filteredItems.length;
+          const toggleAllBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: allChecked ? "Clear Checks" : `Select All (${filteredItems.length})`,
+          });
+          toggleAllBtn.addEventListener("click", () => {
+            if (allChecked) {
+              for (const it of filteredItems) this.checkedIds.delete(String(it.id));
+            } else {
+              for (const it of filteredItems) this.checkedIds.add(String(it.id));
+            }
+            this.rerender();
+          });
+        }
+
+        if (activeCat.id === "broken_zotero_uri" && allItems.length > 0) {
+          const repairableChecked = checkedInCat.filter((it) => it.preview?.autoRepairable !== false);
+          const uriBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Repair Checked URIs (${repairableChecked.length})`,
+          });
+          uriBtn.disabled = this.busy || repairableChecked.length === 0;
+          uriBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.repairBrokenZoteroUrisInVault(repairableChecked);
+              new Notice(`🔧 Repaired ${res.fixedLinks} URI(s) across ${res.fixedFiles} note(s).`);
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`URI repair failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "missing_triage_frontmatter" && allItems.length > 0) {
+          const bfBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Backfill Checked YAML (${checkedInCat.length})`,
+          });
+          bfBtn.disabled = this.busy || checkedInCat.length === 0;
+          bfBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.backfillLegacyTriageFrontmatter(checkedInCat);
+              new Notice(`🔧 Backfilled YAML frontmatter on ${res.updatedCount} legacy triaged note(s).`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`YAML backfill failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "palette_drift" && allItems.length > 0) {
+          const palBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Broadcast Canonical Palette (${allItems.length})`,
+          });
+          palBtn.disabled = this.busy;
+          palBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const n = await this.view.plugin.broadcastPaletteToSuite(this.view.plugin.resolveActiveTaxonomy().slots);
+              new Notice(`🔧 Broadcast canonical 9-color palette to ${n} suite plugin(s).`);
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Palette broadcast failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "superseded_clutter" && allItems.length > 0) {
+          const checkedBytes = checkedInCat.reduce((acc, it) => acc + (Number(it.sizeBytes) || 0), 0);
+          const checkedSizeStr = CommandCenterCore.formatBytesHuman(checkedBytes);
+          const resolveCheckedAssets = () => {
+            const byId = new Map((this.view.researchAssets || []).map((a) => [String(a.id), a]));
+            const byPath = new Map((this.view.researchAssets || []).map((a) => [String(a.path || ""), a]));
+            return checkedInCat
+              .map((it) => byId.get(String(it.assetId || "")) || byPath.get(String(it.path || "")))
+              .filter(Boolean);
+          };
+
+          const archBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🗄️ Archive Checked (${checkedInCat.length} · ${checkedSizeStr})`,
+          });
+          archBtn.disabled = this.busy || checkedInCat.length === 0;
+          setObsTip(archBtn, "Moves checked superseded files into _Archive/ using Obsidian fileManager so wiki-links stay intact");
+          archBtn.addEventListener("click", async () => {
+            const targetAssets = resolveCheckedAssets();
+            if (!targetAssets.length) return;
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.archiveResearchAssets(targetAssets);
+              new Notice(`🗄️ Archived ${res.archivedCount} superseded asset(s) to _Archive/.`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Archive failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+
+          const trashBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+            text: `🗑️ Trash Checked (${checkedInCat.length})`,
+          });
+          trashBtn.disabled = this.busy || checkedInCat.length === 0;
+          trashBtn.addEventListener("click", async () => {
+            const targetAssets = resolveCheckedAssets();
+            if (!targetAssets.length) return;
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.trashResearchAssets(targetAssets);
+              new Notice(`🗑️ Moved ${res.trashedCount} superseded asset(s) to Trash.`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Trash failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+
+          const openAssetsBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Open in Assets →",
+          });
+          openAssetsBtn.addEventListener("click", () => {
+            this.view.assetOnlySuperseded = true;
+            this.close();
+            this.view.selectTab("assets");
+          });
+        } else if (activeCat.id === "objective_drift" && allItems.length > 0) {
+          const openObjBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Open Drifted Objectives →",
+          });
+          openObjBtn.addEventListener("click", () => {
+            this.view.objFilter = "drifted";
+            this.close();
+            this.view.selectTab("objectives");
+          });
+        }
+
+        // Scrollable Item List
+        const listWrap = inspector.createDiv({ cls: "tpt-cc-handyman-list-full" });
+        if (!allItems.length) {
+          const clean = listWrap.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok" });
+          clean.createEl("strong", { text: "✓ Plumb & Square: " });
+          clean.createSpan({ text: `0 items flagged in ${activeCat.obsidianTitle}.` });
+        } else if (!filteredItems.length) {
+          listWrap.createDiv({ cls: "tpt-cc-muted tpt-cc-transfer-empty", text: "No items match your search filter." });
+        } else {
+          for (const item of filteredItems.slice(0, 500)) {
+            const row = listWrap.createDiv({ cls: "tpt-cc-handyman-row" });
+            const topLine = row.createDiv({ cls: "tpt-cc-handyman-row-top" });
+            if (isSelectableCat) {
+              const cb = topLine.createEl("input", { type: "checkbox" });
+              cb.checked = this.checkedIds.has(String(item.id));
+              cb.addEventListener("change", () => {
+                if (cb.checked) this.checkedIds.add(String(item.id));
+                else this.checkedIds.delete(String(item.id));
+                this.rerender();
+              });
+            }
+            const labelText = String(item.targetLabel || item.path || item.targetId || "Unnamed item");
+            if (item.path) {
+              const openLink = topLine.createEl("button", {
+                type: "button",
+                cls: "tpt-cc-link-btn tpt-cc-handyman-item-title",
+                text: labelText,
+              });
+              setObsTip(openLink, `Open ${item.path}`);
+              openLink.addEventListener("click", () =>
+                this.view.plugin.openResearchAssetFile({
+                  path: item.path,
+                  ext: item.path.endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${item.path.split(".").pop()}`,
+                  fileName: labelText,
+                })
+              );
+            } else {
+              topLine.createSpan({ cls: "tpt-cc-handyman-item-title", text: labelText });
+            }
+            if (item.sizeLabel) {
+              topLine.createSpan({ cls: "tpt-cc-badge", text: item.sizeLabel });
+            }
+            const detailMsg = String(item.message || "").startsWith(`${labelText}: `)
+              ? String(item.message || "").slice(labelText.length + 2)
+              : String(item.message || "");
+            if (detailMsg) {
+              row.createDiv({ cls: "tpt-cc-muted tpt-cc-handyman-row-msg", text: detailMsg });
+            }
+            this.renderDryRunPreview(row, item);
+          }
+          if (filteredItems.length > 500) {
+            listWrap.createDiv({
+              cls: "tpt-cc-muted",
+              text: `Showing first 500 of ${filteredItems.length} items — use the filter box above to narrow.`,
+            });
+          }
+        }
+        if (prevScroll > 0) listWrap.scrollTop = prevScroll;
+      }
+
+      // 4. Footer
+      const footer = contentEl.createDiv({ cls: "tpt-cc-snapshot-footer" });
+      const leftF = footer.createDiv({ cls: "tpt-cc-btn-row" });
+      const copyBtn = leftF.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "📋 Copy Diagnostic Report (.md)",
+      });
+      copyBtn.disabled = !audit;
+      copyBtn.addEventListener("click", async () => {
+        const md = CommandCenterCore.buildHandymanDiagnosticReportMD(audit, {
+          workspaceName: this.app?.vault?.getName?.() || "Obsidian Vault",
+          platform: "Obsidian",
+        });
+        try {
+          if (navigator?.clipboard?.writeText) await navigator.clipboard.writeText(md);
+          new Notice("📋 Copied Handyman Diagnostic Report (.md) to clipboard.");
+        } catch (_) {
+          new Notice("Could not write to clipboard.");
+        }
+      });
+      if (!showMottos) {
+        const restoreMottoBtn = leftF.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "Show Mottos",
+        });
+        restoreMottoBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.showHandymanMottos = true;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+      }
+
+      const rightF = footer.createDiv({ cls: "tpt-cc-btn-row" });
+      const closeBtn = rightF.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "Close",
+      });
+      closeBtn.addEventListener("click", () => this.close());
+    }
+
+    onClose() {
+      if (this.view && this.view.lastHandymanModal === this) {
+        this.view.lastHandymanModal = null;
+      }
+      this.contentEl.empty();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -29493,6 +30463,21 @@ function createCommandCenterViewClass(deps) {
         });
       }
 
+      const handymanPill = CommandCenterCore.computeHandymanPassiveBadge({
+        audit: this.handymanAudit,
+        driftInfo,
+        assets: allAssets,
+        objectiveDriftCount: driftedObjCount,
+      });
+      const handymanBtn = headerActions.createEl("button", {
+        cls: `tpt-cc-btn tpt-cc-btn-handyman is-${handymanPill.tone}`,
+        text: handymanPill.label,
+      });
+      setObsTip(handymanBtn, handymanPill.tooltip);
+      handymanBtn.addEventListener("click", () => {
+        this.openHandymanWorkbenchModal({ autoSweep: true });
+      });
+
       const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allAssets });
       const shareCtaLabel = cartCounts.totalStagedCount > 0 ? `🎁 Share Kit (${cartCounts.totalStagedCount})` : "🎁 Share Kit…";
       const shareCta = headerActions.createEl("button", {
@@ -29519,8 +30504,8 @@ function createCommandCenterViewClass(deps) {
         { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
         { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
-        { id: "assets", label: `🗂️ Research Assets (${allAssets.length})` },
-        { id: "notebooklm", label: "📓 NotebookLM Studio" },
+        { id: "assets", label: `🗂️ Assets (${allAssets.length})` },
+        { id: "notebooklm", label: "📓 NotebookLM" },
         { id: "share", label: "🎁 Share & Diff" },
         { id: "analytics", label: "📊 Analytics & Posters" },
       ];
@@ -33224,268 +34209,50 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderHandymanWorkbench(container, driftInfo) {
-      const peg = container.createEl("details", { cls: "tpt-cc-handyman-pegboard tpt-cc-mt-12" });
-      peg.open = this.handymanOpen;
-      peg.addEventListener("toggle", () => {
-        this.handymanOpen = peg.open;
+      const activeProfiles = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived);
+      const driftedObjCount = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+      const pill = CommandCenterCore.computeHandymanPassiveBadge({
+        audit: this.handymanAudit,
+        driftInfo,
+        assets: this.researchAssets || [],
+        objectiveDriftCount: driftedObjCount,
       });
-
-      const sum = peg.createEl("summary", { cls: "tpt-cc-handyman-summary" });
-      const left = sum.createDiv({ cls: "tpt-cc-title-line" });
-      left.createSpan({ cls: "tpt-cc-item-name", text: "🔧 Handyman's Workbench · Suite Diagnostics & Safe Repairs" });
-
-      const audit = this.handymanAudit;
-      if (audit) {
-        left.createSpan({
-          cls: audit.healthy ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge tpt-cc-badge-warn",
-          text: audit.healthy ? "✓ 0 issues" : `${audit.totalIssues} actionable`,
-        });
-      } else if (driftInfo && driftInfo.driftedCount > 0) {
-        left.createSpan({
-          cls: "tpt-cc-badge tpt-cc-badge-warn",
-          text: `${driftInfo.driftedCount} palette drift`,
-        });
-      }
-
+      const strip = container.createDiv({ cls: "tpt-cc-handyman-strip tpt-cc-mt-12" });
+      const left = strip.createDiv({ cls: "tpt-cc-handyman-strip-left" });
+      const topLine = left.createDiv({ cls: "tpt-cc-title-line" });
+      topLine.createSpan({ cls: "tpt-cc-item-name", text: "🔧 Handyman's Workbench" });
+      topLine.createSpan({
+        cls:
+          pill.tone === "warn"
+            ? "tpt-cc-badge tpt-cc-badge-warn"
+            : pill.tone === "ok"
+            ? "tpt-cc-badge tpt-cc-badge-ok"
+            : "tpt-cc-badge",
+        text: pill.shortStatus,
+      });
       const showMottos = this.plugin.settings.showHandymanMottos !== false;
       if (showMottos) {
         const mottoIdx = Number(this.plugin.settings.handymanMottoIndex || 0);
-        const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
-        const mottoRight = sum.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
-        mottoRight.createSpan({ cls: "tpt-cc-handyman-motto", text: `“${mottoText}”` });
-
-        const nextMottoBtn = mottoRight.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "↻",
+        left.createDiv({
+          cls: "tpt-cc-handyman-motto",
+          text: `“${CommandCenterCore.getHandymanMotto(mottoIdx)}” — Also pinned in the top bar for 1-click access from any tab.`,
         });
-        setObsTip(nextMottoBtn, "Rotate workshop motto");
-        nextMottoBtn.addEventListener("click", async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.plugin.settings.handymanMottoIndex = (mottoIdx + 1) % CommandCenterCore.HANDYMAN_MOTTOS.length;
-          await this.plugin.saveSettings();
-          this.render();
-        });
-
-        const hideMottoBtn = mottoRight.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "×",
-        });
-        setObsTip(hideMottoBtn, "Hide workshop mottos (can be re-enabled anytime in Settings)");
-        hideMottoBtn.addEventListener("click", async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.plugin.settings.showHandymanMottos = false;
-          await this.plugin.saveSettings();
-          this.render();
+      } else {
+        left.createDiv({
+          cls: "tpt-cc-muted",
+          text: "Dry-run diagnostics, safe 1-click repairs & duplicate cleanup — also pinned in the top bar.",
         });
       }
 
-      const body = peg.createDiv({ cls: "tpt-cc-handyman-body" });
-      body.createDiv({
-        cls: "tpt-cc-muted",
-        text: "Utilitarian diagnostic sweep and non-destructive 1-click repairs across triaged notes, YAML frontmatter, Visual Book hashes, zotero:// links, and cross-plugin 9-color palettes.",
-      });
-
-      const toolBelt = body.createDiv({ cls: "tpt-cc-btn-row tpt-cc-handyman-belt" });
-      const sweepBtn = toolBelt.createEl("button", {
+      const right = strip.createDiv({ cls: "tpt-cc-btn-row" });
+      const openBtn = right.createEl("button", {
         type: "button",
-        cls: "mod-cta tpt-cc-mini-btn",
-        text: this.handymanBusy ? "Sweeping Workspace…" : "🩺 Run Suite Diagnostic Sweep",
+        cls: "tpt-cc-btn tpt-cc-btn-handyman is-amber-cta",
+        text: "🔧 Open Handyman's Workbench…",
       });
-      sweepBtn.disabled = this.handymanBusy;
-      sweepBtn.addEventListener("click", async () => {
-        this.handymanBusy = true;
-        this.render();
-        try {
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          new Notice(`🩺 Handyman Sweep: ${this.handymanAudit.summaryLabel}`);
-        } catch (e) {
-          new Notice(`Diagnostic sweep failed: ${e.message}`);
-        } finally {
-          this.handymanBusy = false;
-          this.render();
-        }
+      openBtn.addEventListener("click", () => {
+        this.openHandymanWorkbenchModal({ autoSweep: true });
       });
-
-      const fmIssues = audit?.byCategory?.missing_triage_frontmatter || [];
-      const backfillBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        text: `🔧 Backfill Legacy YAML Frontmatter${audit ? ` (${fmIssues.length})` : ""}`,
-      });
-      setObsTip(
-        backfillBtn,
-        "Safely populates missing tpt_reading_tier and tpt_verified_count via Obsidian fileManager.processFrontMatter without touching prose"
-      );
-      backfillBtn.disabled = this.handymanBusy || Boolean(audit && fmIssues.length === 0);
-      backfillBtn.addEventListener("click", async () => {
-        this.handymanBusy = true;
-        this.render();
-        try {
-          const res = await this.plugin.backfillLegacyTriageFrontmatter(audit ? fmIssues : null);
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          new Notice(`🔧 Backfilled YAML frontmatter on ${res.updatedCount} legacy triaged note(s).`);
-          await this.refreshDataAndRender({ rescanVault: true });
-        } catch (e) {
-          new Notice(`YAML backfill failed: ${e.message}`);
-        } finally {
-          this.handymanBusy = false;
-          this.render();
-        }
-      });
-
-      const palBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        text: `🔧 Broadcast Canonical Palette${driftInfo?.driftedCount ? ` (${driftInfo.driftedCount} drifted)` : ""}`,
-      });
-      setObsTip(palBtn, "Push active 9-slot taxonomy palette across all installed Researcher Suite layers");
-      palBtn.disabled = this.handymanBusy;
-      palBtn.addEventListener("click", async () => {
-        const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
-        if (this.handymanAudit) {
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-        }
-        new Notice(`🔧 Broadcast canonical 9-color palette to ${n} suite plugin(s).`);
-        this.render();
-      });
-
-      const uriIssues = audit?.byCategory?.broken_zotero_uri || [];
-      if (!audit || uriIssues.length > 0) {
-        const uriBtn = toolBelt.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: `🔧 Repair Broken zotero:// URIs${audit ? ` (${uriIssues.length})` : ""}`,
-        });
-        setObsTip(uriBtn, "Fixes raw IPv4 loopback (:23119) links and malformed zotero:// deep-links");
-        uriBtn.disabled = this.handymanBusy;
-        uriBtn.addEventListener("click", async () => {
-          this.handymanBusy = true;
-          this.render();
-          try {
-            const res = await this.plugin.repairBrokenZoteroUrisInVault(audit ? uriIssues : null);
-            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-            new Notice(`🔧 Repaired ${res.fixedLinks} URI(s) across ${res.fixedFiles} note(s).`);
-          } catch (e) {
-            new Notice(`URI repair failed: ${e.message}`);
-          } finally {
-            this.handymanBusy = false;
-            this.render();
-          }
-        });
-      }
-
-      const inspectBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: `tpt-cc-mini-btn${this.handymanShowInspector ? " tpt-cc-btn-accent" : ""}`,
-        text: "🔧 Inspect Registry & Stale Hashes",
-      });
-      inspectBtn.addEventListener("click", async () => {
-        if (!this.handymanAudit && !this.handymanBusy) {
-          this.handymanBusy = true;
-          this.render();
-          try {
-            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          } finally {
-            this.handymanBusy = false;
-          }
-        }
-        this.handymanShowInspector = !this.handymanShowInspector;
-        this.render();
-      });
-
-      if (!showMottos) {
-        const restoreMottoBtn = toolBelt.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "Show Mottos",
-        });
-        restoreMottoBtn.addEventListener("click", async () => {
-          this.plugin.settings.showHandymanMottos = true;
-          await this.plugin.saveSettings();
-          this.render();
-        });
-      }
-
-      if (audit) {
-        const statusBox = body.createDiv({
-          cls: audit.healthy ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout",
-        });
-        statusBox.createEl("strong", { text: audit.healthy ? "✓ Plumb & Square: " : "🩺 Sweep Summary: " });
-        statusBox.createSpan({
-          text: `${audit.summaryLabel} (${audit.registrySummary.installedCount}/${audit.registrySummary.totalPlugins} suite layers active).`,
-        });
-
-        const catDefs = [
-          ["missing_triage_frontmatter", "📋 Missing Legacy YAML Frontmatter"],
-          ["palette_drift", "🎨 Cross-Suite Palette Drift"],
-          ["broken_zotero_uri", "🔗 Malformed zotero:// / Loopback URIs"],
-          ["stale_visual_book_hash", "🖼️ Stale / Edited Visual Book Hashes"],
-          ["orphan_summary_callout", "⚠️ Unbalanced / Orphan Summary Callouts"],
-          ["superseded_clutter", "🧹 Superseded Duplicate Assets"],
-        ];
-
-        if (this.handymanShowInspector || !audit.healthy) {
-          const grid = body.createDiv({ cls: "tpt-cc-handyman-grid" });
-          for (const [catKey, catTitle] of catDefs) {
-            const list = audit.byCategory?.[catKey] || [];
-            if (!list.length && !this.handymanShowInspector) continue;
-            const box = grid.createDiv({ cls: "tpt-cc-handyman-card" });
-            const head = box.createDiv({ cls: "tpt-cc-title-line" });
-            head.createSpan({ cls: "tpt-cc-item-name", text: catTitle });
-            head.createSpan({
-              cls: list.length ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
-              text: String(list.length),
-            });
-            if (catKey === "superseded_clutter" && list.length > 0) {
-              const jumpBtn = head.createEl("button", {
-                type: "button",
-                cls: "tpt-cc-mini-btn",
-                text: "Clean in Tab 6 →",
-              });
-              jumpBtn.addEventListener("click", () => {
-                this.assetOnlySuperseded = true;
-                this.selectTab("assets");
-              });
-            }
-            if (!list.length) {
-              box.createDiv({ cls: "tpt-cc-muted", text: "Clean — 0 items flagged." });
-            } else {
-              const ul = box.createDiv({ cls: "tpt-cc-handyman-list" });
-              for (const item of list.slice(0, 12)) {
-                const row = ul.createDiv({ cls: "tpt-cc-handyman-item" });
-                if (item.path) {
-                  const openLink = row.createEl("button", {
-                    type: "button",
-                    cls: "tpt-cc-link-btn",
-                    text: item.targetLabel || item.path,
-                  });
-                  setObsTip(openLink, `Open ${item.path}`);
-                  openLink.addEventListener("click", () =>
-                    this.plugin.openResearchAssetFile({
-                      path: item.path,
-                      ext: item.path.endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${item.path.split(".").pop()}`,
-                      fileName: item.targetLabel,
-                    })
-                  );
-                  row.createSpan({
-                    cls: "tpt-cc-muted",
-                    text: ` — ${item.message.replace(`${item.targetLabel}: `, "")}`,
-                  });
-                } else {
-                  row.createSpan({ cls: "tpt-cc-muted", text: item.message });
-                }
-              }
-              if (list.length > 12) {
-                ul.createDiv({ cls: "tpt-cc-muted", text: `…and ${list.length - 12} more.` });
-              }
-            }
-          }
-        }
-      }
     }
 
     // ── TAB 6: RESEARCH ASSETS & TRIAGE ANALYTICS ────────────────────────────
@@ -34293,6 +35060,21 @@ function createCommandCenterViewClass(deps) {
           initialSnapshotId,
         });
         this.lastSnapshotModal = modal;
+        modal.open();
+      }
+    }
+
+    openHandymanWorkbenchModal({ autoSweep = true, initialCategory = "" } = {}) {
+      if (typeof Modal === "function") {
+        if (this.lastHandymanModal) {
+          this.lastHandymanModal.close();
+        }
+        const modal = new HandymanWorkbenchModal(this.app, {
+          view: this,
+          autoSweep,
+          initialCategory,
+        });
+        this.lastHandymanModal = modal;
         modal.open();
       }
     }
@@ -41633,7 +42415,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Show Handyman's Workbench workshop mottos")
-      .setDesc('Displays subtle rotating workshop mottos (such as "Measure twice, cite once.") inside Command Center Tab 5 (Handyman\'s Workbench).')
+      .setDesc('Displays subtle rotating workshop mottos (such as "Measure twice, cite once.") inside Handyman\'s Workbench.')
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.showHandymanMottos !== false).onChange(async (v) => {
           this.plugin.settings.showHandymanMottos = v;
@@ -41786,6 +42568,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "open-research-assets-hub",
       name: "🗂️ Open Research Assets & Triage Analytics",
       callback: () => this.activateCommandCenterView("assets"),
+    });
+
+    this.addCommand({
+      id: "open-handyman-workbench",
+      name: "🔧 Open Handyman's Workbench (Diagnostics & Safe Repairs)",
+      callback: async () => {
+        const view = await this.activateCommandCenterView("cockpit");
+        if (view && typeof view.openHandymanWorkbenchModal === "function") {
+          view.openHandymanWorkbenchModal({ autoSweep: true });
+        }
+      },
     });
 
     this.setupStatusBarStudySwitcher();
@@ -48815,20 +49608,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const assets = Array.isArray(cachedAssets) ? cachedAssets : await this.scanVaultResearchAssets();
     const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
     const scannedNotes = [];
+    const MAX_GENERAL_SCAN = 2500;
+    let generalScanned = 0;
+    let totalEligibleNotes = 0;
+    let truncated = false;
 
     for (const f of mdFiles) {
       if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
       if (/(?:^|\/)_archive\//i.test(f.path)) continue;
+      totalEligibleNotes++;
       const cache = this.app.metadataCache?.getFileCache?.(f) || null;
       const fm = cache?.frontmatter || {};
       const looksRelevant =
         Boolean(fm.tpt_reading_tier || fm.tpt_verified_count !== undefined || fm["source-pdf"] || fm.citekey) ||
         /AI Taxonomy Summary$/i.test(f.basename || "");
       let content = "";
-      if (looksRelevant || scannedNotes.length < 180) {
+      if (looksRelevant) {
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
+      } else if (generalScanned < MAX_GENERAL_SCAN) {
+        generalScanned++;
+        try {
+          content = await this.app.vault.cachedRead(f);
+        } catch (_) {}
+      } else {
+        truncated = true;
+        continue;
       }
       if (
         !looksRelevant &&
@@ -48841,18 +49647,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
 
       let missingSourcePdf = false;
+      let missingSourcePdfTarget = "";
       const srcPdfRaw = String(fm["source-pdf"] || "").trim();
       const wikiM = /\[\[([^\]|#]+)/.exec(srcPdfRaw);
       if (wikiM) {
         const targetStr = wikiM[1].trim();
         const resolved = this.app.metadataCache?.getFirstLinkpathDest?.(targetStr, f.path) ||
           this.app.vault.getAbstractFileByPath?.(targetStr);
-        if (!resolved) missingSourcePdf = true;
+        if (!resolved) {
+          missingSourcePdf = true;
+          missingSourcePdfTarget = targetStr;
+        }
       }
 
-      const libIdRaw = String(fm["library-id"] || fm.libraryID || "").trim();
-      const isGroup = Boolean(libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && /groups\//i.test(content));
-      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
+      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID.
+      // Never infer isGroup from body prose, or mixed Personal + Group citation notes get falsely rewritten!
+      const libIdRaw = String(fm["library-id"] || fm.libraryID || fm.zotero_group_id || fm.group_id || "").trim();
+      const fmZotUrl = String(fm["zotero-url"] || fm.zotero_uri || fm.zoteroUrl || "").trim();
+      const fmGrpM = /\/groups\/(\d+)\b/i.exec(fmZotUrl);
+      const explicitGroupId = fmGrpM
+        ? fmGrpM[1]
+        : libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && String(fm.zotero_library_type || fm.library_type || "").toLowerCase() !== "user"
+        ? libIdRaw
+        : "";
+      const isGroup = Boolean(explicitGroupId);
 
       scannedNotes.push({
         id: f.path,
@@ -48861,12 +49679,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         content,
         frontmatter: fm,
         missingSourcePdf,
-        isGroup: Boolean(grpM) || isGroup,
-        groupId: grpM ? grpM[1] : "",
+        missingSourcePdfTarget,
+        isGroup,
+        groupId: explicitGroupId,
       });
     }
 
-    // Inspect Visual Books for stale hashes / untouched status
+    // Inspect Visual Books: distinguish intentional hand-edits (Protected Info) from outdated Objective versions
     const enrichedAssets = [];
     for (const a of assets) {
       const copy = Object.assign({}, a);
@@ -48881,13 +49700,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             const rawVb = await this.app.vault.cachedRead(vf);
             const guard = VisualBookCore.isUntouchedAutoGenerated(rawVb);
             if (!guard.untouched && guard.reason === "hash-mismatch") {
-              copy.isStaleHash = true;
-              copy.staleReason = "Visual Book manually edited or diverged from tpt_generated_hash";
+              copy.isHandEdited = true;
+              copy.staleReason = "Visual Book manually edited — protected by tpt_generated_hash overwrite guard";
             }
           } catch (_) {}
         }
       }
       enrichedAssets.push(copy);
+    }
+
+    // Inspect active Research Objectives for unsaved .md drift or missing linked note
+    const driftedObjectives = [];
+    for (const prof of this.settings.researchProfiles || []) {
+      if (!prof || prof.archived) continue;
+      const notePath = String(prof.notePath || prof.filePath || "").trim();
+      const missingFile = Boolean(notePath && !this.app?.vault?.getAbstractFileByPath?.(notePath));
+      if (missingFile || CommandCenterCore.isObjectiveDrifted(prof)) {
+        driftedObjectives.push({
+          id: prof.id,
+          name: prof.name,
+          filePath: notePath,
+          missingFile,
+        });
+      }
     }
 
     return CommandCenterCore.runSuiteDiagnosticAudit({
@@ -48896,7 +49731,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       canonicalSlots: this.resolveActiveTaxonomy().slots,
       peerPalettes: this.getSuitePalettePeers(),
       currentObjectives: this.settings.researchProfiles || [],
+      driftedObjectives,
       registryPlugins: this.getDetectedSuitePlugins(),
+      scanMeta: {
+        scannedNotesCount: scannedNotes.length,
+        totalNotesCount: totalEligibleNotes,
+        truncated,
+      },
     });
   }
 
@@ -48944,10 +49785,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const file = issue.path ? this.app?.vault?.getAbstractFileByPath?.(issue.path) : null;
       if (!(file instanceof TFile)) continue;
       const content = await this.app.vault.read(file);
-      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
       const repaired = CommandCenterCore.repairBrokenZoteroUrisInText(content, {
-        isGroup: Boolean(grpM),
-        groupId: grpM ? grpM[1] : "",
+        isGroup: Boolean(issue.isGroup),
+        groupId: String(issue.groupId || ""),
       });
       if (repaired.changed) {
         await this.app.vault.process(file, () => repaired.text);

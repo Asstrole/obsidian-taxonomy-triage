@@ -5784,7 +5784,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Show Handyman's Workbench workshop mottos")
-      .setDesc('Displays subtle rotating workshop mottos (such as "Measure twice, cite once.") inside Command Center Tab 5 (Handyman\'s Workbench).')
+      .setDesc('Displays subtle rotating workshop mottos (such as "Measure twice, cite once.") inside Handyman\'s Workbench.')
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.showHandymanMottos !== false).onChange(async (v) => {
           this.plugin.settings.showHandymanMottos = v;
@@ -5937,6 +5937,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       id: "open-research-assets-hub",
       name: "🗂️ Open Research Assets & Triage Analytics",
       callback: () => this.activateCommandCenterView("assets"),
+    });
+
+    this.addCommand({
+      id: "open-handyman-workbench",
+      name: "🔧 Open Handyman's Workbench (Diagnostics & Safe Repairs)",
+      callback: async () => {
+        const view = await this.activateCommandCenterView("cockpit");
+        if (view && typeof view.openHandymanWorkbenchModal === "function") {
+          view.openHandymanWorkbenchModal({ autoSweep: true });
+        }
+      },
     });
 
     this.setupStatusBarStudySwitcher();
@@ -12966,20 +12977,33 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const assets = Array.isArray(cachedAssets) ? cachedAssets : await this.scanVaultResearchAssets();
     const mdFiles = this.app?.vault?.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
     const scannedNotes = [];
+    const MAX_GENERAL_SCAN = 2500;
+    let generalScanned = 0;
+    let totalEligibleNotes = 0;
+    let truncated = false;
 
     for (const f of mdFiles) {
       if (!f || !f.path || f.path.endsWith(".excalidraw.md")) continue;
       if (/(?:^|\/)_archive\//i.test(f.path)) continue;
+      totalEligibleNotes++;
       const cache = this.app.metadataCache?.getFileCache?.(f) || null;
       const fm = cache?.frontmatter || {};
       const looksRelevant =
         Boolean(fm.tpt_reading_tier || fm.tpt_verified_count !== undefined || fm["source-pdf"] || fm.citekey) ||
         /AI Taxonomy Summary$/i.test(f.basename || "");
       let content = "";
-      if (looksRelevant || scannedNotes.length < 180) {
+      if (looksRelevant) {
         try {
           content = await this.app.vault.cachedRead(f);
         } catch (_) {}
+      } else if (generalScanned < MAX_GENERAL_SCAN) {
+        generalScanned++;
+        try {
+          content = await this.app.vault.cachedRead(f);
+        } catch (_) {}
+      } else {
+        truncated = true;
+        continue;
       }
       if (
         !looksRelevant &&
@@ -12992,18 +13016,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
 
       let missingSourcePdf = false;
+      let missingSourcePdfTarget = "";
       const srcPdfRaw = String(fm["source-pdf"] || "").trim();
       const wikiM = /\[\[([^\]|#]+)/.exec(srcPdfRaw);
       if (wikiM) {
         const targetStr = wikiM[1].trim();
         const resolved = this.app.metadataCache?.getFirstLinkpathDest?.(targetStr, f.path) ||
           this.app.vault.getAbstractFileByPath?.(targetStr);
-        if (!resolved) missingSourcePdf = true;
+        if (!resolved) {
+          missingSourcePdf = true;
+          missingSourcePdfTarget = targetStr;
+        }
       }
 
-      const libIdRaw = String(fm["library-id"] || fm.libraryID || "").trim();
-      const isGroup = Boolean(libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && /groups\//i.test(content));
-      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
+      // Only treat a note as single-Group-scoped when frontmatter explicitly declares a Zotero Group ID.
+      // Never infer isGroup from body prose, or mixed Personal + Group citation notes get falsely rewritten!
+      const libIdRaw = String(fm["library-id"] || fm.libraryID || fm.zotero_group_id || fm.group_id || "").trim();
+      const fmZotUrl = String(fm["zotero-url"] || fm.zotero_uri || fm.zoteroUrl || "").trim();
+      const fmGrpM = /\/groups\/(\d+)\b/i.exec(fmZotUrl);
+      const explicitGroupId = fmGrpM
+        ? fmGrpM[1]
+        : libIdRaw && libIdRaw !== "1" && libIdRaw !== "0" && /^\d+$/.test(libIdRaw) && String(fm.zotero_library_type || fm.library_type || "").toLowerCase() !== "user"
+        ? libIdRaw
+        : "";
+      const isGroup = Boolean(explicitGroupId);
 
       scannedNotes.push({
         id: f.path,
@@ -13012,12 +13048,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         content,
         frontmatter: fm,
         missingSourcePdf,
-        isGroup: Boolean(grpM) || isGroup,
-        groupId: grpM ? grpM[1] : "",
+        missingSourcePdfTarget,
+        isGroup,
+        groupId: explicitGroupId,
       });
     }
 
-    // Inspect Visual Books for stale hashes / untouched status
+    // Inspect Visual Books: distinguish intentional hand-edits (Protected Info) from outdated Objective versions
     const enrichedAssets = [];
     for (const a of assets) {
       const copy = Object.assign({}, a);
@@ -13032,13 +13069,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             const rawVb = await this.app.vault.cachedRead(vf);
             const guard = VisualBookCore.isUntouchedAutoGenerated(rawVb);
             if (!guard.untouched && guard.reason === "hash-mismatch") {
-              copy.isStaleHash = true;
-              copy.staleReason = "Visual Book manually edited or diverged from tpt_generated_hash";
+              copy.isHandEdited = true;
+              copy.staleReason = "Visual Book manually edited — protected by tpt_generated_hash overwrite guard";
             }
           } catch (_) {}
         }
       }
       enrichedAssets.push(copy);
+    }
+
+    // Inspect active Research Objectives for unsaved .md drift or missing linked note
+    const driftedObjectives = [];
+    for (const prof of this.settings.researchProfiles || []) {
+      if (!prof || prof.archived) continue;
+      const notePath = String(prof.notePath || prof.filePath || "").trim();
+      const missingFile = Boolean(notePath && !this.app?.vault?.getAbstractFileByPath?.(notePath));
+      if (missingFile || CommandCenterCore.isObjectiveDrifted(prof)) {
+        driftedObjectives.push({
+          id: prof.id,
+          name: prof.name,
+          filePath: notePath,
+          missingFile,
+        });
+      }
     }
 
     return CommandCenterCore.runSuiteDiagnosticAudit({
@@ -13047,7 +13100,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       canonicalSlots: this.resolveActiveTaxonomy().slots,
       peerPalettes: this.getSuitePalettePeers(),
       currentObjectives: this.settings.researchProfiles || [],
+      driftedObjectives,
       registryPlugins: this.getDetectedSuitePlugins(),
+      scanMeta: {
+        scannedNotesCount: scannedNotes.length,
+        totalNotesCount: totalEligibleNotes,
+        truncated,
+      },
     });
   }
 
@@ -13095,10 +13154,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const file = issue.path ? this.app?.vault?.getAbstractFileByPath?.(issue.path) : null;
       if (!(file instanceof TFile)) continue;
       const content = await this.app.vault.read(file);
-      const grpM = /zotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\//i.exec(content);
       const repaired = CommandCenterCore.repairBrokenZoteroUrisInText(content, {
-        isGroup: Boolean(grpM),
-        groupId: grpM ? grpM[1] : "",
+        isGroup: Boolean(issue.isGroup),
+        groupId: String(issue.groupId || ""),
       });
       if (repaired.changed) {
         await this.app.vault.process(file, () => repaired.text);

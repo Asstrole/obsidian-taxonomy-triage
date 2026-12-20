@@ -827,6 +827,603 @@ function createCommandCenterViewClass(deps) {
     }
   }
 
+  class HandymanWorkbenchModal extends Modal {
+    constructor(app, { view, autoSweep = true, initialCategory = "" } = {}) {
+      super(app);
+      this.view = view;
+      this.autoSweep = Boolean(autoSweep);
+      this.selectedCategory = String(initialCategory || "");
+      this.searchQuery = "";
+      this.checkedIds = new Set();
+      this.busy = false;
+      this._initializedSelectionForAudit = null;
+    }
+
+    onOpen() {
+      if (this.modalEl) {
+        this.modalEl.addClass("tpt-cc-handyman-modal");
+      }
+      this.rerender();
+      if (this.autoSweep && (!this.view?.handymanAudit || this.view.handymanAudit.stale)) {
+        this.runSweep({ silent: true });
+      }
+    }
+
+    async runSweep({ silent = false } = {}) {
+      if (!this.view || this.busy) return;
+      this.busy = true;
+      this.view.handymanBusy = true;
+      this.rerender();
+      try {
+        this.view.handymanAudit = await this.view.plugin.runObsidianHandymanSweep(this.view.researchAssets);
+        this._initializedSelectionForAudit = null;
+        if (!silent) {
+          new Notice(`🩺 Handyman Sweep: ${this.view.handymanAudit.summaryLabel}`);
+        }
+      } catch (e) {
+        new Notice(`Diagnostic sweep failed: ${e.message}`);
+      } finally {
+        this.busy = false;
+        this.view.handymanBusy = false;
+        this.rerender();
+        this.view.render();
+      }
+    }
+
+    syncDefaultCategoryAndChecks(audit) {
+      if (!audit || this._initializedSelectionForAudit === audit) return;
+      this._initializedSelectionForAudit = audit;
+      const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+      if (!this.selectedCategory || !audit.byCategory?.[this.selectedCategory]?.length) {
+        const firstNonEmpty = cats.find((c) => (audit.byCategory?.[c.id] || []).length > 0);
+        this.selectedCategory = firstNonEmpty ? firstNonEmpty.id : cats[0]?.id || "broken_zotero_uri";
+      }
+      this.checkedIds.clear();
+      for (const issue of audit.issues || []) {
+        if (issue && (issue.tier === "repair" || issue.tier === "cleanup") && issue.preview?.autoRepairable !== false) {
+          this.checkedIds.add(String(issue.id));
+        }
+      }
+    }
+
+    getThemeMode() {
+      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+    }
+
+    renderDryRunPreview(parent, item) {
+      const prev = item && item.preview ? item.preview : null;
+      if (!prev) return;
+
+      if (item.category === "broken_zotero_uri" && Array.isArray(prev.samples) && prev.samples.length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({ cls: "tpt-cc-handyman-diff-kicker", text: `DRY-RUN DIFF (${prev.fixableCount} link${prev.fixableCount === 1 ? "" : "s"})` });
+        for (const smp of prev.samples) {
+          const line = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+          line.createEl("code", { cls: "tpt-cc-diff-before", text: smp.before });
+          line.createSpan({ cls: "tpt-cc-muted", text: " → " });
+          line.createEl("code", { cls: "tpt-cc-diff-after", text: smp.after });
+        }
+        return;
+      }
+
+      if (item.category === "missing_triage_frontmatter" && prev.patch && Object.keys(prev.patch).length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({ cls: "tpt-cc-handyman-diff-kicker", text: "DRY-RUN YAML PATCH (prose untouched)" });
+        const line = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+        const yamlText = Object.entries(prev.patch)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("  ·  ");
+        line.createEl("code", { cls: "tpt-cc-diff-after", text: yamlText });
+        return;
+      }
+
+      if (item.category === "palette_drift" && Array.isArray(prev.driftedSlots) && prev.driftedSlots.length > 0) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff" });
+        box.createSpan({
+          cls: "tpt-cc-handyman-diff-kicker",
+          text: `DRIFTED SLOTS (${prev.driftedSlots.join(", ")})`,
+        });
+        const ribRow = box.createDiv({ cls: "tpt-cc-handyman-diff-line" });
+        ribRow.createSpan({ cls: "tpt-cc-muted", text: "Canonical target: " });
+        this.view.makeDotRibbon(ribRow, this.view.plugin.resolveActiveTaxonomy().slots);
+        return;
+      }
+
+      if (prev.detail) {
+        const box = parent.createDiv({ cls: "tpt-cc-handyman-diff is-subtle" });
+        box.createSpan({ cls: "tpt-cc-muted", text: prev.detail });
+      }
+    }
+
+    rerender() {
+      const { contentEl } = this;
+      if (!contentEl || !this.view) return;
+      const prevScroll = contentEl.querySelector(".tpt-cc-handyman-list-full")?.scrollTop || 0;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.addClass("tpt-cc-handyman-modal-body");
+
+      const audit = this.view.handymanAudit;
+      if (audit) this.syncDefaultCategoryAndChecks(audit);
+
+      const theme = this.getThemeMode();
+      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.handyman;
+      const showMottos = this.view.plugin.settings.showHandymanMottos !== false;
+      const mottoIdx = Number(this.view.plugin.settings.handymanMottoIndex || 0);
+      const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
+
+      // 1. Warm Amber Handyman Bento Header Banner
+      const banner = contentEl.createDiv({ cls: "tpt-cc-page-banner tpt-cc-handyman-banner" });
+      setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#f59e0b");
+
+      const svgBox = banner.createDiv({ cls: "tpt-cc-page-banner-graphic" });
+      appendSvgNodeSafely(
+        svgBox,
+        CommandCenterCore.renderTabBentoBannerSVG("handyman", { theme, variant: "banner" })
+      );
+
+      const copy = banner.createDiv({ cls: "tpt-cc-page-banner-copy" });
+      const topRow = copy.createDiv({ cls: "tpt-cc-title-line" });
+      topRow.createSpan({ cls: "tpt-cc-page-banner-kicker", text: guide.kicker });
+      topRow.createEl("h3", { cls: "tpt-cc-page-banner-title", text: guide.title });
+
+      if (audit) {
+        topRow.createSpan({
+          cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+          text: audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs",
+        });
+        if (audit.cleanupCount > 0) {
+          topRow.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`,
+          });
+        }
+        if (audit.infoCount > 0) {
+          topRow.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🛡️ ${audit.infoCount} protected`,
+          });
+        }
+      }
+
+      if (showMottos) {
+        const mottoRow = copy.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
+        mottoRow.createSpan({ cls: "tpt-cc-handyman-motto", text: `“${mottoText}”` });
+        const nextBtn = mottoRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "↻" });
+        setObsTip(nextBtn, "Rotate workshop motto");
+        nextBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.handymanMottoIndex = (mottoIdx + 1) % CommandCenterCore.HANDYMAN_MOTTOS.length;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+        const hideBtn = mottoRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "×" });
+        setObsTip(hideBtn, "Hide workshop mottos (re-enable anytime in Settings or footer)");
+        hideBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.showHandymanMottos = false;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+      } else {
+        copy.createDiv({ cls: "tpt-cc-page-banner-desc", text: guide.summary });
+      }
+
+      const rightActs = banner.createDiv({ cls: "tpt-cc-page-banner-actions tpt-cc-btn-row" });
+      const sweepTopBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "mod-cta tpt-cc-mini-btn",
+        text: this.busy ? "Sweeping…" : "🩺 Re-Sweep",
+      });
+      sweepTopBtn.disabled = this.busy;
+      sweepTopBtn.addEventListener("click", () => this.runSweep({ silent: false }));
+
+      const guideBtn = rightActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
+        text: "? Visual Guide",
+      });
+      setObsTip(guideBtn, "Open visual overview & safety notes for Handyman's Workbench");
+      guideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          new TabVisualGuideModal(this.app, { tabId: "handyman", theme }).open();
+        }
+      });
+
+      // 2. Emerald Safety Guarantee Banner
+      const safety = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
+      safety.createEl("strong", { text: "Dry-Run Safety Guarantee: " });
+      safety.createSpan({
+        text: "Every repair previews exact before/after changes before writing. Handyman NEVER deletes parent PDFs, manual highlights, or prose. Archiving superseded duplicates moves files into ",
+      });
+      safety.createEl("code", { text: "_Archive/" });
+      safety.createSpan({ text: " while preserving Obsidian wiki-links." });
+      if (audit && audit.scanMeta) {
+        const scopeText = ` · Scanned ${audit.scanMeta.scannedNotesCount} note(s) & ${audit.scanMeta.scannedAssetsCount} asset(s)${
+          audit.scanMeta.truncated ? ` (general scan capped at ${audit.scanMeta.scannedNotesCount}/${audit.scanMeta.totalNotesCount})` : ""
+        }.`;
+        safety.createSpan({ cls: "tpt-cc-muted", text: scopeText });
+      }
+
+      // 3. Split Body: Left Category Rail | Right Dry-Run Inspector
+      if (this.busy && !audit) {
+        const loading = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
+        loading.createEl("strong", { text: "🩺 Sweeping vault notes, frontmatter, Visual Books & suite palettes…" });
+      } else if (!audit) {
+        const empty = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
+        empty.createDiv({ text: "Run a workspace sweep to inspect suite health, broken URIs, palette drift, and superseded duplicates." });
+        const goBtn = empty.createEl("button", {
+          type: "button",
+          cls: "mod-cta tpt-cc-btn tpt-cc-mt-12",
+          text: "🩺 Run Suite Diagnostic Sweep",
+        });
+        goBtn.addEventListener("click", () => this.runSweep({ silent: false }));
+      } else {
+        const split = contentEl.createDiv({ cls: "tpt-cc-handyman-split" });
+        const rail = split.createDiv({ cls: "tpt-cc-handyman-rail" });
+        const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+        const repairCats = cats.filter((c) => c.tier === "repair");
+        const houseCats = cats.filter((c) => c.tier !== "repair");
+
+        const renderRailSection = (heading, catList) => {
+          rail.createDiv({ cls: "tpt-cc-chart-tabs-kicker tpt-cc-handyman-rail-kicker", text: heading });
+          for (const cat of catList) {
+            const list = audit.byCategory?.[cat.id] || [];
+            const isSel = this.selectedCategory === cat.id;
+            const btn = rail.createEl("button", {
+              type: "button",
+              cls: `tpt-cc-handyman-cat-btn${isSel ? " is-selected" : ""}${list.length === 0 ? " is-clean" : ""}`,
+            });
+            const rowTop = btn.createDiv({ cls: "tpt-cc-handyman-cat-top" });
+            rowTop.createSpan({ cls: "tpt-cc-handyman-cat-label", text: `${cat.icon} ${cat.obsidianTitle}` });
+            const badgeCls =
+              list.length === 0
+                ? "tpt-cc-badge tpt-cc-badge-ok"
+                : cat.tier === "repair"
+                ? "tpt-cc-badge tpt-cc-badge-warn"
+                : "tpt-cc-badge";
+            rowTop.createSpan({ cls: badgeCls, text: list.length === 0 ? "✓" : String(list.length) });
+            if (cat.id === "superseded_clutter" && list.length > 0 && audit.reclaimLabel) {
+              btn.createDiv({ cls: "tpt-cc-muted tpt-cc-handyman-cat-sub", text: `${audit.reclaimLabel} reclaimable` });
+            }
+            btn.addEventListener("click", () => {
+              this.selectedCategory = cat.id;
+              this.searchQuery = "";
+              this.rerender();
+            });
+          }
+        };
+
+        renderRailSection("NEEDS REPAIR", repairCats);
+        renderRailSection("HOUSEKEEPING & INFO", houseCats);
+
+        // Right Inspector Pane
+        const inspector = split.createDiv({ cls: "tpt-cc-handyman-inspector" });
+        const activeCat = cats.find((c) => c.id === this.selectedCategory) || cats[0];
+        const allItems = audit.byCategory?.[activeCat.id] || [];
+        const q = this.searchQuery.trim().toLowerCase();
+        const filteredItems = q
+          ? allItems.filter(
+              (it) =>
+                String(it.targetLabel || "").toLowerCase().includes(q) ||
+                String(it.message || "").toLowerCase().includes(q) ||
+                String(it.path || "").toLowerCase().includes(q)
+            )
+          : allItems;
+
+        const isSelectableCat =
+          activeCat.id === "broken_zotero_uri" ||
+          activeCat.id === "missing_triage_frontmatter" ||
+          activeCat.id === "superseded_clutter";
+
+        const checkedInCat = filteredItems.filter((it) => this.checkedIds.has(String(it.id)));
+
+        const iHead = inspector.createDiv({ cls: "tpt-cc-handyman-insp-head" });
+        const iTitleWrap = iHead.createDiv();
+        iTitleWrap.createDiv({
+          cls: "tpt-cc-snapshot-diff-title",
+          text: `${activeCat.icon} ${activeCat.obsidianTitle} (${allItems.length})`,
+        });
+        iTitleWrap.createDiv({ cls: "tpt-cc-muted", text: activeCat.desc });
+
+        // Action Bar for Selected Category
+        const actBar = inspector.createDiv({ cls: "tpt-cc-handyman-actbar" });
+        if (allItems.length > 0) {
+          const sInput = actBar.createEl("input", {
+            type: "search",
+            cls: "tpt-cc-search-input tpt-cc-handyman-search",
+            placeholder: `Filter ${allItems.length} item(s)…`,
+          });
+          sInput.value = this.searchQuery;
+          sInput.addEventListener("input", () => {
+            this.searchQuery = sInput.value;
+            this.rerender();
+            const again = contentEl.querySelector(".tpt-cc-handyman-search");
+            if (again) {
+              again.focus();
+              again.setSelectionRange(this.searchQuery.length, this.searchQuery.length);
+            }
+          });
+        }
+
+        const actBtns = actBar.createDiv({ cls: "tpt-cc-btn-row" });
+        if (isSelectableCat && filteredItems.length > 0) {
+          const allChecked = checkedInCat.length === filteredItems.length;
+          const toggleAllBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: allChecked ? "Clear Checks" : `Select All (${filteredItems.length})`,
+          });
+          toggleAllBtn.addEventListener("click", () => {
+            if (allChecked) {
+              for (const it of filteredItems) this.checkedIds.delete(String(it.id));
+            } else {
+              for (const it of filteredItems) this.checkedIds.add(String(it.id));
+            }
+            this.rerender();
+          });
+        }
+
+        if (activeCat.id === "broken_zotero_uri" && allItems.length > 0) {
+          const repairableChecked = checkedInCat.filter((it) => it.preview?.autoRepairable !== false);
+          const uriBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Repair Checked URIs (${repairableChecked.length})`,
+          });
+          uriBtn.disabled = this.busy || repairableChecked.length === 0;
+          uriBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.repairBrokenZoteroUrisInVault(repairableChecked);
+              new Notice(`🔧 Repaired ${res.fixedLinks} URI(s) across ${res.fixedFiles} note(s).`);
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`URI repair failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "missing_triage_frontmatter" && allItems.length > 0) {
+          const bfBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Backfill Checked YAML (${checkedInCat.length})`,
+          });
+          bfBtn.disabled = this.busy || checkedInCat.length === 0;
+          bfBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.backfillLegacyTriageFrontmatter(checkedInCat);
+              new Notice(`🔧 Backfilled YAML frontmatter on ${res.updatedCount} legacy triaged note(s).`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`YAML backfill failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "palette_drift" && allItems.length > 0) {
+          const palBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🔧 Broadcast Canonical Palette (${allItems.length})`,
+          });
+          palBtn.disabled = this.busy;
+          palBtn.addEventListener("click", async () => {
+            this.busy = true;
+            this.rerender();
+            try {
+              const n = await this.view.plugin.broadcastPaletteToSuite(this.view.plugin.resolveActiveTaxonomy().slots);
+              new Notice(`🔧 Broadcast canonical 9-color palette to ${n} suite plugin(s).`);
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Palette broadcast failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+        } else if (activeCat.id === "superseded_clutter" && allItems.length > 0) {
+          const checkedBytes = checkedInCat.reduce((acc, it) => acc + (Number(it.sizeBytes) || 0), 0);
+          const checkedSizeStr = CommandCenterCore.formatBytesHuman(checkedBytes);
+          const resolveCheckedAssets = () => {
+            const byId = new Map((this.view.researchAssets || []).map((a) => [String(a.id), a]));
+            const byPath = new Map((this.view.researchAssets || []).map((a) => [String(a.path || ""), a]));
+            return checkedInCat
+              .map((it) => byId.get(String(it.assetId || "")) || byPath.get(String(it.path || "")))
+              .filter(Boolean);
+          };
+
+          const archBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "mod-cta tpt-cc-mini-btn",
+            text: `🗄️ Archive Checked (${checkedInCat.length} · ${checkedSizeStr})`,
+          });
+          archBtn.disabled = this.busy || checkedInCat.length === 0;
+          setObsTip(archBtn, "Moves checked superseded files into _Archive/ using Obsidian fileManager so wiki-links stay intact");
+          archBtn.addEventListener("click", async () => {
+            const targetAssets = resolveCheckedAssets();
+            if (!targetAssets.length) return;
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.archiveResearchAssets(targetAssets);
+              new Notice(`🗄️ Archived ${res.archivedCount} superseded asset(s) to _Archive/.`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Archive failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+
+          const trashBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-danger",
+            text: `🗑️ Trash Checked (${checkedInCat.length})`,
+          });
+          trashBtn.disabled = this.busy || checkedInCat.length === 0;
+          trashBtn.addEventListener("click", async () => {
+            const targetAssets = resolveCheckedAssets();
+            if (!targetAssets.length) return;
+            this.busy = true;
+            this.rerender();
+            try {
+              const res = await this.view.plugin.trashResearchAssets(targetAssets);
+              new Notice(`🗑️ Moved ${res.trashedCount} superseded asset(s) to Trash.`);
+              await this.view.refreshDataAndRender({ rescanVault: true });
+              this.busy = false;
+              await this.runSweep({ silent: true });
+            } catch (e) {
+              new Notice(`Trash failed: ${e.message}`);
+              this.busy = false;
+              this.rerender();
+            }
+          });
+
+          const openAssetsBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Open in Assets →",
+          });
+          openAssetsBtn.addEventListener("click", () => {
+            this.view.assetOnlySuperseded = true;
+            this.close();
+            this.view.selectTab("assets");
+          });
+        } else if (activeCat.id === "objective_drift" && allItems.length > 0) {
+          const openObjBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            text: "Open Drifted Objectives →",
+          });
+          openObjBtn.addEventListener("click", () => {
+            this.view.objFilter = "drifted";
+            this.close();
+            this.view.selectTab("objectives");
+          });
+        }
+
+        // Scrollable Item List
+        const listWrap = inspector.createDiv({ cls: "tpt-cc-handyman-list-full" });
+        if (!allItems.length) {
+          const clean = listWrap.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok" });
+          clean.createEl("strong", { text: "✓ Plumb & Square: " });
+          clean.createSpan({ text: `0 items flagged in ${activeCat.obsidianTitle}.` });
+        } else if (!filteredItems.length) {
+          listWrap.createDiv({ cls: "tpt-cc-muted tpt-cc-transfer-empty", text: "No items match your search filter." });
+        } else {
+          for (const item of filteredItems.slice(0, 500)) {
+            const row = listWrap.createDiv({ cls: "tpt-cc-handyman-row" });
+            const topLine = row.createDiv({ cls: "tpt-cc-handyman-row-top" });
+            if (isSelectableCat) {
+              const cb = topLine.createEl("input", { type: "checkbox" });
+              cb.checked = this.checkedIds.has(String(item.id));
+              cb.addEventListener("change", () => {
+                if (cb.checked) this.checkedIds.add(String(item.id));
+                else this.checkedIds.delete(String(item.id));
+                this.rerender();
+              });
+            }
+            const labelText = String(item.targetLabel || item.path || item.targetId || "Unnamed item");
+            if (item.path) {
+              const openLink = topLine.createEl("button", {
+                type: "button",
+                cls: "tpt-cc-link-btn tpt-cc-handyman-item-title",
+                text: labelText,
+              });
+              setObsTip(openLink, `Open ${item.path}`);
+              openLink.addEventListener("click", () =>
+                this.view.plugin.openResearchAssetFile({
+                  path: item.path,
+                  ext: item.path.endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${item.path.split(".").pop()}`,
+                  fileName: labelText,
+                })
+              );
+            } else {
+              topLine.createSpan({ cls: "tpt-cc-handyman-item-title", text: labelText });
+            }
+            if (item.sizeLabel) {
+              topLine.createSpan({ cls: "tpt-cc-badge", text: item.sizeLabel });
+            }
+            const detailMsg = String(item.message || "").startsWith(`${labelText}: `)
+              ? String(item.message || "").slice(labelText.length + 2)
+              : String(item.message || "");
+            if (detailMsg) {
+              row.createDiv({ cls: "tpt-cc-muted tpt-cc-handyman-row-msg", text: detailMsg });
+            }
+            this.renderDryRunPreview(row, item);
+          }
+          if (filteredItems.length > 500) {
+            listWrap.createDiv({
+              cls: "tpt-cc-muted",
+              text: `Showing first 500 of ${filteredItems.length} items — use the filter box above to narrow.`,
+            });
+          }
+        }
+        if (prevScroll > 0) listWrap.scrollTop = prevScroll;
+      }
+
+      // 4. Footer
+      const footer = contentEl.createDiv({ cls: "tpt-cc-snapshot-footer" });
+      const leftF = footer.createDiv({ cls: "tpt-cc-btn-row" });
+      const copyBtn = leftF.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "📋 Copy Diagnostic Report (.md)",
+      });
+      copyBtn.disabled = !audit;
+      copyBtn.addEventListener("click", async () => {
+        const md = CommandCenterCore.buildHandymanDiagnosticReportMD(audit, {
+          workspaceName: this.app?.vault?.getName?.() || "Obsidian Vault",
+          platform: "Obsidian",
+        });
+        try {
+          if (navigator?.clipboard?.writeText) await navigator.clipboard.writeText(md);
+          new Notice("📋 Copied Handyman Diagnostic Report (.md) to clipboard.");
+        } catch (_) {
+          new Notice("Could not write to clipboard.");
+        }
+      });
+      if (!showMottos) {
+        const restoreMottoBtn = leftF.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: "Show Mottos",
+        });
+        restoreMottoBtn.addEventListener("click", async () => {
+          this.view.plugin.settings.showHandymanMottos = true;
+          await this.view.plugin.saveSettings();
+          this.rerender();
+          this.view.render();
+        });
+      }
+
+      const rightF = footer.createDiv({ cls: "tpt-cc-btn-row" });
+      const closeBtn = rightF.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        text: "Close",
+      });
+      closeBtn.addEventListener("click", () => this.close());
+    }
+
+    onClose() {
+      if (this.view && this.view.lastHandymanModal === this) {
+        this.view.lastHandymanModal = null;
+      }
+      this.contentEl.empty();
+    }
+  }
+
   class CommandCenterView extends ItemView {
     constructor(leaf, plugin) {
       super(leaf);
@@ -1375,6 +1972,21 @@ function createCommandCenterViewClass(deps) {
         });
       }
 
+      const handymanPill = CommandCenterCore.computeHandymanPassiveBadge({
+        audit: this.handymanAudit,
+        driftInfo,
+        assets: allAssets,
+        objectiveDriftCount: driftedObjCount,
+      });
+      const handymanBtn = headerActions.createEl("button", {
+        cls: `tpt-cc-btn tpt-cc-btn-handyman is-${handymanPill.tone}`,
+        text: handymanPill.label,
+      });
+      setObsTip(handymanBtn, handymanPill.tooltip);
+      handymanBtn.addEventListener("click", () => {
+        this.openHandymanWorkbenchModal({ autoSweep: true });
+      });
+
       const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allAssets });
       const shareCtaLabel = cartCounts.totalStagedCount > 0 ? `🎁 Share Kit (${cartCounts.totalStagedCount})` : "🎁 Share Kit…";
       const shareCta = headerActions.createEl("button", {
@@ -1401,8 +2013,8 @@ function createCommandCenterViewClass(deps) {
         { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
         { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
         { id: "packs", label: `📦 Study Packs (${packs.length})` },
-        { id: "assets", label: `🗂️ Research Assets (${allAssets.length})` },
-        { id: "notebooklm", label: "📓 NotebookLM Studio" },
+        { id: "assets", label: `🗂️ Assets (${allAssets.length})` },
+        { id: "notebooklm", label: "📓 NotebookLM" },
         { id: "share", label: "🎁 Share & Diff" },
         { id: "analytics", label: "📊 Analytics & Posters" },
       ];
@@ -5106,268 +5718,50 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderHandymanWorkbench(container, driftInfo) {
-      const peg = container.createEl("details", { cls: "tpt-cc-handyman-pegboard tpt-cc-mt-12" });
-      peg.open = this.handymanOpen;
-      peg.addEventListener("toggle", () => {
-        this.handymanOpen = peg.open;
+      const activeProfiles = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived);
+      const driftedObjCount = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+      const pill = CommandCenterCore.computeHandymanPassiveBadge({
+        audit: this.handymanAudit,
+        driftInfo,
+        assets: this.researchAssets || [],
+        objectiveDriftCount: driftedObjCount,
       });
-
-      const sum = peg.createEl("summary", { cls: "tpt-cc-handyman-summary" });
-      const left = sum.createDiv({ cls: "tpt-cc-title-line" });
-      left.createSpan({ cls: "tpt-cc-item-name", text: "🔧 Handyman's Workbench · Suite Diagnostics & Safe Repairs" });
-
-      const audit = this.handymanAudit;
-      if (audit) {
-        left.createSpan({
-          cls: audit.healthy ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge tpt-cc-badge-warn",
-          text: audit.healthy ? "✓ 0 issues" : `${audit.totalIssues} actionable`,
-        });
-      } else if (driftInfo && driftInfo.driftedCount > 0) {
-        left.createSpan({
-          cls: "tpt-cc-badge tpt-cc-badge-warn",
-          text: `${driftInfo.driftedCount} palette drift`,
-        });
-      }
-
+      const strip = container.createDiv({ cls: "tpt-cc-handyman-strip tpt-cc-mt-12" });
+      const left = strip.createDiv({ cls: "tpt-cc-handyman-strip-left" });
+      const topLine = left.createDiv({ cls: "tpt-cc-title-line" });
+      topLine.createSpan({ cls: "tpt-cc-item-name", text: "🔧 Handyman's Workbench" });
+      topLine.createSpan({
+        cls:
+          pill.tone === "warn"
+            ? "tpt-cc-badge tpt-cc-badge-warn"
+            : pill.tone === "ok"
+            ? "tpt-cc-badge tpt-cc-badge-ok"
+            : "tpt-cc-badge",
+        text: pill.shortStatus,
+      });
       const showMottos = this.plugin.settings.showHandymanMottos !== false;
       if (showMottos) {
         const mottoIdx = Number(this.plugin.settings.handymanMottoIndex || 0);
-        const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
-        const mottoRight = sum.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
-        mottoRight.createSpan({ cls: "tpt-cc-handyman-motto", text: `“${mottoText}”` });
-
-        const nextMottoBtn = mottoRight.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "↻",
+        left.createDiv({
+          cls: "tpt-cc-handyman-motto",
+          text: `“${CommandCenterCore.getHandymanMotto(mottoIdx)}” — Also pinned in the top bar for 1-click access from any tab.`,
         });
-        setObsTip(nextMottoBtn, "Rotate workshop motto");
-        nextMottoBtn.addEventListener("click", async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.plugin.settings.handymanMottoIndex = (mottoIdx + 1) % CommandCenterCore.HANDYMAN_MOTTOS.length;
-          await this.plugin.saveSettings();
-          this.render();
-        });
-
-        const hideMottoBtn = mottoRight.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "×",
-        });
-        setObsTip(hideMottoBtn, "Hide workshop mottos (can be re-enabled anytime in Settings)");
-        hideMottoBtn.addEventListener("click", async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.plugin.settings.showHandymanMottos = false;
-          await this.plugin.saveSettings();
-          this.render();
+      } else {
+        left.createDiv({
+          cls: "tpt-cc-muted",
+          text: "Dry-run diagnostics, safe 1-click repairs & duplicate cleanup — also pinned in the top bar.",
         });
       }
 
-      const body = peg.createDiv({ cls: "tpt-cc-handyman-body" });
-      body.createDiv({
-        cls: "tpt-cc-muted",
-        text: "Utilitarian diagnostic sweep and non-destructive 1-click repairs across triaged notes, YAML frontmatter, Visual Book hashes, zotero:// links, and cross-plugin 9-color palettes.",
-      });
-
-      const toolBelt = body.createDiv({ cls: "tpt-cc-btn-row tpt-cc-handyman-belt" });
-      const sweepBtn = toolBelt.createEl("button", {
+      const right = strip.createDiv({ cls: "tpt-cc-btn-row" });
+      const openBtn = right.createEl("button", {
         type: "button",
-        cls: "mod-cta tpt-cc-mini-btn",
-        text: this.handymanBusy ? "Sweeping Workspace…" : "🩺 Run Suite Diagnostic Sweep",
+        cls: "tpt-cc-btn tpt-cc-btn-handyman is-amber-cta",
+        text: "🔧 Open Handyman's Workbench…",
       });
-      sweepBtn.disabled = this.handymanBusy;
-      sweepBtn.addEventListener("click", async () => {
-        this.handymanBusy = true;
-        this.render();
-        try {
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          new Notice(`🩺 Handyman Sweep: ${this.handymanAudit.summaryLabel}`);
-        } catch (e) {
-          new Notice(`Diagnostic sweep failed: ${e.message}`);
-        } finally {
-          this.handymanBusy = false;
-          this.render();
-        }
+      openBtn.addEventListener("click", () => {
+        this.openHandymanWorkbenchModal({ autoSweep: true });
       });
-
-      const fmIssues = audit?.byCategory?.missing_triage_frontmatter || [];
-      const backfillBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        text: `🔧 Backfill Legacy YAML Frontmatter${audit ? ` (${fmIssues.length})` : ""}`,
-      });
-      setObsTip(
-        backfillBtn,
-        "Safely populates missing tpt_reading_tier and tpt_verified_count via Obsidian fileManager.processFrontMatter without touching prose"
-      );
-      backfillBtn.disabled = this.handymanBusy || Boolean(audit && fmIssues.length === 0);
-      backfillBtn.addEventListener("click", async () => {
-        this.handymanBusy = true;
-        this.render();
-        try {
-          const res = await this.plugin.backfillLegacyTriageFrontmatter(audit ? fmIssues : null);
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          new Notice(`🔧 Backfilled YAML frontmatter on ${res.updatedCount} legacy triaged note(s).`);
-          await this.refreshDataAndRender({ rescanVault: true });
-        } catch (e) {
-          new Notice(`YAML backfill failed: ${e.message}`);
-        } finally {
-          this.handymanBusy = false;
-          this.render();
-        }
-      });
-
-      const palBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        text: `🔧 Broadcast Canonical Palette${driftInfo?.driftedCount ? ` (${driftInfo.driftedCount} drifted)` : ""}`,
-      });
-      setObsTip(palBtn, "Push active 9-slot taxonomy palette across all installed Researcher Suite layers");
-      palBtn.disabled = this.handymanBusy;
-      palBtn.addEventListener("click", async () => {
-        const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
-        if (this.handymanAudit) {
-          this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-        }
-        new Notice(`🔧 Broadcast canonical 9-color palette to ${n} suite plugin(s).`);
-        this.render();
-      });
-
-      const uriIssues = audit?.byCategory?.broken_zotero_uri || [];
-      if (!audit || uriIssues.length > 0) {
-        const uriBtn = toolBelt.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: `🔧 Repair Broken zotero:// URIs${audit ? ` (${uriIssues.length})` : ""}`,
-        });
-        setObsTip(uriBtn, "Fixes raw IPv4 loopback (:23119) links and malformed zotero:// deep-links");
-        uriBtn.disabled = this.handymanBusy;
-        uriBtn.addEventListener("click", async () => {
-          this.handymanBusy = true;
-          this.render();
-          try {
-            const res = await this.plugin.repairBrokenZoteroUrisInVault(audit ? uriIssues : null);
-            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-            new Notice(`🔧 Repaired ${res.fixedLinks} URI(s) across ${res.fixedFiles} note(s).`);
-          } catch (e) {
-            new Notice(`URI repair failed: ${e.message}`);
-          } finally {
-            this.handymanBusy = false;
-            this.render();
-          }
-        });
-      }
-
-      const inspectBtn = toolBelt.createEl("button", {
-        type: "button",
-        cls: `tpt-cc-mini-btn${this.handymanShowInspector ? " tpt-cc-btn-accent" : ""}`,
-        text: "🔧 Inspect Registry & Stale Hashes",
-      });
-      inspectBtn.addEventListener("click", async () => {
-        if (!this.handymanAudit && !this.handymanBusy) {
-          this.handymanBusy = true;
-          this.render();
-          try {
-            this.handymanAudit = await this.plugin.runObsidianHandymanSweep(this.researchAssets);
-          } finally {
-            this.handymanBusy = false;
-          }
-        }
-        this.handymanShowInspector = !this.handymanShowInspector;
-        this.render();
-      });
-
-      if (!showMottos) {
-        const restoreMottoBtn = toolBelt.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          text: "Show Mottos",
-        });
-        restoreMottoBtn.addEventListener("click", async () => {
-          this.plugin.settings.showHandymanMottos = true;
-          await this.plugin.saveSettings();
-          this.render();
-        });
-      }
-
-      if (audit) {
-        const statusBox = body.createDiv({
-          cls: audit.healthy ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout",
-        });
-        statusBox.createEl("strong", { text: audit.healthy ? "✓ Plumb & Square: " : "🩺 Sweep Summary: " });
-        statusBox.createSpan({
-          text: `${audit.summaryLabel} (${audit.registrySummary.installedCount}/${audit.registrySummary.totalPlugins} suite layers active).`,
-        });
-
-        const catDefs = [
-          ["missing_triage_frontmatter", "📋 Missing Legacy YAML Frontmatter"],
-          ["palette_drift", "🎨 Cross-Suite Palette Drift"],
-          ["broken_zotero_uri", "🔗 Malformed zotero:// / Loopback URIs"],
-          ["stale_visual_book_hash", "🖼️ Stale / Edited Visual Book Hashes"],
-          ["orphan_summary_callout", "⚠️ Unbalanced / Orphan Summary Callouts"],
-          ["superseded_clutter", "🧹 Superseded Duplicate Assets"],
-        ];
-
-        if (this.handymanShowInspector || !audit.healthy) {
-          const grid = body.createDiv({ cls: "tpt-cc-handyman-grid" });
-          for (const [catKey, catTitle] of catDefs) {
-            const list = audit.byCategory?.[catKey] || [];
-            if (!list.length && !this.handymanShowInspector) continue;
-            const box = grid.createDiv({ cls: "tpt-cc-handyman-card" });
-            const head = box.createDiv({ cls: "tpt-cc-title-line" });
-            head.createSpan({ cls: "tpt-cc-item-name", text: catTitle });
-            head.createSpan({
-              cls: list.length ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
-              text: String(list.length),
-            });
-            if (catKey === "superseded_clutter" && list.length > 0) {
-              const jumpBtn = head.createEl("button", {
-                type: "button",
-                cls: "tpt-cc-mini-btn",
-                text: "Clean in Tab 6 →",
-              });
-              jumpBtn.addEventListener("click", () => {
-                this.assetOnlySuperseded = true;
-                this.selectTab("assets");
-              });
-            }
-            if (!list.length) {
-              box.createDiv({ cls: "tpt-cc-muted", text: "Clean — 0 items flagged." });
-            } else {
-              const ul = box.createDiv({ cls: "tpt-cc-handyman-list" });
-              for (const item of list.slice(0, 12)) {
-                const row = ul.createDiv({ cls: "tpt-cc-handyman-item" });
-                if (item.path) {
-                  const openLink = row.createEl("button", {
-                    type: "button",
-                    cls: "tpt-cc-link-btn",
-                    text: item.targetLabel || item.path,
-                  });
-                  setObsTip(openLink, `Open ${item.path}`);
-                  openLink.addEventListener("click", () =>
-                    this.plugin.openResearchAssetFile({
-                      path: item.path,
-                      ext: item.path.endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${item.path.split(".").pop()}`,
-                      fileName: item.targetLabel,
-                    })
-                  );
-                  row.createSpan({
-                    cls: "tpt-cc-muted",
-                    text: ` — ${item.message.replace(`${item.targetLabel}: `, "")}`,
-                  });
-                } else {
-                  row.createSpan({ cls: "tpt-cc-muted", text: item.message });
-                }
-              }
-              if (list.length > 12) {
-                ul.createDiv({ cls: "tpt-cc-muted", text: `…and ${list.length - 12} more.` });
-              }
-            }
-          }
-        }
-      }
     }
 
     // ── TAB 6: RESEARCH ASSETS & TRIAGE ANALYTICS ────────────────────────────
@@ -6175,6 +6569,21 @@ function createCommandCenterViewClass(deps) {
           initialSnapshotId,
         });
         this.lastSnapshotModal = modal;
+        modal.open();
+      }
+    }
+
+    openHandymanWorkbenchModal({ autoSweep = true, initialCategory = "" } = {}) {
+      if (typeof Modal === "function") {
+        if (this.lastHandymanModal) {
+          this.lastHandymanModal.close();
+        }
+        const modal = new HandymanWorkbenchModal(this.app, {
+          view: this,
+          autoSweep,
+          initialCategory,
+        });
+        this.lastHandymanModal = modal;
         modal.open();
       }
     }
