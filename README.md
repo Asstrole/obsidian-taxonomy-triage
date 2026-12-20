@@ -1,11 +1,11 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Obsidian (<code>v1.25.2</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Triage icon"> Taxonomy Triage for Obsidian (<code>v1.26.1</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance)**, **[Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
 > **Asstrole Researcher Suite (Local-First Modular Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge) (`v3.0.1`):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
 > - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.11.1`):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal.
-> - **Layer 2 · [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.25.2`):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, and **Researcher Suite Command Center V2.6** (8-tab progression, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, Handyman's Workbench V2 with dry-run diffs, Native Zotero 7 `📡 Taxonomy Radar`, 8-Chart Pure-Vector Analytics Gallery, NotebookLM Studio, Group Libraries & IRR `κ`) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`).
+> - **Layer 2 · [Taxonomy Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.26.1`):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, and **Researcher Suite Command Center V2.6** (8-tab progression, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, Handyman's Workbench V2 with dry-run diffs, Native Zotero 7 `📡 Taxonomy Radar`, 8-Chart Pure-Vector Analytics Gallery, NotebookLM Studio, Group Libraries & IRR `κ`) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.6.0`) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.2.2`):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, live Research Radar `getEgoNeighbors` / `focusPaper` registry bridge, and 5-Zone Panoramic Murals.
 > - **Layer 4 · [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.1.1`):** Offline verbatim quote & paraphrase auditor against local PDFs/notes plus opt-in Retraction Watch / CrossRef / OpenAlex bibliographic integrity checks.
 > - **Multi-Vault · [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v1.6.0`):** Keep community plugins, CSS snippets, themes, core plugins, hotkeys, and local `SecretStorage` API keys synchronized across multiple Obsidian vaults with opt-in Autopilot.
@@ -15,7 +15,7 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 ![Command Center V2.6 Walkthrough Preview](docs/walkthrough-preview.gif)
 
 > **Try It Out Immediately (Zero Download or 3-PDF Starter Zip):**
-> - **🧪 In-App 60-Second Live Playground (Zero Download):** Click **`🧪 Try 60-Second Live Playground`** in **Settings → Taxonomy PDF Triage** (or **`? Quick Start`**) to open a pre-loaded CC-BY 4.0 sandbox note inside your vault and test `Alt+1..9`, `✨ Zing`, Summary Cards, and **100% Offline Visual Books** in under a minute.
+> - **🧪 In-App 60-Second Live Playground (Zero Download):** Click **`🧪 Try 60-Second Live Playground`** in **Settings → Taxonomy Triage** (or **`? Quick Start`**) to open a pre-loaded CC-BY 4.0 sandbox note inside your vault and test `Alt+1..9`, `✨ Zing`, Summary Cards, and **100% Offline Visual Books** in under a minute.
 > - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.24.4/walkthrough-demo.mp4):** 48-second 1080p visual tour of Command Center V2.6 (`v1.24.4`) — Authoring Studio 2.0, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, 8-Chart Pure-Vector Analytics, and NotebookLM Studio.
 > - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.24.4/Taxonomy-Triage-Starter-Pack.zip):** 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack.
 
@@ -27,7 +27,7 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 
 ## 🎛️ Visual Tour: Researcher Suite Command Center V2.6 & Live Research Radar (`v1.24.4`)
 
-The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters`, with draggable Left/Right and Top/Bottom splitters) and **Live Right-Sidebar Research Radar** ship built-in directly inside **Taxonomy PDF Triage** (open via the left ribbon **sliders** / **radar** icons, the clickable bottom-right **`🎛️ Study:`** status bar pill, `Ctrl+P`, or right-clicking any folder/note):
+The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters`, with draggable Left/Right and Top/Bottom splitters) and **Live Right-Sidebar Research Radar** ship built-in directly inside **Taxonomy Triage** (open via the left ribbon **sliders** / **radar** icons, the clickable bottom-right **`🎛️ Study:`** status bar pill, `Ctrl+P`, or right-clicking any folder/note):
 
 ### 1. Authoring Studio 2.0 & Live Right-Sidebar `📡 Research Radar`
 ![Researcher Suite Command Center — Authoring Studio 2.0 & Live Right-Sidebar Research Radar](docs/command-center-authoring-radar.png)
@@ -81,7 +81,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 ---
 
 <details>
-<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.25.2</code> — click to expand full technical notes)</strong></summary>
+<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.26.1</code> — click to expand full technical notes)</strong></summary>
 
 ## What's New in `v1.25.0` (Handyman's Workbench V2: Top-Bar Amber Launcher, Bento Modal & Dry-Run Diffs)
 
@@ -256,7 +256,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 ## Quick Walkthroughs
 
 ### 1. Zero-Download 60-Second Onboarding + Discipline Presets
-1. Open **Settings → Taxonomy PDF Triage** (or run Command Palette → **`Taxonomy PDF Triage: ? Open Quick-Start Guide`**).
+1. Open **Settings → Taxonomy Triage** (or run Command Palette → **`Taxonomy Triage: ? Open Quick-Start Guide`**).
 2. Click **`📚 Browse Discipline Presets…`** to import a ready-made 9-color palette + 2 pre-primed Research Objectives for Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, or Biomedical synthesis.
 3. Click **`🧪 Try 60-Second Live Playground`** to open the pre-coded sandbox note and run **`🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)`** right away without configuring an API key.
 4. Press **`Alt+Shift+E`** to unlock the 4 Atelier collector themes and render your Visual Book in *1890s Blueprint Cyanotype* or *Illuminated Manuscript Parchment*!
@@ -279,7 +279,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ## Interoperating with NVivo, ATLAS.ti & MAXQDA (REFI-QDA `.qdpx`)
 
-Taxonomy PDF Triage implements the open **REFI-QDA 1.0** exchange standard (`urn:QDA-XML:project:1.0` and `urn:QDA-XML:codebook:1.0`) in pure JavaScript with zero external binaries or Node modules (`isDesktopOnly: false`), enabling bidirectional collaboration with institutional qualitative coding teams.
+Taxonomy Triage implements the open **REFI-QDA 1.0** exchange standard (`urn:QDA-XML:project:1.0` and `urn:QDA-XML:codebook:1.0`) in pure JavaScript with zero external binaries or Node modules (`isDesktopOnly: false`), enabling bidirectional collaboration with institutional qualitative coding teams.
 
 ### Exporting Triaged Papers & Notes to CAQDAS (`.qdpx` + `.csv`)
 1. **From Batch Triage Workspace or Single-Paper Preview:** Check **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`** before running, click **`🔬 Export .qdpx / .csv`** directly inside **Single-Paper Preview**, or click **`🔬 REFI-QDA (.qdpx / .csv)`** in the post-batch footer.
@@ -294,9 +294,9 @@ Taxonomy PDF Triage implements the open **REFI-QDA 1.0** exchange standard (`urn
 
 ### Importing a Colleague's CAQDAS Codebook (`.qdc` / `.qdpx` → Taxonomy Palette)
 1. Ask your research team to export their codebook as **REFI-QDA Codebook (`.qdc`)** or **REFI-QDA Project (`.qdpx`)** from NVivo, ATLAS.ti, MAXQDA, or Taguette.
-2. In Obsidian, open **Settings → Taxonomy PDF Triage → `📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…`** (or run the Command Palette import command).
+2. In Obsidian, open **Settings → Taxonomy Triage → `📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…`** (or run the Command Palette import command).
 3. Click **`🔬 Load .qdc / .qdpx / .json File…`** (or paste raw `.qdc` XML directly). Review the **live true-color circular dot slot preview** showing how top-level `<Code color="#HEX" name="...">` items map into Taxonomy Slots `1..9`, keep **`🔗 Also sync imported taxonomy slots to Taxonomy Note-Taker`** checked if you use Note-Taker, and click **Confirm & Import**.
-4. To share your own Taxonomy Palette back as a standalone codebook without source documents, click **`🔬 Export REFI-QDA (.qdc)`** in Settings or run **`Taxonomy PDF Triage: 🔬 Export REFI-QDA Codebook (.qdc)`**.
+4. To share your own Taxonomy Palette back as a standalone codebook without source documents, click **`🔬 Export REFI-QDA (.qdc)`** in Settings or run **`Taxonomy Triage: 🔬 Export REFI-QDA Codebook (.qdc)`**.
 
 ---
 
@@ -324,7 +324,7 @@ Taxonomy PDF Triage implements the open **REFI-QDA 1.0** exchange standard (`urn
    ```text
    Asstrole/obsidian-taxonomy-triage
    ```
-3. Enable **Taxonomy PDF Triage** under **Settings → Community plugins**.
+3. Enable **Taxonomy Triage** under **Settings → Community plugins**.
 
 ### Option B: Manual Release Install
 1. Download `main.js`, `manifest.json`, and `styles.css` from the [Latest Release](https://github.com/Asstrole/obsidian-taxonomy-triage/releases/latest).
@@ -334,7 +334,7 @@ Taxonomy PDF Triage implements the open **REFI-QDA 1.0** exchange standard (`urn
 
 ## Quick-Start Provider Setup
 
-Open **Settings → Taxonomy PDF Triage**:
+Open **Settings → Taxonomy Triage**:
 - **Local Private Ollama (No API Key):** Run `ollama pull qwen2.5:7b` (with `OLLAMA_ORIGINS=*`), set **Provider** → `OpenAI-compatible / Local Ollama / LM Studio`, **Base URL** → `http://localhost:11434/v1`, **Model** → `qwen2.5:7b`, and click **Test connection**.
 - **Google Gemini API:** Set **Provider** → `Google Gemini API`, paste your Gemini API key (stored in `app.secretStorage`), pick `gemini-3.8-flash` (or click **↻ Fetch models**), and click **Test connection**.
 - **Anthropic Claude API:** Set **Provider** → `Anthropic Claude API`, paste your Anthropic API key (`sk-ant-...`), pick `claude-sonnet-5-5` (or click **↻ Fetch models**), and click **Test connection**.

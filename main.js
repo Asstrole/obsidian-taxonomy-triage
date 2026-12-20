@@ -1,7 +1,7 @@
-/* Taxonomy PDF Triage for Obsidian (MIT) — bundled build */
+/* Taxonomy Triage for Obsidian (MIT) — bundled build */
 const TriageCore = (() => {
   const module = { exports: {} };
-/* Taxonomy PDF Triage shared core (MIT). Pure JS; host injects http. */
+/* Taxonomy Triage shared core (MIT). Pure JS; host injects http. */
 (function (factory) {
   const api = factory();
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -43,7 +43,7 @@ const TriageCore = (() => {
     sections: [
       {
         heading: "1. Verbatim Quotes vs. Conceptual Connections (Two-Pass Grounding)",
-        body: "Taxonomy PDF Triage separates evidence extraction from interpretive synthesis so you get rich conceptual analysis without fabricated quotes:\n• Pass 1 (Verbatim Highlighting): Every highlighted passage in the PDF must appear character-for-character in the PDF text layer so coordinates stay accurate and zero quotes are invented. Active Research Objectives act as a soft reading-priority cue so relevant passages are captured.\n• Pass 2 (Conceptual Synthesis — Why It Matters): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target article. The AI bridges the article's verified findings, mechanisms, and gaps to each of your lenses, anchoring every insight to real verified highlight page links.",
+        body: "Taxonomy Triage separates evidence extraction from interpretive synthesis so you get rich conceptual analysis without fabricated quotes:\n• Pass 1 (Verbatim Highlighting): Every highlighted passage in the PDF must appear character-for-character in the PDF text layer so coordinates stay accurate and zero quotes are invented. Active Research Objectives act as a soft reading-priority cue so relevant passages are captured.\n• Pass 2 (Conceptual Synthesis — Why It Matters): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target article. The AI bridges the article's verified findings, mechanisms, and gaps to each of your lenses, anchoring every insight to real verified highlight page links.",
       },
       {
         heading: "2. Priming With Reference Articles, Notes & Novel Working Constructs",
@@ -3016,7 +3016,7 @@ const TriageCore = (() => {
       "",
       `# 🎨 ${title}`,
       "",
-      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian or Zotero).`,
+      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy Triage** (Obsidian or Zotero).`,
       "",
       "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
       "| :---: | :--- | :---: | :--- | :---: |",
@@ -3266,7 +3266,7 @@ const TriageCore = (() => {
       parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);
     }
     parts.push(
-      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy PDF Triage Import):</em></p>`,
+      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy Triage Import):</em></p>`,
       `<pre><code>${escapeHtml(JSON.stringify(machine, null, 2))}</code></pre>`,
       `</div>`
     );
@@ -3336,7 +3336,7 @@ const TriageCore = (() => {
       "",
       `# 📦 ${title}`,
       "",
-      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy PDF Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
+      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
       "",
       "## 1. Color Taxonomy Codebook",
       "",
@@ -3753,7 +3753,7 @@ const TriageCore = (() => {
       "| Parameter | Value |",
       "| :--- | :--- |",
       `| **Timestamp** | ${timeStr} |`,
-      `| **Host / Version** | ${report.host || "Taxonomy PDF Triage"} ${report.pluginVersion || ""} |`,
+      `| **Host / Version** | ${report.host || "Taxonomy Triage"} ${report.pluginVersion || ""} |`,
       `| **Provider & Model** | \`${report.provider || "unknown"} · ${report.model || "unknown"}\` |`,
       `| **Mode** | ${report.mode || "highlights+summary"} |`,
       `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
@@ -3917,7 +3917,7 @@ const TriageCore = (() => {
     const packObj = extractTaggedJsonBlock(md, ["tpt-methodology-pack-v1"]);
     if (packObj) {
       parts.push(
-        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy PDF Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
+        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
         `<pre><code>${escapeHtml(JSON.stringify(packObj, null, 2))}</code></pre>`
       );
     }
@@ -4239,7 +4239,7 @@ const TriageCore = (() => {
     }
 
     parts.push(
-      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy PDF Triage · Objective-grounded PRISMA screening disposition</text>`,
+      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy Triage · Objective-grounded PRISMA screening disposition</text>`,
       `</svg>`
     );
 
@@ -4391,7 +4391,7 @@ const TriageCore = (() => {
       filterLines.push(`    - 'file.inFolder("${cleanFolder.replace(/"/g, '\\"')}")'`);
     }
     return [
-      `# Taxonomy PDF Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
+      `# Taxonomy Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
       "filters:",
       "  and:",
       ...filterLines,
@@ -6198,7 +6198,7 @@ const TriageCore = (() => {
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Highlight any sentence in **Paragraph 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
       "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Paragraph 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key).",
-      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy PDF Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
+      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
       "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to unlock the 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
       "",
       "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
@@ -6233,7 +6233,7 @@ const TriageCore = (() => {
       "<p><strong>Try Every Feature Right Here in 60 Seconds (Zero Downloads Required):</strong></p>",
       "<ol>",
       "<li><p><strong>10s — Manual Palette (Alt+1..9):</strong> Select any sentence in <em>Section 1</em> below to pop up the floating 9-color palette (or press <code>Alt+6</code> for Methods, <code>Alt+4</code> for Findings, <code>Alt+7</code> for Gaps).</p></li>",
-      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy PDF Triage is installed).</p></li>",
+      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy Triage is installed).</p></li>",
       "<li><p><strong>40s — Summary Card:</strong> Click the <strong>📊 Card</strong> button on the floating palette to compile Section 3's pre-coded highlights into a structured summary block immediately!</p></li>",
       "<li><p><strong>55s — Atelier Easter Egg (Epoché!):</strong> Press <strong>Alt+Shift+E</strong> (or rapid-click the <strong>✨</strong> sparkle icon 5×) to shimmer-unlock the 4 museum-grade <strong>Atelier Visual Book Themes</strong>.</p></li>",
       "</ol>",
@@ -6365,7 +6365,7 @@ const TriageCore = (() => {
     }
 
     parts.push(
-      `<text x="28" y="${H - 12}" font-family="${fontStack}" font-size="11" fill="${mutedCol}">Taxonomy PDF Triage · Pure-Vector Offline Synthesis Map</text>`,
+      `<text x="28" y="${H - 12}" font-family="${fontStack}" font-size="11" fill="${mutedCol}">Taxonomy Triage · Pure-Vector Offline Synthesis Map</text>`,
       `</svg>`
     );
     return parts.filter(Boolean).join("\n");
@@ -7248,7 +7248,7 @@ const TriageCore = (() => {
       `</section>`,
       papersHtml,
       colorKeyHtml,
-      `<footer class="tpt-footer">100% offline self-contained research brief · Generated by Taxonomy PDF Triage (${escapeHtml(dateISO)}) · Every passage verified verbatim against source text layers.</footer>`,
+      `<footer class="tpt-footer">100% offline self-contained research brief · Generated by Taxonomy Triage (${escapeHtml(dateISO)}) · Every passage verified verbatim against source text layers.</footer>`,
       `</main>`,
       `<script>${script}</script>`,
       `</body>`,
@@ -8012,7 +8012,7 @@ const TriageCore = (() => {
     ];
 
     if (!cards.length) {
-      lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy PDF Triage with verified Pass 1 highlights first.*");
+      lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy Triage with verified Pass 1 highlights first.*");
       return lines.join("\n") + "\n";
     }
 
@@ -8977,7 +8977,7 @@ const TriageCore = (() => {
 
   function buildRefiQdaCodebookXML(
     taxonomy = null,
-    { activeProfiles = [], origin = "Taxonomy PDF Triage", dateISO = "" } = {}
+    { activeProfiles = [], origin = "Taxonomy Triage", dateISO = "" } = {}
   ) {
     const activeSlots = resolveRefiActiveSlots(taxonomy || resolveTaxonomy());
     const normProfs = normalizeResearchProfiles(activeProfiles || []);
@@ -9076,7 +9076,7 @@ const TriageCore = (() => {
     const options = opts && typeof opts === "object" ? opts : {};
     const { items, activeSlots, slotByNum, activeProfiles } = normalizeRefiInputItems(data, options);
     const creationDateTime = formatRefiIsoDateTime(options.dateTime || options.dateISO || (data && data.dateISO));
-    const origin = String(options.origin || "Taxonomy PDF Triage").trim();
+    const origin = String(options.origin || "Taxonomy Triage").trim();
     const projectName = stripFlowerGlyph(
       options.projectName ||
         options.scopeName ||
@@ -9085,12 +9085,12 @@ const TriageCore = (() => {
     ).trim() || "Taxonomy Triage QDA Project";
 
     // Optional coder identity (shared groups / multi-coder IRR exchange): users become
-    // "Taxonomy PDF Triage (AI · ML)" / "Coder ML" so merged projects keep coder attribution.
+    // "Taxonomy Triage (AI · ML)" / "Coder ML" so merged projects keep coder attribution.
     const coderId = String(options.coderId || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12);
     const hasCoder = coderId.length >= 2;
     const aiUserId = hasCoder ? `tpt-ai-${coderId}` : "tpt-ai";
     const manualUserId = hasCoder ? `coder-${coderId}` : "tpt-manual";
-    const aiUserName = hasCoder ? `Taxonomy PDF Triage (AI · ${coderId.toUpperCase()})` : "Taxonomy PDF Triage (AI)";
+    const aiUserName = hasCoder ? `Taxonomy Triage (AI · ${coderId.toUpperCase()})` : "Taxonomy Triage (AI)";
     const manualUserName = hasCoder ? `Coder ${coderId.toUpperCase()}` : "Researcher (Manual)";
     const aiUserGuid = deterministicUuid(`refi-qda|user|${aiUserId}`);
     const manualUserGuid = deterministicUuid(`refi-qda|user|${manualUserId}`);
@@ -9916,7 +9916,7 @@ const TriageCore = (() => {
 
 const VisualBookCore = (() => {
   const module = { exports: {} };
-/* Taxonomy PDF Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
+/* Taxonomy Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
  * Zero DOM, Node, fs, or network dependencies (Desktop, Mobile & Zotero 7+ compatible).
  */
 (function (factory) {
@@ -14023,7 +14023,7 @@ const VisualBookCore = (() => {
       customData: { tptFontWeight: "bold" },
     });
     const provLine = [
-      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy PDF Triage",
+      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy Triage",
       safeInput.dateISO ? `Generated: ${safeInput.dateISO}` : "",
       "Verify verbatim quotations and print page numbers before citing.",
     ]
@@ -15280,14 +15280,14 @@ const VisualBookCore = (() => {
     return { contentStream: ops.join("\n") + "\n", linkAnnots, pageW, pageH };
   }
 
-  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy PDF Triage" } = {}) {
+  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy Triage" } = {}) {
     const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(title));
     const subjectLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(subject));
 
     // Reserve Obj 1..5: Catalog, Info, Pages (patched after building kids), Font F1, Font F2
     const objects = [
       "<< /Type /Catalog /Pages 3 0 R >>",
-      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
+      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
       "", // placeholder for Obj 3 (/Pages)
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
@@ -15389,7 +15389,7 @@ const VisualBookCore = (() => {
 
     const pdf = assembleMultiPagePdf(pageSpecs, {
       title: safeInput.title || "Seminar Slide Deck",
-      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy Triage`,
     });
 
     return {
@@ -15420,7 +15420,7 @@ const VisualBookCore = (() => {
     const pageSpec = renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad, opts });
     const pdf = assembleMultiPagePdf([pageSpec], {
       title: safeInput.title || "Taxonomy Visual Book",
-      subject: `${layout} layout (${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `${layout} layout (${themeName} theme) — Taxonomy Triage`,
     });
 
     return {
@@ -18909,12 +18909,12 @@ const ResearcherCommandCenterCore = (() => {
       "",
       "## 60-Second Import Guide",
       "",
-      "### 1. Obsidian (`Taxonomy PDF Triage` / `Taxonomy Note-Taker` / `Taxonomy Constellation`)",
+      "### 1. Obsidian (`Taxonomy Triage` / `Taxonomy Note-Taker` / `Taxonomy Constellation`)",
       "1. Open the **🎛️ Researcher Suite Command Center** tab → **📤 Colleague Share, Diff & Methods**.",
       "2. Click **Load Colleague Kit / Pack** and choose either this `.zip` archive or `Methodology_Pack.md`.",
       "3. Review the side-by-side color & lens diff, check the items you want, and click **Merge Selected (Auto-Snapshot)** (your previous setup is automatically backed up for 1-click rollback).",
       "",
-      "### 2. Zotero 7 (`Zotero Taxonomy PDF Triage` / `Zotero Taxonomy Note-Taker`)",
+      "### 2. Zotero 7 (`Zotero Taxonomy Triage` / `Zotero Taxonomy Note-Taker`)",
       "1. Open **Tools → 🎛️ Researcher Suite Command Center…** → **📤 Colleague Share, Diff & Methods**.",
       "2. Load this `.zip` or `Methodology_Pack.md` to preview and selectively merge palette slots and Research Objectives.",
       "",
@@ -28538,7 +28538,7 @@ function createCommandCenterViewClass(deps) {
   }
 
   /**
-   * Pure-vector 76x46 "logo" bento for Taxonomy PDF Triage / Command Center:
+   * Pure-vector 76x46 "logo" bento for Taxonomy Triage / Command Center:
    * a sky-cyan PDF page hub beaming into extracted taxonomy highlight bars and a verified deck tile.
    */
   function renderTriageLogoBentoSVG(theme = "dark") {
@@ -28556,7 +28556,7 @@ function createCommandCenterViewClass(deps) {
     const hubBottom = isLight ? "#075985" : "#0369a1";
 
     return [
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy PDF Triage logo">`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Triage logo">`,
       `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
       `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
       `</linearGradient></defs>`,
@@ -36193,7 +36193,7 @@ if (typeof module === "object" && module && module.exports) {
 
 const { createResearchRadarViewClass } = (() => {
   const module = { exports: {} };
-/* Taxonomy PDF Triage — Live Right-Sidebar Research Radar (ItemView)
+/* Taxonomy Triage — Live Right-Sidebar Research Radar (ItemView)
  * Ambient, zero-context-switch intelligence for the active Markdown note or PDF.
  * Pure Obsidian + Web DOM APIs (Desktop & Mobile; DOMParser SVG import, safe workspace APIs).
  */
@@ -36376,7 +36376,7 @@ function createResearchRadarViewClass({
         }
         this.render();
       } catch (e) {
-        console.error("[Taxonomy PDF Triage · Research Radar]", e);
+        console.error("[Taxonomy Triage · Research Radar]", e);
       }
     }
 
@@ -36709,7 +36709,7 @@ if (typeof module === "object" && module && module.exports) {
   return module.exports;
 })();
 
-/* Taxonomy PDF Triage for Obsidian (MIT)
+/* Taxonomy Triage for Obsidian (MIT)
  *
  * Optional AI first pass that proposes taxonomy-colored highlights for PDFs,
  * keeps only quotes verified verbatim against the PDF text layer, builds
@@ -37456,7 +37456,7 @@ class QuickStartModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h2", { text: "🧠 Taxonomy PDF Triage — 60-Second Quick Start" });
+    contentEl.createEl("h2", { text: "🧠 Taxonomy Triage — 60-Second Quick Start" });
     const sections = [
       [
         "1. Instant Zero-Download Live Playground",
@@ -37785,7 +37785,7 @@ class PaletteImportModal extends Modal {
     contentEl.createEl("h3", { text: "Import Palette JSON" });
     contentEl.createDiv({
       cls: "tpt-modal-desc",
-      text: "Paste a shared { version: 1, slots: { ... } } Palette JSON exported from Taxonomy Note-Taker or Taxonomy PDF Triage.",
+      text: "Paste a shared { version: 1, slots: { ... } } Palette JSON exported from Taxonomy Note-Taker or Taxonomy Triage.",
     });
     const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
     ta.placeholder = '{ "version": 1, "slots": { "1": { "hex": "#FFD400", "name": "Yellow", "label": "..." } } }';
@@ -37816,7 +37816,7 @@ class ObjectivesImportModal extends Modal {
     contentEl.createEl("h3", { text: "Import Research Objectives JSON" });
     contentEl.createDiv({
       cls: "tpt-modal-desc",
-      text: "Paste a { version: 1, objectives: [ ... ] } JSON exported from Taxonomy PDF Triage (Obsidian or Zotero).",
+      text: "Paste a { version: 1, objectives: [ ... ] } JSON exported from Taxonomy Triage (Obsidian or Zotero).",
     });
     const ta = contentEl.createEl("textarea", { cls: "tpt-import-textarea" });
     ta.placeholder = '{ "version": 1, "objectives": [{ "id": "p1", "name": "My Project", "objective": "...", "lenses": ["Methods", "Theory"] }] }';
@@ -37849,7 +37849,7 @@ class VisualBookConflictModal extends Modal {
     contentEl.createEl("h3", { text: "Visual Book Has Local Edits" });
     contentEl.createDiv({
       cls: "tpt-modal-desc",
-      text: `"${this.filePath}" already exists and appears to have manual edits (or was not created by Taxonomy PDF Triage). How would you like to proceed?`,
+      text: `"${this.filePath}" already exists and appears to have manual edits (or was not created by Taxonomy Triage). How would you like to proceed?`,
     });
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
@@ -38079,7 +38079,7 @@ class TriagePreviewModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     const prevHead = contentEl.createDiv({ cls: "tpt-preview-head-bar" });
-    prevHead.createEl("h3", { text: `Taxonomy PDF Triage — ${this.docTitle}` });
+    prevHead.createEl("h3", { text: `Taxonomy Triage — ${this.docTitle}` });
     if (this.onOpenCommandCenter) {
       const ccBtn = prevHead.createEl("button", { cls: "tpt-mini-btn", text: "🎛️ Command Center" });
       setObsTip(ccBtn, "Open the full-tab Researcher Suite Command Center");
@@ -41098,7 +41098,7 @@ class BatchTriageModal extends Modal {
             this.btnOpenReport.hidden = false;
           }
         } catch (e) {
-          console.warn("[Taxonomy PDF Triage] Failed saving batch report:", e);
+          console.warn("[Taxonomy Triage] Failed saving batch report:", e);
         }
       }
 
@@ -41120,7 +41120,7 @@ class BatchTriageModal extends Modal {
             }
           );
         } catch (e) {
-          console.warn("[Taxonomy PDF Triage] Failed saving Advisor HTML Brief:", e);
+          console.warn("[Taxonomy Triage] Failed saving Advisor HTML Brief:", e);
         }
       }
 
@@ -41140,7 +41140,7 @@ class BatchTriageModal extends Modal {
             }
           );
         } catch (e) {
-          console.warn("[Taxonomy PDF Triage] Failed saving Defense Q&A Deck:", e);
+          console.warn("[Taxonomy Triage] Failed saving Defense Q&A Deck:", e);
         }
       }
 
@@ -41156,7 +41156,7 @@ class BatchTriageModal extends Modal {
             }
           );
         } catch (e) {
-          console.warn("[Taxonomy PDF Triage] Failed saving REFI-QDA Bridge:", e);
+          console.warn("[Taxonomy Triage] Failed saving REFI-QDA Bridge:", e);
         }
       }
 
@@ -41174,7 +41174,7 @@ class BatchTriageModal extends Modal {
             this.btnOpenMatrix.hidden = false;
           }
         } catch (e) {
-          console.warn("[Taxonomy PDF Triage] Failed saving Literature Matrix / PRISMA SVG:", e);
+          console.warn("[Taxonomy Triage] Failed saving Literature Matrix / PRISMA SVG:", e);
         }
       }
 
@@ -41358,7 +41358,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         const hubTop = isLight ? "#0ea5e9" : "#38bdf8";
         const hubBottom = isLight ? "#075985" : "#0369a1";
         const svgMarkup = [
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy PDF Triage logo">`,
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Triage logo">`,
           `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
           `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
           `</linearGradient></defs>`,
@@ -41387,7 +41387,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         }
       } catch (_) {}
     }
-    settingsBrand.createEl("h2", { text: "Taxonomy PDF Triage" });
+    settingsBrand.createEl("h2", { text: "Taxonomy Triage" });
 
     this.renderSuiteHealthStrip(containerEl);
 
@@ -41695,7 +41695,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           b.setButtonText("Testing…");
           try {
             await this.plugin.testConnection();
-            new Notice("Taxonomy PDF Triage: connection succeeded.");
+            new Notice("Taxonomy Triage: connection succeeded.");
           } catch (e) {
             new Notice(`Connection test failed: ${e.message}`);
           } finally {
@@ -42681,7 +42681,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       name: "🎨 Build Excalidraw Visual Book from Existing Highlights (Offline / No AI)",
       callback: () =>
         this.buildOfflineVisualBook().catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`Offline Visual Book failed: ${e.message}`);
         }),
     });
@@ -42713,7 +42713,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (!active) return false;
         if (!checking) {
           this.stripAiBlocksFromNote(active).catch((e) => {
-            console.error("[Taxonomy PDF Triage]", e);
+            console.error("[Taxonomy Triage]", e);
             new Notice(`Strip failed: ${e.message}`);
           });
         }
@@ -42731,7 +42731,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           return;
         }
         this.runInteractiveClearAllTriage(pdfs, `all ${pdfs.length} vault PDF(s)`).catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`Clear failed: ${e.message}`);
         });
       },
@@ -42746,7 +42746,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (!target) return false;
         if (!checking) {
           this.clearZoteroHighlights(target).catch((e) => {
-            console.error("[Taxonomy PDF Triage]", e);
+            console.error("[Taxonomy Triage]", e);
             new Notice(`Clear failed: ${e.message}`);
           });
         }
@@ -42773,7 +42773,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       name: "🔬 Export REFI-QDA Codebook (.qdc) for NVivo / ATLAS.ti / MAXQDA",
       callback: () =>
         this.exportRefiQdaCodebookQdc().catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`REFI-QDA codebook export failed: ${e.message}`);
         }),
     });
@@ -42783,7 +42783,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       name: "📦 Export Full Research Methodology Pack (.md)",
       callback: () =>
         this.exportMethodologyPackMarkdown().catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`Export failed: ${e.message}`);
         }),
     });
@@ -42805,7 +42805,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       name: "🧪 Launch 60-Second Live Playground (Zero-Download Sandbox)",
       callback: () =>
         this.launchLivePlayground().catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`Playground failed: ${e.message}`);
         }),
     });
@@ -42824,7 +42824,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       name: "✨ AI Zing Selected Text (Semantic Highlight)",
       editorCallback: (editor, view) =>
         this.zingActiveSelection({ editor, view }).catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`AI Zing failed: ${e.message}`);
         }),
     });
@@ -42873,7 +42873,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           return;
         }
         this.clearAIMarkdownHighlightsInNote(md).catch((e) => {
-          console.error("[Taxonomy PDF Triage]", e);
+          console.error("[Taxonomy Triage]", e);
           new Notice(`Clear failed: ${e.message}`);
         });
       },
@@ -42884,7 +42884,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         if (file instanceof TFile && file.extension && file.extension.toLowerCase() === "pdf") {
           menu.addItem((item) => {
             item
-              .setTitle("Analyze with Taxonomy PDF Triage")
+              .setTitle("Analyze with Taxonomy Triage")
               .setIcon("highlighter")
               .onClick(() =>
                 this.openBatchTriageModal([file], `🧠 Triage PDF: ${file.basename}`, {
@@ -42910,7 +42910,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("trash")
               .onClick(() =>
                 this.runInteractiveClearAllTriage([file], file.basename).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
               );
@@ -42944,7 +42944,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("eraser")
               .onClick(() =>
                 this.clearAIMarkdownHighlightsInNote(file).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
               );
@@ -42964,7 +42964,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("book-open")
               .onClick(() =>
                 this.compileFolderNotebookLMPacket(file).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`NotebookLM packet failed: ${e.message}`);
                 })
               );
@@ -42990,7 +42990,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                     folderPdfs,
                     `folder “${file.name || file.path}” (${folderPdfs.length} PDF${folderPdfs.length === 1 ? "" : "s"})`
                   ).catch((e) => {
-                    console.error("[Taxonomy PDF Triage]", e);
+                    console.error("[Taxonomy Triage]", e);
                     new Notice(`Clear failed: ${e.message}`);
                   })
                 );
@@ -43036,7 +43036,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("trash")
               .onClick(() =>
                 this.runInteractiveClearAllTriage(pdfs, `${pdfs.length} selected PDFs`).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
               );
@@ -43058,7 +43058,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("eraser")
               .onClick(() =>
                 this.runInteractiveClearAllTriage(mds, `${mds.length} selected Markdown notes`).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
               );
@@ -43089,7 +43089,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const zCtx = this.buildZoteroContextFromKey(parsed.key, parsed.groupID, null);
         menu.addItem((item) => {
           item
-            .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
+            .setTitle("🧠 Analyze PDF with Taxonomy Triage")
             .setIcon("highlighter")
             .onClick(() => this.analyzeZoteroPdf(zCtx));
         });
@@ -43105,7 +43105,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             .setIcon("palette")
             .onClick(() =>
               this.buildOfflineVisualBook({ zCtx }).catch((e) => {
-                console.error("[Taxonomy PDF Triage]", e);
+                console.error("[Taxonomy Triage]", e);
                 new Notice(`Offline Visual Book failed: ${e.message}`);
               })
             );
@@ -43117,7 +43117,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               .setIcon("eraser")
               .onClick(() =>
                 this.clearZoteroHighlights(zCtx).catch((e) => {
-                  console.error("[Taxonomy PDF Triage]", e);
+                  console.error("[Taxonomy Triage]", e);
                   new Notice(`Clear failed: ${e.message}`);
                 })
               );
@@ -43147,7 +43147,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         };
         menu.addItem((item) => {
           item
-            .setTitle("🧠 Analyze PDF with Taxonomy PDF Triage")
+            .setTitle("🧠 Analyze PDF with Taxonomy Triage")
             .setIcon("highlighter")
             .onClick(() => triggerAttachment(false));
         });
@@ -43528,7 +43528,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     }
     await this.saveSettings();
-    new Notice("Imported palette JSON into Taxonomy PDF Triage.");
+    new Notice("Imported palette JSON into Taxonomy Triage.");
   }
 
   async copyObjectivesJson() {
@@ -43848,7 +43848,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       activeProfiles,
       linkFor,
       dateISO: effDate,
-      origin: `Taxonomy PDF Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
+      origin: `Taxonomy Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
       coderId: this.getCoderId(),
     });
     const rows = TriageCore.buildCodedExcerptsRows(data, {
@@ -43879,7 +43879,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const dateISO = new Date().toISOString().slice(0, 10);
     const xml = TriageCore.buildRefiQdaCodebookXML(tax, {
       activeProfiles: profiles,
-      origin: `Taxonomy PDF Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
+      origin: `Taxonomy Triage for Obsidian ${this.manifest?.version || ""}`.trim(),
       dateISO,
     });
     const file = await this.writeVaultTextFileWithExt(
@@ -44583,13 +44583,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         ? " (or sync it across vaults via Vault Fleet Sync → Secrets & keys)"
         : "";
     if (cfg.provider === "gemini" && !cfg.apiKey) {
-      throw new Error(`Set your Gemini API key in Taxonomy PDF Triage settings first${fleetHint}.`);
+      throw new Error(`Set your Gemini API key in Taxonomy Triage settings first${fleetHint}.`);
     }
     if (cfg.provider === "anthropic" && !cfg.apiKey) {
-      throw new Error(`Set your Anthropic API key in Taxonomy PDF Triage settings first${fleetHint}.`);
+      throw new Error(`Set your Anthropic API key in Taxonomy Triage settings first${fleetHint}.`);
     }
     if (cfg.provider === "openai" && !cfg.baseURL && !cfg.baseUrl) {
-      throw new Error("Set an OpenAI-compatible Base URL in Taxonomy PDF Triage settings first.");
+      throw new Error("Set an OpenAI-compatible Base URL in Taxonomy Triage settings first.");
     }
   }
 
@@ -45984,7 +45984,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved Standalone Advisor HTML Brief: ${briefFile.path}`);
             } catch (briefErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving Advisor HTML Brief:", briefErr);
+              console.warn("[Taxonomy Triage] Failed saving Advisor HTML Brief:", briefErr);
             }
           }
           if (exportDefenseQADeck) {
@@ -46016,7 +46016,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved Defense Q&A Deck (${qaRes.deck.cards.length} cards): ${qaRes.mdFile.path} & ${qaRes.tsvFile.path}`);
             } catch (qaErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving Defense Q&A Deck:", qaErr);
+              console.warn("[Taxonomy Triage] Failed saving Defense Q&A Deck:", qaErr);
             }
           }
           if (exportRefiQdaBridge) {
@@ -46046,7 +46046,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
             } catch (qdaErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving REFI-QDA Bridge:", qdaErr);
+              console.warn("[Taxonomy Triage] Failed saving REFI-QDA Bridge:", qdaErr);
             }
           }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
@@ -46058,7 +46058,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } catch (e) {
       progress.close();
       if (!cancelled) {
-        console.error("[Taxonomy PDF Triage]", e);
+        console.error("[Taxonomy Triage]", e);
         new Notice(`Analysis failed: ${e.message}`);
       }
     }
@@ -46123,7 +46123,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (!buf) {
         if (!zApiKey) {
           throw new Error(
-            "PDF is not cached in ZotFlow yet. Open the PDF once in ZotFlow (to cache it locally) or enable Zotero integration + API key in Taxonomy PDF Triage settings."
+            "PDF is not cached in ZotFlow yet. Open the PDF once in ZotFlow (to cache it locally) or enable Zotero integration + API key in Taxonomy Triage settings."
           );
         }
         if (!attKey) throw new Error("No PDF attachment found for this Zotero item.");
@@ -46137,7 +46137,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         } catch (dlErr) {
           if (/404/.test(String(dlErr?.message || ""))) {
             throw new Error(
-              "PDF file is not synced to Zotero Cloud (404) and not in ZotFlow's IndexedDB cache. Run Taxonomy PDF Triage directly inside Zotero 7 (works on all local PDFs), or copy the PDF into your vault."
+              "PDF file is not synced to Zotero Cloud (404) and not in ZotFlow's IndexedDB cache. Run Taxonomy Triage directly inside Zotero 7 (works on all local PDFs), or copy the PDF into your vault."
             );
           }
           throw dlErr;
@@ -46431,7 +46431,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved Standalone Advisor HTML Brief: ${briefFile.path}`);
             } catch (briefErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving Zotero Advisor HTML Brief:", briefErr);
+              console.warn("[Taxonomy Triage] Failed saving Zotero Advisor HTML Brief:", briefErr);
             }
           }
           if (exportDefenseQADeck) {
@@ -46471,7 +46471,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved Defense Q&A Deck (${qaRes.deck.cards.length} cards): ${qaRes.mdFile.path} & ${qaRes.tsvFile.path}`);
             } catch (qaErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving Zotero Defense Q&A Deck:", qaErr);
+              console.warn("[Taxonomy Triage] Failed saving Zotero Defense Q&A Deck:", qaErr);
             }
           }
           if (exportRefiQdaBridge) {
@@ -46509,7 +46509,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
               );
               new Notice(`Saved REFI-QDA Bridge (${qdaRes.rows.length} excerpts): ${qdaRes.qdpxFile.path} & ${qdaRes.csvFile.path}`);
             } catch (qdaErr) {
-              console.warn("[Taxonomy PDF Triage] Failed saving Zotero REFI-QDA Bridge:", qdaErr);
+              console.warn("[Taxonomy Triage] Failed saving Zotero REFI-QDA Bridge:", qdaErr);
             }
           }
           await this.recordTriagedPapersAndCheckMilestone(1, { showNotice: true });
@@ -46521,7 +46521,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } catch (e) {
       progress.close();
       if (!cancelled) {
-        console.error("[Taxonomy PDF Triage]", e);
+        console.error("[Taxonomy Triage]", e);
         new Notice(`Zotero analysis failed: ${e.message}`);
       }
     }
@@ -46925,7 +46925,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       return parsed;
     } catch (e) {
       if (isCancelled && isCancelled()) throw e;
-      console.warn("[Taxonomy PDF Triage] Synthesis pass skipped:", e);
+      console.warn("[Taxonomy Triage] Synthesis pass skipped:", e);
       if (!quiet) new Notice(`Conceptual synthesis skipped: ${e.message || e}`, 5000);
       return { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
     }
@@ -47182,7 +47182,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const marpName = marpPath.includes("/") ? marpPath.slice(marpPath.lastIndexOf("/") + 1) : marpPath;
         marpSlidesFile = await this.writeVaultMarkdownFile(marpFolder, marpName, slidesMd.markdown, { openAfter: false });
       } catch (e) {
-        console.warn("[Taxonomy PDF Triage] Marp slides export failed:", e);
+        console.warn("[Taxonomy Triage] Marp slides export failed:", e);
       }
     }
 
@@ -47198,7 +47198,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       try {
         await this.upsertVisualBookBannerInNote(sourceNote, { excalidrawFile, pdfFile });
       } catch (e) {
-        console.warn("[Taxonomy PDF Triage] Could not insert Visual Book banner:", e);
+        console.warn("[Taxonomy Triage] Could not insert Visual Book banner:", e);
       }
     }
 
@@ -47213,7 +47213,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           libPrefixOverride,
         });
       } catch (e) {
-        console.warn("[Taxonomy PDF Triage] Zotero Visual Book link failed:", e);
+        console.warn("[Taxonomy Triage] Zotero Visual Book link failed:", e);
         if (!quiet) new Notice(`Visual Book saved, but Zotero linking failed: ${e.message}`, 5000);
       }
     }
@@ -47674,12 +47674,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const p = params && typeof params === "object" ? params : {};
     const action = String(p.action || "").trim().toLowerCase();
     if (action !== "visual-book") {
-      new Notice(`Taxonomy PDF Triage: unsupported URI action "${action || "(none)"}".`);
+      new Notice(`Taxonomy Triage: unsupported URI action "${action || "(none)"}".`);
       return;
     }
     const rawKey = String(p.key || "").trim().toUpperCase();
     if (!/^[A-Z0-9]{8}$/.test(rawKey)) {
-      new Notice("Taxonomy PDF Triage: valid Zotero item key is required.");
+      new Notice("Taxonomy Triage: valid Zotero item key is required.");
       return;
     }
     const openExisting = String(p.openExisting || "").trim().toLowerCase();
@@ -47869,7 +47869,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         label: "Triage",
         active: true,
         version: this.manifest?.version || "1.10.0",
-        tooltip: "Taxonomy PDF Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
+        tooltip: "Taxonomy Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
       },
       {
         id: "constellation",
@@ -47958,7 +47958,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     try {
       reg.registerPlugin({
         id: "taxonomy-pdf-triage",
-        name: "Taxonomy PDF Triage",
+        name: "Taxonomy Triage",
         layer: 2,
         version: this.manifest?.version || "1.18.2",
         getHealth: () => this.getSuiteHealthStatus(),
@@ -47982,7 +47982,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           },
           {
             label: "⚙️ Settings",
-            tooltip: "Open Taxonomy PDF Triage Settings",
+            tooltip: "Open Taxonomy Triage Settings",
             run: () => this.openOwnSettingsTab(),
           },
         ],
@@ -50123,7 +50123,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       },
       {
         id: "taxonomy-pdf-triage",
-        name: "Taxonomy PDF Triage",
+        name: "Taxonomy Triage",
         layer: 2,
         installed: true,
         version: this.manifest?.version || "1.17.0",

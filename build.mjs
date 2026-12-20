@@ -16,7 +16,7 @@ const radarViewSrc = fs.readFileSync("src/research-radar-view.js", "utf8");
 const mainSrc = fs.readFileSync("src/main.js", "utf8");
 
 const bundled = [
-  "/* Taxonomy PDF Triage for Obsidian (MIT) — bundled build */",
+  "/* Taxonomy Triage for Obsidian (MIT) — bundled build */",
   "const TriageCore = (() => {",
   "  const module = { exports: {} };",
   coreSrc,

@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Live Right-Sidebar Research Radar (ItemView)
+/* Taxonomy Triage — Live Right-Sidebar Research Radar (ItemView)
  * Ambient, zero-context-switch intelligence for the active Markdown note or PDF.
  * Pure Obsidian + Web DOM APIs (Desktop & Mobile; DOMParser SVG import, safe workspace APIs).
  */
@@ -181,7 +181,7 @@ function createResearchRadarViewClass({
         }
         this.render();
       } catch (e) {
-        console.error("[Taxonomy PDF Triage · Research Radar]", e);
+        console.error("[Taxonomy Triage · Research Radar]", e);
       }
     }
 

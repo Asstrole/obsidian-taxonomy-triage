@@ -1,6 +1,6 @@
-# Contributing to Taxonomy PDF Triage for Obsidian
+# Contributing to Taxonomy Triage for Obsidian
 
-Thank you for your interest in contributing to **Taxonomy PDF Triage for Obsidian**!
+Thank you for your interest in contributing to **Taxonomy Triage for Obsidian**!
 
 ## Reporting Issues
 
@@ -23,7 +23,7 @@ npm test
 - Keep `isDesktopOnly: false` (no Node `fs`, `child_process`, or platform-specific binaries).
 - Use Obsidian APIs (`requestUrl`, `loadPdfJs`, `vault.create`/`modify`/`createBinary`, `workspace.getMostRecentLeaf()`) rather than deprecated `activeLeaf` or raw `innerHTML` on untrusted strings.
 - Avoid `!important` and `text-decoration` overrides in `styles.css` so theme compatibility remains clean.
-- Keep `src/core/triage-core.js` and `src/core/visual-book-core.js` pure JavaScript (shared byte-for-byte with [Taxonomy PDF Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)).
+- Keep `src/core/triage-core.js` and `src/core/visual-book-core.js` pure JavaScript (shared byte-for-byte with [Taxonomy Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)).
 - Ensure `npm run build` and `npm test` pass with zero errors before opening a pull request.
 
 ## Pull Requests

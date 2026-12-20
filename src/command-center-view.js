@@ -28,7 +28,7 @@ function createCommandCenterViewClass(deps) {
   }
 
   /**
-   * Pure-vector 76x46 "logo" bento for Taxonomy PDF Triage / Command Center:
+   * Pure-vector 76x46 "logo" bento for Taxonomy Triage / Command Center:
    * a sky-cyan PDF page hub beaming into extracted taxonomy highlight bars and a verified deck tile.
    */
   function renderTriageLogoBentoSVG(theme = "dark") {
@@ -46,7 +46,7 @@ function createCommandCenterViewClass(deps) {
     const hubBottom = isLight ? "#075985" : "#0369a1";
 
     return [
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy PDF Triage logo">`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Triage logo">`,
       `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
       `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
       `</linearGradient></defs>`,
