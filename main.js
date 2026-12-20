@@ -28633,6 +28633,55 @@ function createCommandCenterViewClass(deps) {
     ].join("");
   }
 
+  /**
+   * Pure-vector 76x46 "logo" bento for Handyman's Workbench:
+   * a warm amber-copper wrench hub beaming into diagnostic sweep rows and a safe dry-run repair card.
+   */
+  function renderHandymanLogoBentoSVG(theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = isLight ? "#d97706" : "#fbbf24";
+    const sky = isLight ? "#0284c7" : "#38bdf8";
+    const violet = isLight ? "#7c3aed" : "#a78bfa";
+    const ok = isLight ? "#059669" : "#34d399";
+    const gradId = `tpt-hm-logo-hub-${theme}`;
+    const hubTop = isLight ? "#f59e0b" : "#fbbf24";
+    const hubBottom = isLight ? "#92400e" : "#b45309";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Handyman's Workbench logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+      `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+      `</linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+      // Stylized wrench glyph
+      `<path d="M23.8 14.3 A5.2 5.2 0 0 0 16.9 19.6 L11.8 24.7 A2.2 2.2 0 0 0 14.9 27.8 L20 22.7 A5.2 5.2 0 0 0 25.3 15.8 L22.2 18.9 L20.1 16.8 Z" fill="#ffffff" opacity="0.96" stroke="#ffffff" stroke-width="0.4" stroke-linejoin="round"/>`,
+      `<circle cx="13.4" cy="26.2" r="0.9" fill="${hubBottom}"/>`,
+      // Subtle gear/pegboard accent dots
+      `<circle cx="12" cy="11.5" r="1.15" fill="#ffffff" opacity="0.55"/>`,
+      `<circle cx="25.8" cy="34.5" r="1.15" fill="#ffffff" opacity="0.55"/>`,
+      // Connector beams into right diagnostic tiles
+      `<path d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.85"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="${ok}"/>`,
+      // Right top card: diagnostic categories sweep
+      `<rect x="40" y="5" width="31" height="17" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.58"/>`,
+      `<rect x="44" y="9.2" width="12" height="2.6" rx="1.3" fill="${violet}" opacity="0.9"/>`,
+      `<rect x="44" y="14.2" width="16" height="2.6" rx="1.3" fill="${sky}" opacity="0.88"/>`,
+      `<circle cx="65.2" cy="13.5" r="2.7" fill="${ok}"/>`,
+      // Right bottom card: safe dry-run repair diff
+      `<rect x="40" y="25" width="31" height="16" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.52"/>`,
+      `<rect x="44" y="29.4" width="14" height="2.6" rx="1.3" fill="${muted}" opacity="0.65"/>`,
+      `<rect x="44" y="34.2" width="17" height="2.6" rx="1.3" fill="${ok}" opacity="0.9"/>`,
+      `<circle cx="65.2" cy="35.5" r="2.3" fill="${ok}"/>`,
+      `<circle cx="65.2" cy="30.7" r="1.8" fill="${acc}" opacity="0.8"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
   class AssetBundleConfirmModal extends Modal {
     constructor(app, { assets, defaultScope, vaultName, onConfirm }) {
       super(app);
@@ -29462,6 +29511,32 @@ function createCommandCenterViewClass(deps) {
       const mottoIdx = Number(this.view.plugin.settings.handymanMottoIndex || 0);
       const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
 
+      // 0. Top Header Row (matches Snapshot Time-Machine modal grammar)
+      const head = contentEl.createDiv({ cls: "tpt-cc-snapshot-head" });
+      const hLeft = head.createDiv({ cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
+      const hmLogoHost = hLeft.createDiv({ cls: "tpt-logo-graphic" });
+      appendSvgNodeSafely(hmLogoHost, renderHandymanLogoBentoSVG(theme));
+      hLeft.createEl("h3", { text: guide.title });
+
+      if (audit) {
+        hLeft.createSpan({
+          cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
+          text: audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs",
+        });
+        if (audit.cleanupCount > 0) {
+          hLeft.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`,
+          });
+        }
+        if (audit.infoCount > 0) {
+          hLeft.createSpan({
+            cls: "tpt-cc-badge",
+            text: `🛡️ ${audit.infoCount} protected`,
+          });
+        }
+      }
+
       // 1. Warm Amber Handyman Bento Header Banner
       const banner = contentEl.createDiv({ cls: "tpt-cc-page-banner tpt-cc-handyman-banner" });
       setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#f59e0b");
@@ -29475,26 +29550,6 @@ function createCommandCenterViewClass(deps) {
       const copy = banner.createDiv({ cls: "tpt-cc-page-banner-copy" });
       const topRow = copy.createDiv({ cls: "tpt-cc-title-line" });
       topRow.createSpan({ cls: "tpt-cc-page-banner-kicker", text: guide.kicker });
-      topRow.createEl("h3", { cls: "tpt-cc-page-banner-title", text: guide.title });
-
-      if (audit) {
-        topRow.createSpan({
-          cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
-          text: audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs",
-        });
-        if (audit.cleanupCount > 0) {
-          topRow.createSpan({
-            cls: "tpt-cc-badge",
-            text: `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`,
-          });
-        }
-        if (audit.infoCount > 0) {
-          topRow.createSpan({
-            cls: "tpt-cc-badge",
-            text: `🛡️ ${audit.infoCount} protected`,
-          });
-        }
-      }
 
       if (showMottos) {
         const mottoRow = copy.createDiv({ cls: "tpt-cc-handyman-motto-bar" });
