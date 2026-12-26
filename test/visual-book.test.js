@@ -965,4 +965,14 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
       }
     }
   });
+
+  it("W2-FA-64: every target=\"_blank\" SVG anchor includes rel=\"noopener noreferrer\"", () => {
+    const input = makeRichFixtureInput();
+    const svgOut = vb.renderVisualBoardSVG(input, { layout: "bento", theme: "dark" });
+    const blankAnchors = svgOut.svg.match(/<a\b[^>]*target="_blank"[^>]*>/g) || [];
+    assert.ok(blankAnchors.length >= 1, "expected at least one target=\"_blank\" SVG anchor");
+    for (const anchor of blankAnchors) {
+      assert.ok(anchor.includes('rel="noopener noreferrer"'), `missing rel="noopener noreferrer" on ${anchor}`);
+    }
+  });
 });

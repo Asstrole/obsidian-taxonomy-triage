@@ -1,5 +1,78 @@
 # Changelog
 
+## [1.33.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified `--aa-uh-*` Headers, `Apps ▾` Floating Docks, Multi-Window Menu Guard & Capture Cart v2 (`2026-12-25` Public Beta):** Shipped `APORIA ATELIER COMMAND` workspace header, recessed 8-Lamp `Research Radar` annunciator, `esbuild` minified bundle, truthful Cockpit BRAT slug bootstrap, popout-safe `✨ AI Zing` & modal routing, and fail-closed Share Kit / Advisor Brief / REFI-QDA / Defense Q&A IRB scrubbing; standardized single-source `--aa-uh-*` headers (`76×46` workspace/modal & `56×34` sidebar Bento graphics, micro `L0–L5` stage pills, `[BETA]` badge, `2px` `:focus-visible` rings, `@media (prefers-reduced-motion: reduce)`, and WCAG AA Light-Mode tokens), `0.00px` right-sidebar tab-switch geometry with accessible `<button>` `Apps ▾` / `Apps ▴` sticky ON/OFF floating companion toggles (`aria-pressed`, off-screen tab auto-hide, `z-index: 45`), proper Obsidian `--layer-modal`/`--layer-notice` overlay stacking (`54` Cart Drawer / `56` `👁️ 1:1` Lightbox), ref-counted multi-window Wayland/Electron right-click menu focus & tab-close dismissal guard, and Capture Cart v2 (`170+`-selector multi-window `body.ao-privacy-veil-active` zero-leak Privacy Veil, reactive ES6 `Proxy` cross-window `[🛒 N]` sync, `⚠️ Unredacted` guard + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` step reorder, breakout-neutralized reports, and fail-closed `8`-way `irb-shield-core.js` egress with pre-fold `__proto__`/`constructor`/`prototype` key guards).
+- **Wave 2 & Step 10 IRB Shield, Zotero Write Bridge, Popout & Mobile Hardening (`Battery 02`):** Fixed 4-layer `zotero-pdf` `callLocalWriteBridge` / `patchZoteroItemTags` contract + post-batch `upsert-note`, `Study Chronicle L2` auto-record & `Research Radar` live refresh; enforced fail-closed direct-disk IRB checks across LLM, remote non-loopback Ollama/LM Studio, scanned PDF Vision OCR (`prompt.images` block), Colleague Share Kits, and NotebookLM filenames; tightened Clear All confirmation & `#ai-first-pass`/`#triage-ai-summary` scoping; fixed `CommandCenterView` `mountModalInHostDoc` (`hostDoc === document`) & all bare `.open()` popout jumps; added `BatchTriageModal` `375px` mobile responsive rules, `.tpt-layout-popover` dismissal, `ResizeObserver` host-doc fix, URL scheme validation, wrapped `.aa-cart-redactor-acts` Capture Cart toolbar cleanly, and unified Handyman/Popout `[BETA] [🛒] [🩺]` chrome (`Public Beta`).
+- **Pre-Launch Triage Studio Overhaul, 6-Folder Share Kits (`/06_Study_Chronicle/`), Multi-Tab Visual Studio Guides & Hardening (`Battery 01`):** Redesigned Triage Studio with single-line `WORKSPACE`/`AI ENGINE` tracks, auto-growing & draggable `Research Objectives` card, clamped 4-card `Layout` (`👁`) popover, and direct Zotero Desk `:23119` unimported-PDF triage; moved `📜 Study Chronicle` to the 9th Command Center tab with 6-folder Colleague Share Kits (`/06_Study_Chronicle/`, `Stage_Slices/`, `/01_Codebook/*.qdc`), live cross-popout Share Cart staging, scoped `scrubForColleagueShare` & hard `_IRB_Key_Local_Only` firewall, fail-closed cloud/CLI/NotebookLM IRB scrubbing, repaired `L1` `↗ Open` & Suite Dock launchers, and 5-tab `Taxonomy Triage` + 4-tab `Research Objectives` + 10-tab `Command Center` + 4-tab `Research Radar` Dark/Light SVG Visual Studio Guides (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+- **Unified Compact Right-Sidebar Card (`Research Radar`):** Standardized the `56×34` Bento graphic, `13.5px` bold header, `10.5px` study subtitle, and inline `21×21` 9-plugin Suite Dock (eliminating excess vertical padding and adding direct `Qualitative Studio` & `Atelier Organon` launchers).
+- **Clickable Top-Right Aporia Atelier Orb:** Command Center, Settings, and all Triage modals standardize the clickable `28×28` (`24px` vector emblem) top-right Orb alongside `[BETA] [🛒] [🩺] [?]`.
+- **Verbatim Quote vs. `[Gloss]` Separation:** Shared `triage-core.js` and `visual-book-core.js` keep `[Gloss]` annotations distinct from verbatim quotes so downstream Provenance and Loom tools never flag reader glosses as quote-variance errors.
+- **Cockpit Centralization, Handyman Live 2-Way Sync Parity, Single-Row Header & Research Radar Polish:** Added first-class **`⇄ Live 2-Way Sync & Local Bridge`** diagnostics and 1-click **`⇄ Flush & Sync Now`** / **`⚙️ Open Sync Settings`** repairs to Handyman's Workbench (recognizing hyphenated `zotero-group-id` / `ZOTERO_DESK_SYNC_START/END` zones and honoring Zotero Desk's custom `localPort`), added direct `⇄ Sync Settings` and per-plugin `⚙️ Settings` actions across every Cockpit row, tightened Row 1 to `[?] [Orb] [⋮]` with `APORIA ATELIER` merged onto the KPI pill row, upgraded `.tpt-radar-obj-chip` to a `28px` recessed full-width alignment track clearing descenders, made `L2 · TRIAGE` pills & banners dynamically Light Mode WCAG AA compliant, cleared saturation timers/caches in `onunload()`, and added GitHub Actions CI.
+- **Deterministic Offline 9-Slot × Multi-Objective Triage, Decimal-Safe Sentence Splitter & Chromatic Matrix SVG (`triage-core.js`, `command-center-core.js`, `research-radar-view.js`):** Added `$0.00` `runDeterministicOfflineTriage` across all 9 semantic colors and N Research Objectives with decimal/abbreviation-safe sentence splitting, expanded `scrubForColleagueShare` secret/path patterns (`gsk_*`, `xai-`, `pplx-`, `hf_`, JWT, `/var/home`, Windows/UNC paths), and added a collapsible `9-Slot Matrix` Bento SVG in Research Radar.
+
+
+## 1.32.0 · 2026-12-21
+
+- **Pure-JS Full-Text NotebookLM Compiler (`command-center-core.js`, `src/command-center-view.js`, `src/main.js`):** Added `injectNotebookLMPageAnchors()`, `computeNotebookLMItemFingerprint()`, `formatFullTextNotebookLMItemMD()`, and `compileFullTextNotebookLMBundles()` (350,000-word chunked merged/per-item bundles with TOC, APA 7 index, `[p. X | @citekey]` page anchors, and delta hashing without auto-marking synced). Added **`⚡ Highlights Only` / `📖 Full-Text (350k Chunked)`** depth pills in Command Center Tab 7.
+- **Full-Modality Ingest Adapters (`triage-core.js`, `src/main.js`):** Added pure-JS synthetic page builder (`buildSyntheticPagesFromBlocks()`), **EPUB** unpacker reusing `readZipEntries()` (`extractPagesFromEpubBytes()`), **HTML / Zotero Web Snapshot** parser (`extractPagesFromHtmlSnapshot()`), and timestamped **`.vtt` / `.srt` / Whisper JSON** transcript parser (`parseTranscriptCues()`, `extractPagesFromTranscript()`). Added command **`Triage Active File (PDF / EPUB / HTML / Transcript)`** and vault context-menu support.
+- **Opt-In Scanned-PDF Fallback & Cross-Lingual Triage Mode:** Added `detectScannedPdfPages()`, multimodal image payload support across Gemini/Anthropic/OpenAI adapters, `buildVisionOcrPrompt()` / `parseVisionOcrResponse()`, desktop-only `ocrmypdf` runner (`buildOcrMyPdfArgs()`, dynamic `window.require` inside `Platform.isDesktopApp`), and Cross-Lingual `outputLanguage` + `[Gloss]` support keeping every `quote` 100% verbatim in the source language.
+
+## 1.31.0 · 2026-12-21
+
+- **Scalability — Lifted 250-Paper Hard Caps (`src/main.js`, `src/command-center-view.js`):** Replaced the hardcoded 250-paper break in `scanVaultCorpusForSaturation()` with configurable `maxCorpusScanPapers` (default `2000`, `0` = unlimited), chunked event-loop yields every 40 cold reads, and an incremental `(path, mtime, size, taxSig)` cache. Added a non-intrusive truncation hint in Command Center when more papers exist beyond the cap.
+- **Sidecar Run-Ledger Index (`run-ledger-index.json`):** Migrated `runLedger` out of `data.json` into `${manifest.dir}/run-ledger-index.json` with configurable `maxRunLedgerEntries` (default `5000`, `0` = unlimited) and newest-first timestamp LRU eviction.
+- **Obsidian 1.13+ Settings Search (`getSettingDefinitions()`):** Registered searchable setting descriptors on `TaxonomyTriageSettingTab` alongside a new **Scalability & index limits** section.
+- **HTTP 404 / Deprecated-Model Inline Recovery:** Added `isModelUnavailableError()` and `notifyLlmError()` surfacing an inline **`↻ Fetch Available Models`** button on model-unavailable errors across single-PDF, Zotero-PDF, and batch triage.
+- **Light-Mode Contrast & Secret Relay Polish:** Darkened `.tpt-cc-item-id` (`v1.0` badges) to `#475569` in Light mode (`var(--text-muted)` in Dark mode).
+
+## 1.30.5 · 2026-12-21
+
+- **Command Center Scrollbar Affordance & Tooltip Alignment (`styles.css`, `src/research-radar-view.js`, `README.md`):** Added `scrollbar-width: thin; scrollbar-gutter: stable;` to `.tpt-cc-table-wrap` for clear horizontal scrolling on narrow panes, aligned Research Radar's `🎛️` tooltip to `"Open Aporia Atelier Command Center"`, and synced `README.md` to `v1.30.5`.
+
+## 1.30.4 · 2026-12-21
+
+- **Hide Stray Single-Tab Header Above Research Radar (`styles.css`):** Collapsed the redundant 40px tab-header container when Research Radar is the sole tab in a left or right sidedock split (multi-tab splits remain unchanged).
+
+## 1.30.3 · 2026-12-21
+
+- **Research Radar Dual-Purpose Emblem (`src/research-radar-view.js`, `styles.css`):** Moved the circular `Aporia Atelier` emblem to the far right of the Research Radar header action row and made it a clickable dual-purpose button that opens the Command Center (while keeping the dedicated Command Center button beside it).
+
+## 1.29.3 · 2026-12-21
+
+- **Research Radar Vertical Split Below Zotero Inspector (`src/main.js`):** Added `findRightSidebarZoteroInspectorLeaf()` and updated `activateResearchRadarView()` so opening Research Radar while Zotero Inspector is docked in `rightSplit` splits it vertically **below** the Inspector (matching Zotero Desktop) instead of covering the Inspector in the same tab group. Existing tab-append behavior remains when Inspector is not docked.
+
+## 1.29.2 · 2026-12-20
+
+- **Safe Right-Sidebar Tab Appending for Research Radar (`src/main.js`):** Hardened `activateResearchRadarView()` with recursive `findSidebarTabGroup()` lookup so opening Research Radar always appends a dedicated tab inside `rightSplit` (expanding if collapsed) without replacing sibling panels.
+- **Suite Companion Icon Dock in Research Radar (`src/research-radar-view.js`, `styles.css`):** Added a compact suite companion icon strip directly beneath the Research Radar header for one-click access to Zotero Desk, Command Center, Taxonomy Constellation, Evidence Loom, Citation Provenance Auditor, and Vault Fleet Sync.
+
+## 1.29.1 · 2026-12-20
+
+- **Accessible Modal Close Button Parity (`src/command-center-view.js`):** Added `ensureAccessibleModalClose()` inside `TabVisualGuideModal` and `ObjectiveAuthoringPopoutModal` so `.modal-close-button[aria-label="Close"]` is always present in both main and pop-out windows.
+- **Full 7-Plugin Suite Health API (`src/main.js`):** Expanded `getSuiteHealthStatus().companions` to include **`Evidence Loom`**, **`Provenance`** (*Citation Provenance Auditor*), and **`Fleet Sync`** (*Vault Fleet Sync*).
+
+## 1.29.0 · 2026-12-20
+
+- **Pop-Out Window Modal Safety (`src/command-center-view.js`, `src/main.js`):** Added `mountModalInHostDoc()` and pop-out-safe `ownerDocument.importNode()` so `? Visual Guide`, `⤢ Pop Out`, `TextPopoutModal`, `+ Vault Note…`, and `+ Zotero Item…` modals mount directly inside Obsidian pop-out windows instead of stranding on the main window, with scoped `Escape` cleanup.
+- **Closed-Loop Layer 4 Provenance & Team/IRR Fix (`src/command-center-view.js`, `src/main.js`, `src/research-radar-view.js`, `styles.css`):** Always renders **`🛡️ Audit Claims & Quotes`** in NotebookLM Step 3 (auto-saving pasted text, falling back to latest synthesis asset/active draft), routes `verifyNoteInCitationProvenanceAuditor()` through `window.__researcherSuiteRegistry` first (`auditFile` / `auditActiveDraft`), makes Research Radar provenance badges 1-click re-auditable, and fixes `.tpt-cc-card > .tpt-cc-btn-row` overlap beside `Sources: vault notes`.
+- **Canonical Naming Polish:** Updated remaining `"PDF Triage"` labels/tooltips to **`Taxonomy Triage`**.
+- **Unified Small Suite Companion Icon Dock (`src/command-center-view.js`, `src/main.js`, `styles.css`):** Added the calm `25×23px` Lucide icon dock beside the title/logo (replacing the larger `🌌 Constellation`, `🧵 Evidence Loom`, and `📡 Radar` text buttons) with matching per-plugin dark/light tints and tooltips.
+
+## 1.28.1 · 2026-12-20
+
+- **Evidence Loom Cross-Jump Button (`src/main.js`, `src/command-center-view.js`, `styles.css`):** Added `isEvidenceLoomInstalled()`, `openEvidenceLoomWorkspace()`, a subtle Copper-Terracotta **`🧵 Evidence Loom`** button directly next to **`🌌 Constellation`** in the Command Center header, and an **Evidence Loom** (`layer: 3.5`) entry in `getDetectedSuitePlugins()`.
+
+## 1.28.0 · 2026-12-20
+
+- **Zotero Desk Layer 0 Integration (`src/main.js`, local iteration):**
+  - Added `getZoteroDeskApi()` reading `window.__researcherSuiteRegistry.getPlugin("taxonomy-zotero-sync")` with fallback to `app.plugins.plugins["taxonomy-zotero-sync"].api` (`apiVersion >= 1`).
+  - Updated `getZoteroApiKey()` to read Zotero Desk's SecretStorage key (`taxonomy-zotero-sync-api-key`) alongside legacy ZotFlow keys.
+  - Updated `resolveZoteroContext()`, `runActiveAnalysis()`, and `getNoteTakerHighlightStyleDefaults()` to recognize Zotero Desk's `taxonomy-zotero-sync-pdf` and `taxonomy-zotero-sync-note` tabs (Priority 1, ahead of ZotFlow) and `zotero-library` / `zotero-group-id` Literature Note frontmatter.
+  - Added `readZoteroDeskPdf()` (Priority 1 in `analyzeZoteroPdf()` ahead of ZotFlow IndexedDB), `readZoteroDeskAnnotations()` (Priority 1 in `buildOfflineVisualBook()`), `triggerZoteroRefresh()`, and Zotero Desk support in `searchZoteroLocalItems()`, `attachZoteroLocalItemToProfile()`, `resolveZoteroParentKey()`, `resolveSummaryFolder()`, `getSuiteHealthStatus()`, and `getDetectedSuitePlugins()`.
+
 ## 1.27.0 · 2026-12-20
 
 - **Research Radar V2 — Bento Sidebar Logo, Unified Signal Extraction & Interactive Evidence Drawer (`command-center-core.js`, `research-radar-view.js`, `main.js`, `styles.css`, synced with Zotero `v1.27.0`):**
@@ -18,7 +91,7 @@
 
 - **Suite Cockpit — Full-Height Plugin Table & Section Hierarchy (`command-center-view.js`, `styles.css`, synced with Zotero `v1.24.3`):**
   - **Fixed Plugin Table Collapse on Shorter Windows:** Added `flex-shrink: 0` on `.tpt-cc-body-scroll > *` and `flex: 0 0 auto` on `.tpt-cc-body-scroll > .tpt-cc-table-wrap` (with `scrollbar-width: thin`, `overscroll-behavior: contain`, and bottom padding) so the Cockpit plugin matrix never squishes inside the scrollable tab container.
-  - **Promoted Plugin Matrix Above Team & IRR:** Moved the **Researcher Suite Plugin** table above the **Team & IRR** panel so suite plugin health and quick actions appear immediately at the top of the Cockpit tab.
+  - **Promoted Plugin Matrix Above Team & IRR:** Moved the **Aporia Atelier Plugin** table above the **Team & IRR** panel so suite plugin health and quick actions appear immediately at the top of the Cockpit tab.
 
 ## 1.24.2 · 2026-12-19
 
@@ -62,7 +135,7 @@
 ## 1.21.2 · 2026-12-18
 
 - **🔑 Seamless Vault Fleet Sync SecretStorage Bridge (`src/main.js`):**
-  - When `Vault Fleet Sync` (`v1.2.0+`) is installed and its opt-in device-local SecretStorage relay is enabled, `Taxonomy PDF Triage` automatically pulls missing API keys (`Gemini`, `Anthropic`, `OpenAI`, `Frontier`, `Zotero`) into the current vault's Obsidian `SecretStorage` on demand and optionally pushes newly saved/rotated keys back to the relay.
+  - When `Vault Fleet Sync` (`v1.2.0+`) is installed and its opt-in device-local SecretStorage relay is enabled, `Taxonomy Triage` automatically pulls missing API keys (`Gemini`, `Anthropic`, `OpenAI`, `Frontier`, `Zotero`) into the current vault's Obsidian `SecretStorage` on demand and optionally pushes newly saved/rotated keys back to the relay.
   - Added a direct **Cross-vault API key sync (Vault Fleet Sync)** control in **Settings → AI provider** (`↓ Pull keys` / `🔑 Open Secrets & keys`) and clarified missing-key notices when switching between local vaults.
 
 ## 1.21.1 · 2026-12-18
@@ -111,7 +184,7 @@
 
 ## 1.18.2 · 2026-12-17
 
-- **🐛 Anthropic Claude `temperature` Compatibility Hotfix (`triage-core.js`, synced `cmp -s` with Zotero `v1.18.2` — fixes `Asstrole/zotero-taxonomy-triage#1`):**
+- **🐛 Anthropic Claude `temperature` Compatibility Hotfix (`triage-core.js`, synced `cmp -s` with Zotero `v1.18.2` — fixes `zotero-taxonomy-triage#1`):**
   - Removed hardcoded `temperature: 0.2` from `buildAnthropicRequest()` so newer Anthropic Claude models (e.g., `claude-sonnet-5-5`, Opus 4.7+) no longer fail with HTTP 400 (`temperature is deprecated for this model`).
   - Added automatic self-healing 1-shot retry without `temperature` in `callLLM()` whenever any provider/model returns HTTP 400/422 rejecting `temperature` (also covering reasoning models such as OpenAI o-series / GPT-5).
 
@@ -128,7 +201,7 @@
 - **📡 Pillar 5 — Live Right-Sidebar `Research Radar` (`ItemView`), Clickable Status Bar Study Switcher & Direct Context Instantiation (`command-center-core.js`, `src/research-radar-view.js`, `src/command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**
   - **Pure-JS Radar Core (`computePaperRadarSnapshot` & `renderMiniEgoConstellationSVG` in `command-center-core.js`, `cmp -s` byte-identical with Zotero `v1.18.0`):**
     - Computes deterministic paper snapshots in `<15 ms`: 9-color coding ribbon (`slotCounts[9]` + `slotBreakdown`), PRISMA tier, immutable Run Version badge (`vN · Date`), verified quote count, Objective Alignment chips (`scorePct` + `matchedLenses`), and top 3–5 **Ego-Constellation Neighbors** prioritizing live Constellation edges (`Swanson Bridge #38BDF8`, dashed `Dialectical Clash #FB7185`, `Gap → Finding #34D399`, `Method Twin #A78BFA`) with paired verbatim Dual-Quotes, plus a graceful standalone corpus-similarity fallback when Constellation has not run yet.
-    - Pure-vector Dark (`#05070A`) & Light (`#F8FAFC`) **Mini Ego-Constellation SVG** (`288×186`) using safe `data-neighbor-index` DOM delegation (zero inline `onclick`, zero `🌸`, smart non-chopped citekey labels, true-color circular dots with `#FFFFFF` dark / `#0F172A` light rings).
+    - Pure-vector Dark (`#05070A`) & Light (`#F8FAFC`) **Mini Ego-Constellation SVG** (`288×186`) using safe `data-neighbor-index` DOM delegation (zero inline `onclick`, zero ``U+1F338``, smart non-chopped citekey labels, true-color circular dots with `#FFFFFF` dark / `#0F172A` light rings).
     - Upgraded `createSuiteRegistryAdapter` to `v1.2` exposing `getEgoNeighbors` and `focusPaper` delegation across registered plugins (with backwards-compatible upgrade for older registry instances).
   - **Live Right-Sidebar `📡 Research Radar` (`VIEW_TYPE_RESEARCH_RADAR = "taxonomy-research-radar"`):**
     - Opens cleanly in the right sidebar via `workspace.getRightLeaf(false)` (zero `activeLeaf`) from the Command Palette (`📡 Open Research Radar (Right Sidebar)`), left ribbon (`radar`), or Command Center header (`📡 Radar`).
@@ -141,7 +214,7 @@
 ## 1.17.0 · 2026-12-17
 
 - **📊 Pillar 4 — Modular 8-Chart Pure-Vector SVG Analytics Gallery, Vector PDF 1.4 Poster & OLED Progress Brief (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `styles.css`, `isDesktopOnly: false`):**
-  - **8 Pure-Vector SVG Renderers (`ANALYTICS_CHARTS`, `renderAnalyticsChartSVG`):** Every chart renders cleanly in OLED Dark (`#05070A`) and Light/Print (`#F8FAFC`) themes with generous inner margins, XML-escaped labels, and universal true-color circular dots (`●` + `#FFFFFF` ring, zero `🌸`):
+  - **8 Pure-Vector SVG Renderers (`ANALYTICS_CHARTS`, `renderAnalyticsChartSVG`):** Every chart renders cleanly in OLED Dark (`#05070A`) and Light/Print (`#F8FAFC`) themes with generous inner margins, XML-escaped labels, and universal true-color circular dots (`●` + `#FFFFFF` ring, zero ``U+1F338``):
     1. `coding_balance` — **9-Color Taxonomy Coding Balance** (horizontal bars, `%` share, target balance guide line).
     2. `prisma_funnel` — **PRISMA Screening & Reading-Tier Funnel** (`Identified → Triaged → Tier 1 / Tier 2 / Tier 3`).
     3. `objective_heatmap` — **Objective × Lens Saturation Heatmap** (`saturated` / `growing` / `blind spot` cells).
@@ -178,7 +251,7 @@
 
 ## 1.15.0 · 2026-12-17
 
-- **🎛️ Researcher Suite Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
+- **🎛️ Aporia Atelier Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js`, `triage-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
   - **Immutable Run Provenance Ledger (`tpt-run-v1`), Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesis:**
     - Added canonical pure-JS ledger helpers (`createRunLedgerEntry`, `appendRunLedgerEntry`, `serializeRunLedgerBlock`, `parseRunLedgerBlock`, `upsertRunLedgerBlock`, `diffTriageRuns`, `estimatePass2TokenSavings`) in `command-center-core.js` (`cmp -s` byte-identical with Zotero Triage `v1.15.0`).
     - Persists immutable `<!-- TPT_RUN_LEDGER_V1 {...} -->` provenance blocks cleanly outside `SUMMARY_START/END` across single Vault PDF, Zotero PDF, Markdown, and Batch triage runs, mirrored in the plugin `runLedger` index.
@@ -193,13 +266,13 @@
 
 ## 1.14.0 · 2026-12-17
 
-- **🗂️ Researcher Suite Command Center — Tab 6: `Assets & Stats` (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
+- **🗂️ Aporia Atelier Command Center — Tab 6: `Assets & Stats` (`command-center-core.js`, `command-center-view.js`, `src/main.js`, `isDesktopOnly: false`):**
   - **Canonical Pure-JS Asset Engine (`command-center-core.js`, `cmp -s` byte-identical with Zotero Triage `v1.14.0`):**
     - Added `ASSET_CATEGORIES` & `classifyResearchAsset(meta)` deterministically classifying all 9 suite output types (`triage_report`, `visual_book`, `advisor_brief`, `matrix_prisma`, `notebooklm`, `defense_qa`, `refi_qda`, `constellation`, `provenance`) with icons, badge colors, inferred `scopeName`, and `dateISO`.
     - Added `groupAssetsByStudyRun(assets)` grouping sibling outputs sharing the same normalized study scope into newest-first collapsible **Study Run Bundles** with clickable category pill chips while preserving standalone outputs.
     - Added subtype-aware `detectSupersededAssets(assets)` flagging older duplicate runs of the same `(category, scope, subtype)` as `isSuperseded: true` without falsely superseding complementary sibling formats (e.g., `.md` + `.tsv`, `.qdpx` + `.csv`, Matrix + PRISMA SVG).
     - Added `filterAndSortResearchAssets(assets, { query, category, onlySuperseded, sortBy })` and `buildAssetDeliveryBundle(selectedFiles, { scopeName, dateISO, triageCore, vaultName })` packaging mixed binary + text assets (`.pdf`, `.qdpx`, `.html`, `.svg`, `.csv`, `.md`) via pure-JS CRC-32 ZIP with a privacy-scrubbed `00_DELIVERY_MANIFEST.md`.
-    - Added zero-LLM, zero-CDN `computeCorpusTriageStats`, `renderTriageAnalyticsSVG` (4 pure-vector charts: 9-Color Taxonomy Coding Balance, PRISMA Reading-Tier Distribution, Objective × Lens Saturation Heatmap, Triage Velocity Sparkline; OLED `#05070a` Dark & Light themes; true-color circular dots; zero `🌸`), and standalone OLED `renderTriageAnalyticsHTML`.
+    - Added zero-LLM, zero-CDN `computeCorpusTriageStats`, `renderTriageAnalyticsSVG` (4 pure-vector charts: 9-Color Taxonomy Coding Balance, PRISMA Reading-Tier Distribution, Objective × Lens Saturation Heatmap, Triage Velocity Sparkline; OLED `#05070a` Dark & Light themes; true-color circular dots; zero ``U+1F338``), and standalone OLED `renderTriageAnalyticsHTML`.
     - Extended `createSuiteRegistryAdapter` with `registerAssetFolder` / `listAssetFolders` so companion plugins (`obsidian-taxonomy-constellation`, `obsidian-citation-provenance`) can advertise custom output folders automatically.
   - **Obsidian Tab 6 UI & Vault Integration:**
     - Added Tab 6 (`🗂️ Assets & Stats (N)`), live header KPI asset/superseded counts, Command Palette shortcut (`🗂️ Open Research Assets & Triage Analytics`), and crisp single-row 6-tab navigation.
@@ -215,7 +288,7 @@
 
 ## 1.13.0 · 2026-12-17
 
-- **🎛️ Researcher Suite Command Center (`VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center"`, full Obsidian `ItemView` workspace tab):**
+- **🎛️ Aporia Atelier Command Center (`VIEW_TYPE_COMMAND_CENTER = "taxonomy-command-center"`, full Obsidian `ItemView` workspace tab):**
   - Added canonical pure-JS **`src/core/command-center-core.js`** (`ResearcherCommandCenterCore`, zero DOM/Node/network dependencies, byte-identical via `cmp -s` with Zotero Triage `v1.13.0`) alongside backwards-compatible Research Objective activation targets (`enabledInBatch`, `enabledInPreview`, `enabledInConstellation`, `studyTag`, `version`, `updatedAt`, `lastSavedHash`) in `triage-core.js`.
   - **5-Tab Control Matrix:**
     1. **🎯 Research Objectives:** Search & filter pills (`All`, `Armed in Batch`, `Track A Constellation`, `Unsaved / Drifted`, `Archived`), clickable target arming pills (`Batch Queue`, `Single Preview`, `Constellation Track A vs. Epoché`, `Vault .md` with amber drift dot), deterministic live **Evidence Saturation** telemetry (`papers · quotes · X/Y lenses`), and a spacious **Inline Slide-Over Objective Authoring Studio** (swatches, study tag, `Version +0.1`, structured lens editor with `↑↓` reorder, Vault & Zotero `http://localhost:23119` framework source pickers, `✨ Synthesize Framework Primer`, `👁️ Preview LLM Rubric`, `🧬 Fork`, and `Archive/Restore`).
@@ -261,7 +334,7 @@
 
 - **4 Unlockable "Atelier" Collector Visual Book Themes (`visual-book-core.js`):**
   - Added 4 museum-grade, WCAG contrast-verified collector themes across Excalidraw (`.excalidraw.md`), pure-vector `.svg`, pure-JS PDF 1.4 (`.pdf`), and 16:9 Seminar Slide Decks: **📐 1890s Blueprint Cyanotype**, **📜 Illuminated Manuscript Parchment**, **🟥 Swiss Bauhaus Grid**, and **🌃 Obsidian Synthwave**.
-  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Researcher Suite (with a clean Settings toggle to show/hide them anytime).
+  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Aporia Atelier (with a clean Settings toggle to show/hide them anytime).
 - **5 Built-In Curated Discipline Methodology Packs (`triage-core.js` + `DisciplinePresetGalleryModal`):**
   - Shipped 5 zero-PII starter Methodology Packs (`📚 Browse Discipline Presets…` across Settings, `? Quick Start`, Batch Workspace, Preview Modal, Objectives Editor, Import Modal, and Command Palette), each bundling 9 tailored color slots and 2 pre-primed Research Objectives: *Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*.
 - **Milestone Constellation Shimmer & Pure-WebAudio Studio Focus Chime:**
@@ -346,7 +419,7 @@
 ## 1.7.0 — 2026-12-14
 
 - **Reorganized Unified Frosted-Glass Triage Workspace (Single PDF, Multi-Select & Folders):**
-  - Right-clicking a single PDF and choosing **`Analyze with Taxonomy PDF Triage`** now opens the unified **Triage Workspace** (`BatchTriageModal`) so single articles get live Model switching, Research Objective toggling, Visual Layout preview, progress bars, and smart **`🎯 Re-Synthesize`** — with **`🔍 Step-by-Step Preview…`** preserved in the footer for single-PDF highlight-by-highlight review.
+  - Right-clicking a single PDF and choosing **`Analyze with Taxonomy Triage`** now opens the unified **Triage Workspace** (`BatchTriageModal`) so single articles get live Model switching, Research Objective toggling, Visual Layout preview, progress bars, and smart **`🎯 Re-Synthesize`** — with **`🔍 Step-by-Step Preview…`** preserved in the footer for single-PDF highlight-by-highlight review.
   - Reorganized controls top-to-bottom: **Taxonomy Categories & Research Objectives** above the Queue, with **Outputs & Visual Book Style** and **Run Execution** (`Mode`, `Pacing`, `Skip`) cleanly separated directly above the action footer.
   - Upgraded modal cards, progress tracks, and status badges with a theme-aware frosted-glass aesthetic compatible with both Dark and Light Obsidian themes.
 - **Unmistakable Green Completion Banner & Fixed Emerald Self-Audit Badges:**
@@ -411,7 +484,7 @@
 ## 1.4.0 — 2026-12-13
 
 - **Stay-Open Batch Triage Queue (Multi-Select, Folder & Vault-Wide):** Added `BatchTriageModal` with per-item checklist, `Triaged` badges, **Skip already-triaged PDFs** (ON by default), Mode selector (`Summary Note + Visual Book(s)`, `Summary Note Only`, `Visual Book(s) Only`), Excalidraw & PDF output toggles, Layout/Theme selectors, Active Taxonomy Category chips, Multi-Color Research Objectives checklist, configurable pacing (`0s` local Ollama / `2s` cloud), live overall & per-item progress bars, elapsed timer, and **Pause / Resume / Stop / Retry Failed** controls.
-- **New Batch Entrypoints:** Right-click any folder containing PDFs (**🧠 Batch Analyze PDFs in Folder…**), multi-select `2+` PDFs in File Explorer (**🧠 Batch Analyze N Selected PDFs…**), or run Command Palette **Taxonomy PDF Triage: 🧠 Batch Analyze Vault PDFs…** (automatically excludes generated Visual Book `.pdf` files).
+- **New Batch Entrypoints:** Right-click any folder containing PDFs (**🧠 Batch Analyze PDFs in Folder…**), multi-select `2+` PDFs in File Explorer (**🧠 Batch Analyze N Selected PDFs…**), or run Command Palette **Taxonomy Triage: 🧠 Batch Analyze Vault PDFs…** (automatically excludes generated Visual Book `.pdf` files).
 - **Resilient Batch & Single-Item Safeguards (`triage-core.js`):** Added automatic exponential backoff retry with `Retry-After` handling for transient HTTP `429` / `503` / `529` LLM errors (`callLLM`), zero-text scanned PDF pre-flight skipping (`hasExtractableText`), non-destructive auto-versioned copy saving when a hand-edited Excalidraw file exists mid-batch, and quiet background saving without tab pileup.
 
 ## 1.3.0 — 2026-12-13

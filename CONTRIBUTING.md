@@ -1,33 +1,31 @@
 # Contributing to Taxonomy Triage for Obsidian
 
-Thank you for your interest in contributing to **Taxonomy Triage for Obsidian**!
+Thank you for contributing to **Taxonomy Triage for Obsidian** (Layer 2 · Verbatim Triage & Aporia Atelier Command Center of the **Aporia Atelier** Scholarly Research Suite).
 
-## Reporting Issues
+## Reporting Bugs & Feature Suggestions
 
-- Open a GitHub issue with your Obsidian version, OS/platform (Desktop or Mobile), plugin version, active LLM provider (Gemini, Claude, OpenAI-compatible, or local Ollama), and steps to reproduce.
-- For UI or highlighting issues, include a short anonymized snippet or screenshot (omit API keys and private document text).
+- **Recommended (1-Click Scrubbed Diagnostics):** Press **`F4`** (or click the emerald Stethoscope **Suite Doctor** / **`BETA`** header button) inside Obsidian or Zotero to run `$0.00` offline diagnostics, optionally attach `160+`/`110+`-selector privacy-blurred screenshots via **Capture Cart 2.0** (pasted/attached images display an explicit **`⚠️ Unredacted`** badge until scrubbed in 1 click via batch **`✨ Smart Black-out (N)`**), and click **`↗ Open Pre-Filled on GitHub`**. Suite Doctor automatically strips API keys, filesystem paths, emails, library IDs, and note prose.
+- **Manual GitHub Issue:** Include your OS, Obsidian or Zotero version, plugin version, and minimal anonymized steps to reproduce (never paste API keys, real participant names, or private manuscript prose).
 
-## Local Development
-
-The build uses **pure Node.js built-ins** with zero external npm runtime dependencies (`isDesktopOnly: false`):
+## Local Development & Verification
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-triage.git
 cd obsidian-taxonomy-triage
+npm ci
 npm run build
 npm test
 ```
 
-## Coding & Obsidian Plugin Guidelines
+## Architecture & Quality Guidelines
 
-- Keep `isDesktopOnly: false` (no Node `fs`, `child_process`, or platform-specific binaries).
-- Use Obsidian APIs (`requestUrl`, `loadPdfJs`, `vault.create`/`modify`/`createBinary`, `workspace.getMostRecentLeaf()`) rather than deprecated `activeLeaf` or raw `innerHTML` on untrusted strings.
-- Avoid `!important` and `text-decoration` overrides in `styles.css` so theme compatibility remains clean.
-- Keep `src/core/triage-core.js` and `src/core/visual-book-core.js` pure JavaScript (shared byte-for-byte with [Taxonomy Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)).
-- Ensure `npm run build` and `npm test` pass with zero errors before opening a pull request.
+- Keep `triage-core.js`, `command-center-core.js`, `visual-book-core.js`, and `irb-shield-core.js` pure JavaScript and byte-identical (`cmp -s`) with `zotero-taxonomy-triage` and sibling repositories.
+- Preserve internal IDs (`manifest.json` `"id": "taxonomy-pdf-triage"`, `SecretStorage` `taxonomy-pdf-triage-*`, `tpt-*` CSS/frontmatter prefixes) while using **Taxonomy Triage** across all user-facing UI and documentation.
+- Route all modals via `openModalInHostDoc` / `ownerDocument` so popout windows never strand dialogs on the main window.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
 1. Fork the repository and create a focused branch from `main`.
-2. Add or update unit tests in `test/` for core logic changes.
-3. Submit a pull request describing the motivation, behavior change, and verification steps.
+2. Add or update unit tests using synthetic, zero-PII fixtures for any behavioral change.
+3. Verify all build, test, and privacy checks above pass with zero errors before submitting your pull request.

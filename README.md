@@ -1,23 +1,57 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Triage icon"> Taxonomy Triage for Obsidian (<code>v1.27.0</code>)</h1>
+<div align="center">
+
+<img src="docs/aporia-atelier-pill.svg" width="308" alt="Aporia Atelier">
+<br>
+<img src="docs/aporia-atelier-orb.svg" width="140" alt="Aporia Atelier Emblem (Beta)">
+<br>
+<img src="docs/release-date-badge.svg" height="26" alt="Public Beta Release · December 25, 2026">
+
+<h1>Taxonomy Triage</h1>
+
+<img src="docs/layer-badge.svg" height="26" alt="L2 · TRIAGE">
+
+<p><strong>Layer 2 · AI Triage &amp; Command Center Suite Plugin for Aporia Atelier</strong><br>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.33.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-triage">Zotero 7–10 Edition</a></sub></p>
+
+<p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <strong>L2 · Triage</strong> · <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
+
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1330">What's New</a> · <a href="#installation">Install</a> · <a href="#1-zero-download-60-second-onboarding--discipline-presets">60s Demo &amp; Quick Start</a> · <a href="#features">Features</a> · <a href="#bring-your-own-key-byok-network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+
+</div>
+
+<!-- AA_BETA_CALLOUTS_START -->
+<table>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-beta-alert.svg" width="72" alt="Beta Alert"></td>
+    <td valign="middle"><strong>ALERT:</strong> This software is in <strong>Public Beta</strong>. Core workflows are feature-complete and heavily tested, though rough edges may remain: back up your vault and Zotero library first, and press <code>F4</code> (<strong>Organon Suite Doctor</strong>) or use the built-in reporting tools to file PII-scrubbed feedback effortlessly.</td>
+  </tr>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-suite-install.svg" width="72" alt="Suite Quick Install"></td>
+    <td valign="middle"><strong>NOTE:</strong> Bootstrap <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage</strong> via <strong>BRAT</strong> (or a GitHub Release <code>.xpi</code> / <code>.zip</code>), then copy companion BRAT slugs in 1 click (or download Zotero <code>.xpi</code> releases) from <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage&#39;s Command Center (Cockpit Tab)</strong>. Suggestions and feedback are encouraged for future updates.</td>
+  </tr>
+</table>
+<!-- AA_BETA_CALLOUTS_END -->
 
 Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colored visual summary card builder**, **5-pack Curated Discipline Methodology gallery**, and **zero-overlap Excalidraw, SVG & Shareable PDF Visual Book + 16:9 Seminar Slide Deck generator** for Obsidian (**Desktop & Mobile**, `isDesktopOnly: false`). Works standalone on any PDF or highlighted note in your vault, with or without Excalidraw installed, including a **100% Offline / Zero-AI Visual Book mode** and an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, and integrates seamlessly with **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**, **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)**, **[Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance)**, **[Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync)**, **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)**, **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)**, and **[Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin)** (zero hard dependencies).
 
-> **Asstrole Researcher Suite (Local-First Modular Architecture):**
-> - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge) (`v3.0.1`):** Unified ZotLit + ZotFlow split-pane reader, 2-way PDF-to-note drag/paste, Visual Book launcher, and inline citation popovers.
-> - **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.11.1`):** 3-mode floating semantic palette (`Alt+1..9`), `Aa` formatting menu, `🔊` pronunciation, and interactive colored Digest modal.
-> - **Layer 2 · [Taxonomy Triage for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.27.0`):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, and **Researcher Suite Command Center V2.6** (8-tab progression, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, Handyman's Workbench V2 with dry-run diffs, Native Zotero 7 `📡 Taxonomy Radar V2`, 8-Chart Pure-Vector Analytics Gallery, NotebookLM Studio, Group Libraries & IRR `κ`) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`).
-> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.6.0`) & [for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.2.2`):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, live Research Radar `getEgoNeighbors` / `focusPaper` registry bridge, and 5-Zone Panoramic Murals.
-> - **Layer 4 · [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.1.1`):** Offline verbatim quote & paraphrase auditor against local PDFs/notes plus opt-in Retraction Watch / CrossRef / OpenAlex bibliographic integrity checks.
-> - **Multi-Vault · [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v1.6.0`):** Keep community plugins, CSS snippets, themes, core plugins, hotkeys, and local `SecretStorage` API keys synchronized across multiple Obsidian vaults with opt-in Autopilot.
+> **Aporia Atelier Suite (Local-First Modular Architecture):**
+> - **L0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Full 3-pane Zotero library browser, Personal & Group sync, native in-tab PDF Reader with exact-coordinate deep links, WYSIWYG Zotero Note editing, Visual Import Template Studio, APA 7/Tag/Filename Hygiene, and Citation Chaser.
+> - **L1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** 3-mode floating palette + Vertical Edge Rail (`Alt+1..9`, `Alt+0` clear formatting), hierarchical `#subcode` chips, Preview-First Batch Recolor, WCAG 2.1 4-Tab Auditor, and interactive `L0–L5` Pipeline Stage Pills.
+> - **L1.5 · [Qualitative Studio](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.0`):** Local-first CAQDAS workbench with hierarchical `#subcode` codebook tree, playable 24s audio waveform demo, draggable Bento co-occurrence/saturation analytics, IRB Shield, and pure-JS REFI-QDA `.qdpx` round-tripping.
+> - **L2 · [Taxonomy Triage for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.0`):** Native Zotero `Aporia Atelier` item-tree column, byte-identical multi-modality verbatim AI triage (PDF, Vision/OCRmyPDF, EPUB, HTML, WebVTT/SRT/Whisper JSON, Cross-Lingual `[Gloss]`), 350k Full-Text NotebookLM compiler, FSRS-4.5 + SQLite 3 Anki `.apkg`, Visual Books, and **Aporia Atelier Command Center**.
+> - **L3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.12.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.6.0`):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Nested Tag Tree, 7-Metric Reviewer #2, Cross-PDF Gold `manual-link` edges, Citation Snowballing, Toulmin Stances, Dialectical Pairs, and 5-Zone Panoramic Murals.
+> - **L3.5 · [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.0`):** Zero-CLI pure-JS manuscript outliner, `$0.00` Demo Workspace, pre-drafting epistemic meters (`N_eff`), Layer 4 Pre-Submission Gate, R&R Rebuttal Studio, and native OOXML `.docx`/`.tex`/`.qmd`/`.typ`/`.bib`/`.md` compiler.
+> - **L4 · [Citation Provenance Auditor for Obsidian](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-citation-provenance) (`v1.1.0`):** Ambient CM6 Gutter Loupe, APA 7 §8.6 secondary citation exclusion, printed journal page offset inference, `.docx`/`.odt` Zotero `CSL_CITATION` auditing, and Retraction Watch / CrossRef / OpenAlex checks.
+> - **L5 · [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.0` / Zotero `v1.1.0`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.0`), & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources · 6 prompts).**
 
-![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
+![Aporia Atelier Command Center v1.33.0 — Full 16-Repo Cockpit, 9-Tab Workbench, Study Chronicle, 350k NotebookLM & FSRS Anki](docs/command-center-v133-preview.svg)
 
-![Command Center V2.6 Walkthrough Preview](docs/walkthrough-preview.gif)
+![Multi-Modality Ingestion, 350k Full-Text NotebookLM & FSRS-4.5 Anki .apkg Pipeline](docs/full-modality-fsrs-pipeline.svg)
 
-> **Try It Out Immediately (Zero Download or 3-PDF Starter Zip):**
+![Aporia Atelier Full-Suite Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
+
+> **Try It Out Immediately (Zero Download):**
 > - **🧪 In-App 60-Second Live Playground (Zero Download):** Click **`🧪 Try 60-Second Live Playground`** in **Settings → Taxonomy Triage** (or **`? Quick Start`**) to open a pre-loaded CC-BY 4.0 sandbox note inside your vault and test `Alt+1..9`, `✨ Zing`, Summary Cards, and **100% Offline Visual Books** in under a minute.
-> - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.24.4/walkthrough-demo.mp4):** 48-second 1080p visual tour of Command Center V2.6 (`v1.24.4`) — Authoring Studio 2.0, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, 8-Chart Pure-Vector Analytics, and NotebookLM Studio.
-> - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.24.4/Taxonomy-Triage-Starter-Pack.zip):** 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack.
 
 ![Excalidraw Visual Book Preview](docs/visual-book-preview.svg)
 
@@ -25,63 +59,49 @@ Optional, **verbatim-grounded AI first-pass PDF & Markdown highlighter**, **colo
 
 ---
 
-## 🎛️ Visual Tour: Researcher Suite Command Center V2.6 & Live Research Radar V2 (`v1.27.0`)
+### What's New in v1.33.0
 
-The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Assets` → `NotebookLM` → `Share & Diff` → `Analytics & Posters`, with draggable Left/Right and Top/Bottom splitters) and **Live Right-Sidebar Research Radar V2** ship built-in directly inside **Taxonomy Triage** (open via the left ribbon **sliders** / **radar** icons, the clickable bottom-right **`🎛️ Study:`** status bar pill, `Ctrl+P`, or right-clicking any folder/note):
+- **`📜 Study Chronicle` (9th Command Center Tab), `$0.00` Deterministic Offline 9-Slot Triage & 6-Folder Colleague Share Kits (`/06_Study_Chronicle/`):** Track active vs. inspected studies across `L0 → L5` with surgical Markdown sync (`00_Study_Chronicle_Overall.md` + `Stage_Slices/L0.md`–`L5.md`), select **`⚡ $0.00 Deterministic Offline`** directly in **`AI ENGINE → Provider`** (or Settings) to run zero-API, zero-network 9-slot heuristic triage across PDFs, Markdown notes, EPUBs, HTML snapshots, and `.vtt`/`.srt` transcripts, block mismatched binary/schema imports with destination-routed **Wrong-File Import Guards**, and press **`F4`** anywhere to open the **Organon Suite Doctor + Privacy Capture Cart**.
+- **2-Track Studio Bar, Compact Idle Readiness Strip & Draggable-Resizable Objectives (`BatchTriageModal` & `TriagePreviewModal`):** Unified **`WORKSPACE`** (`📦 Study Pack…`, `🎛️ Command Center`, `✨ Themes`) and **`AI ENGINE`** (`Provider` incl. `⚡ $0.00 Deterministic Offline`, `Model`, `↻`) edge-track bar, compact single-line idle Readiness + Pre-Flight strip, draggable-resizable **`🎯 Research Objectives`** card with session height memory, **`1-CLICK PRESET:`** (`⚡ Minimal`, `📚 Standard`, `🎨 Visual + Brief`, `🔬 Full & CAQDAS`) with live active-state synchronization and cost tooltips, 2-column Bento deliverables, sticky action footer, and multi-window popout-safe child modals + **5-Tab Visual SVG Studio Guide**.
+- **Research Radar V2 + 8-Lamp `Study Chronicle` Annunciator & `Apps ▾` Floating Companion Popover:** Unified `56×34` Bento header + micro `L2 TRIAGE` stage pill, Row-2 **`[📌] [↻] [Apps ▾]`** accessible floating `L0 → L5` companion popover, recessed **8-Lamp `Study Chronicle` hardware annunciator**, `TARGET` strip, 2-column command deck, **`APORIA ATELIER COMMAND`** workspace header, purple `?` guide button, and a Zotero-Desk-style 3-mode Paper Browser icon right inside the paper selector bar.
+- **Adaptive Cloud Chunking (`7 pp / 28k`) & Semantic Slot Overlap Hint:** Long multi-section articles automatically chunk at `7 pages / 28,000 chars` with per-slot overlap hints so all 9 semantic color categories receive balanced verbatim discovery without dropping lower-frequency slots.
+- **Research Objective Authoring Studio & Curated Zero-PII Discipline Presets:** Author custom 3-level Research Objectives from scratch, distill them from 1–8 papers, or import complete zero-PII starter packs (9 tailored color slots + 2 pre-primed 3-lens objectives) across Experimental Psychology, Qualitative Phenomenology, Legal/Policy, CS/AI/HCI, and Biomedical Evidence Synthesis.
+- **Verbatim Quote vs. `[Gloss]` Separation & Visual Book Excalidraw Compatibility:** Shared `triage-core.js` and `visual-book-core.js` keep `[Gloss]` annotations distinct from verbatim quotes and emit native `.excalidraw.md` compressed visual canvases when Excalidraw is installed.
+
+![Curated Discipline Methodology Presets & Research Objective Authoring Studio](docs/research-objective-presets.png)
+
+<p align="center"><img src="docs/research-radar-v2.png" width="330" alt="Live Research Radar V2 with 3-Mode Paper Browser & Ego-Constellation"></p>
+
+## 🎛️ Visual Tour: Aporia Atelier Command Center & Live Research Radar V2 (`v1.33.0`)
+
+The **Aporia Atelier Command Center** (ordered along a 9-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Assets` → `NotebookLM` → `Share & Diff` → `Analytics & Posters` → `📜 Study Chronicle` as the 9th/last tab, with draggable Left/Right and Top/Bottom splitters, `F4` **Organon Suite Doctor**, and a full **16-Repo Suite Cockpit** spanning all 9 Obsidian plugins, all 6 Zotero companions including **Library Sentinel**, and **Aporia Atelier MCP**) and **Live Right-Sidebar Research Radar V2** ship built-in directly inside **Taxonomy Triage** (open via the left ribbon **sliders** / **radar** icons, the clickable bottom-right **`🎛️ Study:`** status bar pill, `Ctrl+P`, or right-clicking any folder/note):
 
 ### 1. Authoring Studio 2.0 & Live Right-Sidebar `📡 Research Radar V2`
-![Researcher Suite Command Center — Authoring Studio 2.0 & Live Right-Sidebar Research Radar](docs/command-center-authoring-radar.png)
-
 - **Authoring Studio 2.0 (4 Grounded Modes):** **`🧪 Distill`** a full Objective from 1–8 Vault/Zotero sources, shape wording with the interactive **`🧩 Fill-in-the-Blank Scaffold`** (clickable `[CHIP ↻]` cycling, **`📌 Pin/Lock`**, **`✎` inline edit** & **`🎲 Re-roll Unlocked`**), audit gaps with **`🩺 Diagnostic Critique`** (`+ Apply`), or generate contrarian leads with **`⚡ Neoteric Spark`** (`🧬 Fork`).
-- **Live Right-Sidebar `📡 Research Radar V2` (`ItemView`, `isDesktopOnly: false`):** Tracks your active Markdown note, triaged PDF, or Excalidraw Visual Book in `<15 ms` with a bespoke **teal-cyan Bento header logo**, **Pin/Unpin (`📌`)**, **Quick Paper Switcher**, unified highlight detection (`[!tnt-1..9]`, ZotFlow callouts, manual Note-Taker marks, and inline `data-tnt-ai="1"` marks), **Pre-Triage Objective Screening**, **`SUM · VB · NLM · CON` Coverage strip**, collapsible **Thesis / Methods / Gaps** peek, **clickable proportional 9-color ribbon + Quote Evidence Drawer** (1-click Copy Citation & Jump to line), interactive **Mini Ego-Constellation SVG** (Edge-Kind filter pills, `Show All (N)` up to 8 nodes, `‹ 1/N ›` / `←`/`→` stepping, Pivot & Copy Pair), and a context-aware 1-click Suite Action Strip (`▶ AI Triage` / `🔄 Re-Synth · 🎨 Open Visual Book · 🛡️ Audit · 🌌 Expand · ↗ Zotero`).
-- **Convention-Minded Access Everywhere:** Clickable Status Bar Study Switcher pill (`🎛️ Study: <Pack> · <N> Obj · <Drift>`), folder/file right-click menus (`▶ Triage Folder in Command Center`, `📓 Compile Folder NotebookLM Packet`, `🔄 Surgical Pass-2 Re-Synthesize`), and Objectives **`▶ Queue Targeted Batch`**.
+- **Live Right-Sidebar `📡 Research Radar V2` (`ItemView`, `isDesktopOnly: false`):** Tracks your active Markdown note, triaged PDF, or Excalidraw Visual Book in `<15 ms` with a unified `56×34` teal-cyan Bento header + micro `L2 TRIAGE` stage pill, Row-2 **`[📌] [↻] [Apps ▾]`** floating `L0 → L5` companion popover, recessed **8-Lamp `Study Chronicle` hardware annunciator**, `TARGET` strip, 2-column command deck, **Quick Paper Switcher**, unified highlight detection (`[!tnt-1..9]`, Zotero Desk bullets, manual Note-Taker marks, and inline `data-tnt-ai="1"` marks), **Pre-Triage Objective Screening**, **`SUM · VB · NLM · CON` Coverage strip**, collapsible **Thesis / Methods / Gaps** peek, **clickable proportional 9-color ribbon + Quote Evidence Drawer**, and interactive **Mini Ego-Constellation SVG**.
 
-### 2. Detached `Research Assets` Workbench & Collapsible Live Share Kit Cart (`V2.6`)
-![Command Center V2.6 — Detached Research Assets Workbench & Collapsible Live Share Kit Cart](docs/command-center-assets-cart.png)
+### 2. Detached `Research Assets` Workbench, `Share & Diff` Studio & `Snapshot Time-Machine`
+- **Research Assets + Live Share Kit Cart:** Full-viewport study-grouped asset browser with compact `Yr.` & `MM-DD-YY` columns, **`✓ Select Latest Only`** deduplication, output chips (`Visual Book`, `Summary`, `HTML Brief`, `NotebookLM Packet`), and a collapsible Side-by-Side / Top-Bottom **Share Kit Cart** drawer with zero-leak Privacy Pre-Flight checks.
+- **Dual-Pane `Share & Diff` Studio, 6-Folder Colleague Share Kits (`/06_Study_Chronicle/`) & `Snapshot Time-Machine`:** Transfer-list Package Builder with One-Click Recipes (*Advisor Update*, *Co-Coder IRR Onboarding*, *Peer-Review Methods Supplement*), 6-folder `.zip` organization including `/06_Study_Chronicle/` (`00_Study_Chronicle_Overall.md` + `Stage_Slices/`), wrong-file import guards, Co-Author Diff & Merge, Methods Boilerplate, and 10-checkpoint workspace rollback snapshots.
 
-- Full-viewport asset browser separated from Analytics with a **locked bulk-selection bar**, compact `Yr.` & `MM-DD-YY` columns, **`✓ Select Latest Only`** deduplication, color-coded output chips (`Visual Book (.svg / .pdf / .excalidraw)`, `Summary (.md)`, `HTML Brief`, `NotebookLM Packet`), and a **collapsible, resizable Side-by-Side or Top/Bottom Share Kit Cart drawer** with live one-click Recipes and zero-leak Privacy Pre-Flight checks.
+### 3. Immutable Run History (`tpt-run-v1`), `Analytics & Posters` (8 Pure-Vector Charts) & Team IRR (`κ`)
+- **Immutable Run Ledger:** Every triage run records `<!-- TPT_RUN_LEDGER_V1 {...} -->` so you can diff `v1` vs `v3`, escalate between **`⚡ Bulk`** and **`🧠 Frontier`** models, or run **Surgical Pass-2 Re-Synthesis** without re-extracting PDFs.
+- **8 Pure-Vector Charts & Team IRR:** OLED Dark & Print-Light SVG/PDF charts (9-Color Balance, PRISMA Funnel, Objective Heatmap, Velocity, Temporal Drift, Author `N_eff` Donut, IRR `κ` Confusion Matrix, and 16:9 Executive Poster), plus multi-coder Cohen's/Fleiss' `κ` from `#coder-*` notes, `tpt-irr-bundle-v1` JSON, or REFI-QDA `.qdpx`.
 
-### 3. Dual-Pane `Share & Diff` Studio, One-Click Recipes & Live `.zip` Preview (`V2.6`)
-![Command Center V2.6 — Dual-Pane Share Studio, One-Click Recipes & Live Zip Tree Preview](docs/command-center-share-studio.png)
-
-- Transfer-list **Package Builder** (`Available Library` ⇄ `In This Share Kit`) with draggable vertical **and** horizontal splitters (`Left/Right` or `Top/Bottom`), **One-Click Recipes** (*Advisor Update*, *Co-Coder IRR Onboarding*, *Peer-Review Methods Supplement*, *Custom Bundle*), toggleable workspace ingredients, a live expandable **`.zip` Contents Tree Preview**, **Co-Author Diff & Merge**, and **Methods Boilerplate**.
-
-### 4. `Snapshot Time-Machine` & Before/After Rollback Inspector (`V2.6`)
-![Command Center V2.6 — Snapshot Time-Machine & Before/After Rollback Inspector](docs/command-center-time-machine.png)
-
-- Click **`↩ Time-Machine… (N)`** in the header anytime to inspect up to 10 automatic and manual checkpoints side-by-side before restoring — complete with an explicit **Safety Guarantee** (only workspace config changes; vault `.md` notes, PDFs, annotations, and Visual Books are never touched), **Active Study Pack**, **9-Slot Palette**, and **Objectives Diff** previews, plus an automatic pre-restore safety snapshot so every rollback is undoable.
-
-### 5. Immutable Run History (`tpt-run-v1`), Side-by-Side Diff & Dual-Tier Surgical Re-Synthesis
-![Command Center — Immutable Run Provenance Ledger, Side-by-Side Diff & Surgical Pass-2 Re-Synthesis](docs/command-center-run-history.png)
-
-- Every triage run records an immutable `<!-- TPT_RUN_LEDGER_V1 {...} -->` provenance entry. Compare any two versions side-by-side (`v1` vs `v3` quotes, gaps, tier movement, thesis evolution), escalate between **`⚡ Bulk`** and **`🧠 Frontier`** models, trigger **1-click Surgical Pass-2 Re-Synthesis** reusing existing verified Pass-1 quotes with zero PDF re-extraction, or **`↩ Restore Snapshot`** immutably without deleting newer runs.
-
-### 6. `Analytics & Posters`: Modular 8-Chart Pure-Vector Gallery & `16:9` Executive Poster
-![Command Center — Modular 8-Chart Pure-Vector SVG Analytics Gallery](docs/command-center-analytics-gallery.png)
-
-![Command Center — Live Exported 16:9 Executive Research One-Pager Poster](docs/command-center-executive-poster.png)
-
-- Zero-CDN, zero-LLM pure-vector telemetry in **OLED Dark (`#05070A`)** and **Light/Print** themes across 8 switchable charts (**9-Color Coding Balance**, **PRISMA Funnel**, **Objective × Lens Heatmap**, **Velocity Sparkline**, **Publication Year × Taxonomy Drift**, **Author Concentration `N_eff` Donut**, **IRR `κ` Confusion Matrix**, and the **`16:9` Executive Research One-Pager Poster** shown above) — 1-click export to **`.svg`**, vector **`.pdf`**, or offline **`.html`**.
-
-### 7. `📓 NotebookLM Studio` & Grounded `[p. X | @citekey]` Prompt Workbench
-![Command Center — NotebookLM Studio, Delta Sync Ledger & Grounded Prompt Workbench](docs/command-center-notebooklm-studio.png)
-
-- Compiles citation-anchored `[p. X | @citekey]` Markdown packets across Notes, Folders, Study Runs, or Constellation Clusters with an explicit **Delta Sync Ledger** (`⚡ Delta Packet (N new)` vs `📚 Full Packet` + **`✓ Mark Synced After Upload`**), **8 context-aware prompt templates** (including *Audio Debate*, *Viva Examiner*, and *Track B Epoché*), and a **Verified Return Loop** that auto-links `[[@citekey]]` and launches **`🛡️ Citation Provenance Auditor`** in 1 click.
-
-### 8. Team Coding, Shared Zotero Groups & Cohen's / Fleiss' Kappa (`κ`) IRR Workbench
-![Command Center — Shared Zotero Group Preflight, Coder Isolation & Inter-Rater Reliability Kappa](docs/command-center-groups-irr.png)
-
-- Stamp REFI-QDA exports and coding bundles with `#coder-<id>`, scan multi-coder `#coder-*` vault notes or import teammate `.json`/`.qdpx`/`.qde` bundles, inspect exact **Cohen's / Fleiss' `κ`** + Confusion Matrix SVG, resolve discrepancies in the **Disagreement Adjudication Queue (`✅ Lock Consensus`)**, and copy publication-ready **APA 7 IRR paragraphs**.
-
-### 9. `🔧 Handyman's Workbench` Diagnostics & Live Suite Registry
-![Command Center — Handyman's Workbench Diagnostics & Connected Researcher Suite Registry](docs/command-center-handyman-workbench.png)
-
-- Collapsible diagnostic pegboard with toggleable workshop mottos (*"Measure twice, cite once."*), **`🩺 Run Suite Diagnostic Sweep`**, 1-click safe repairs (**Backfill Legacy YAML Frontmatter**, **Repair Zotero URIs**, **Broadcast Canonical Palette**, stale hash inspection), and real-time companion plugin status across the full suite (including **[Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync)** and Zotero Local API `http://localhost:23119`).
+### 4. `📓 NotebookLM Studio` (Highlights + 350k Full-Text), Offline FSRS Anki `.apkg` & `🔧 Handyman's Workbench`
+- **NotebookLM 350k & Offline FSRS `.apkg`:** Compile delta-synced **`🖍️ Highlights Only`** OR **`📖 Full-Text (350k Chunked)`** `[p. X | @citekey]` packets with 8 grounded prompt templates, or export pure-JS SQLite 3 Anki `.apkg` decks (`Aporia Atelier::Defense Prep` with FSRS-4.5 metadata) validated against real `PRAGMA integrity_check === "ok"`.
+- **Suite Cockpit & `🔧 Handyman's Workbench`:** Live 16-repo suite inventory (all 9 Obsidian plugins + all 6 Zotero companions incl. **Zotero Library Sentinel** + **Aporia Atelier MCP** via `/aporia-atelier/suite`), dry-run diagnostics, URI/frontmatter repairs, and 1-click palette broadcasts.
 
 ---
 
 <details>
-<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.27.0</code> — click to expand full technical notes)</strong></summary>
+<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.33.0</code> — click to expand full technical notes)</strong></summary>
+
+## What's New in `v1.28.0` – `v1.32.0` (Zotero Desk Layer 0, Multimodal Ingestion, 350k NotebookLM & FSRS `.apkg`)
+
+- **Multimodal Triage (`v1.31.0`):** Ingest PDF, OCR/Vision scans, EPUB 3 monographs, HTML snapshots, WebVTT (`.vtt`), SRT (`.srt`), and OpenAI Whisper `.json` transcripts alongside Cross-Lingual `[Gloss]` separation.
+- **350k Full-Text NotebookLM & Pure-JS SQLite FSRS `.apkg` (`v1.32.0`):** Added chunked 350,000-word full-text NotebookLM delta bundles and zero-dependency pure-JS SQLite 3 Anki `.apkg` export with FSRS-4.5 scheduling metadata.
+- **Zotero Desk Layer 0 & 2,000-Item Loopback Scale (`v1.28.0`–`v1.30.0`):** Native Personal & Group Zotero Desk integration and lifted 250-item corpus caps across Command Center & Constellation.
 
 ## What's New in `v1.27.0` (Research Radar V2: Bento Header Logo, Unified Highlight Extraction & Interactive Evidence Drawer)
 
@@ -102,17 +122,17 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ---
 
-## What's New in `v1.23.0` – `v1.24.4` (Command Center V2.6: 8-Tab Workflow, Live Share Kit Cart, Snapshot Time-Machine & Resizable Splitters)
+## What's New in `v1.23.0` – `v1.24.4` (Command Center V2.6: Modular Tab Workflow, Live Share Kit Cart, Snapshot Time-Machine & Resizable Splitters)
 
 - **🗂️ Detached Full-Viewport `Research Assets` & Collapsible Live Share Kit Cart (`v1.23.0`–`v1.24.0`):**
-  - Separated `Research Assets` from `Analytics & Posters` into a clean 8-tab progression (`Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters`).
+  - Separated `Research Assets` from `Analytics & Posters` into a modular multi-tab progression (`Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters`, expanded to a 9-tab console with `📜 Study Chronicle`).
   - Added a locked bulk-selection bar, compact `Yr.` and `MM-DD-YY` columns, **`✓ Select Latest Only`** deduplication, color-coded `.excalidraw` / `.svg` / `.pdf` / `.html` / `.md` output badges, and a collapsible **Live Share Kit Cart** drawer with one-click Recipes.
 - **🎁 Dual-Pane `Share & Diff` Studio & Draggable Vertical + Horizontal Splitters (`v1.23.0`, `v1.24.4`):**
   - Rebuilt Share Kit assembly into an `Available Library` ⇄ `In This Share Kit` transfer studio with live `.zip` contents tree preview, privacy pre-flight verification, and draggable split dividers in **both** Side-by-Side (`col-resize`) and stacked Top/Bottom (`row-resize`, double-click to reset) modes across `Share & Diff`, `Research Assets`, and `Objectives`.
 - **🕰️ `Snapshot Time-Machine & Rollback Inspector` (`v1.24.0`–`v1.24.1`):**
   - Replaced blind one-click snapshot restore with a full visual before/after diff inspector (`↩ Time-Machine… (N)`), explicit Safety Guarantee banner, manual checkpoint creation/deletion, and automatic pre-restore safety backups.
 - **🛰️ Suite Cockpit Enhancements (`v1.24.2`–`v1.24.3`):**
-  - Added **[Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync)** companion telemetry & quick-launch row to Cockpit, positioned the full Researcher Suite plugin matrix cleanly above Team & IRR, and fixed flex-container table clipping on shorter viewports.
+  - Added **[Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync)** companion telemetry & quick-launch row to Cockpit, positioned the full Aporia Atelier plugin matrix cleanly above Team & IRR, and fixed flex-container table clipping on shorter viewports.
 
 ---
 
@@ -165,7 +185,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ## What's New in `v1.14.0` (Command Center Tab 6: Research Assets Hub & Pure-Vector Triage Analytics)
 
-- **🗂️ Tab 6: `Assets & Stats` inside the Researcher Suite Command Center (`🗂️ Open Research Assets & Triage Analytics`):**
+- **🗂️ Tab 6: `Assets & Stats` inside the Aporia Atelier Command Center (`🗂️ Open Research Assets & Triage Analytics`):**
   - **📊 Collapsible Corpus Triage Statistics & Pure-Vector Visuals Dashboard:** Zero-LLM, zero-CDN pure-JS telemetry displaying 5 live KPI cards (*Papers Triaged*, *Verified Passages*, *Self-Audit Health*, *Objective Saturation*, *Research Assets & Storage*) plus 4 crisp pure-vector SVG charts (OLED Dark `#05070a` & Light theme toggle):
     1. **9-Color Taxonomy Coding Balance Chart** (surfaces coding blind spots across active slots)
     2. **PRISMA Reading-Tier Distribution Bar** (`Tier 1 Full` · `Tier 2 Selective` · `Tier 3 Reference`)
@@ -177,14 +197,14 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ---
 
-## What's New in `v1.13.0` (Researcher Suite Command Center, Study Switcher & Colleague Share Kit)
+## What's New in `v1.13.0` (Aporia Atelier Command Center, Study Switcher & Colleague Share Kit)
 
-- **🎛️ Researcher Suite Command Center (Full-Tab Workspace Console):**
-  - Open from the Ribbon (`sliders-horizontal`), Command Palette (`🎛️ Open Researcher Suite Command Center`), Settings, Batch Workspace, Preview, or Constellation (`1.2.0+`).
+- **🎛️ Aporia Atelier Command Center (Full-Tab Workspace Console):**
+  - Open from the Ribbon (`sliders-horizontal`), Command Palette (`🎛️ Open Aporia Atelier Command Center`), Settings, Batch Workspace, Preview, or Constellation (`1.2.0+`).
   - **🎯 Research Objectives Matrix & Inline Authoring Studio:** Toggle per-objective activation across **Batch Queue**, **Single Preview**, and **Constellation (Track A vs. Epoché)** in 1 click, monitor deterministic live **Evidence Saturation** (`papers · quotes · X/Y lenses`) across triaged vault notes, detect unsaved `.md` drift, and author/version/fork objectives with structured lenses and **`👁️ Preview LLM Rubric`** without nested popups.
   - **📦 Methodology Packs & Lossless Study Switcher:** Save your active workspace as a reusable Study Pack (`tpt-study-pack-v1`), switch studies directly inside the Command Center or the **`📦 Study Pack…`** dropdown in `BatchTriageModal`, and roll back anytime via **10 rolling Auto-Snapshots** (`↩ Restore Snapshot`).
-  - **🎨 Taxonomy Palettes & Cross-Suite Broadcast:** Compare saved 9-color palettes against Note-Taker, PDF Triage, Constellation, and registered plugins (`window.__researcherSuiteRegistry`), with amber drift dots and 1-click **`Broadcast →`**.
-  - **📤 Colleague Share Kit (`.zip`), Co-Author Diff & Methods Boilerplate:** Export a privacy-scrubbed 5-file **Colleague Share Kit `.zip`** (`00_START_HERE.md`, `Methodology_Pack.md`, `Codebook_CAQDAS.qdc`, offline OLED `#05070a`/Light/Print `Methodology_Handout.html`, `Palette_Only.json`) with live **`🛡️ Privacy Pre-Flight`** scrubbing, inspect side-by-side diffs from colleague `.zip`/`.qdpx`/`.qdc`/`.md`/`.json` packs to cherry-pick merge with auto-snapshot protection, and copy publication-ready **Methods-Section Transparency Boilerplate**.
+  - **🎨 Taxonomy Palettes & Cross-Suite Broadcast:** Compare saved 9-color palettes against Note-Taker, Taxonomy Triage, Constellation, and registered plugins (`window.__researcherSuiteRegistry`), with amber drift dots and 1-click **`Broadcast →`**.
+  - **📤 Colleague Share Kit (`.zip`), Co-Author Diff & Methods Boilerplate:** Export a privacy-scrubbed 6-folder **Colleague Share Kit `.zip`** (`00_START_HERE.md`, `Methodology_Pack.md`, `Codebook_CAQDAS.qdc`, offline OLED `#05070a`/Light/Print `Methodology_Handout.html`, `Palette_Only.json`, plus `/06_Study_Chronicle/` & `Stage_Slices/`) with live **`🛡️ Privacy Pre-Flight`** scrubbing, inspect side-by-side diffs from colleague `.zip`/`.qdpx`/`.qdc`/`.md`/`.json` packs to cherry-pick merge with auto-snapshot protection, and copy publication-ready **Methods-Section Transparency Boilerplate**.
   - **🛰️ Suite Cockpit & Launchpad:** Monitor all installed suite layers plus live **`Zotero Desktop (http://localhost:23119)`** connectivity in one view.
 
 ---
@@ -247,7 +267,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 | **4 Selectable Visual Book Topologies (Including 16:9 Seminar Slide Decks)** | Switch anytime between **Scholarly Bento Dashboard** (balanced 2-column masonry), **Concept-Flow Hub** (central thesis hub with curved arrows), **Research Arc Storyboard** (horizontal progression lanes), and **`🎞️ Seminar / Committee Slide Deck`** (paginated 5-slide 16:9 pure-JS vector PDF: *Title & Thesis*, *Framework & Methods*, *Key Findings*, *Gaps & Implications*, *Why It Matters* + Marp / Obsidian Slides `.md` export), previewable in a **4-Card Hover Layout Popover**. |
 | **Living Literature Matrix (`.base` + `.csv`/`.tsv`), PRISMA Tiers & NotebookLM Packet** | Batch runs automatically compute Objective-grounded **Auto-Reading-Tiers** (`🔥 Tier 1 Full Read`, `⚡ Tier 2 Skim`, `💤 Tier 3 Parked` with rationale), emit a **Living Literature Matrix** (`.csv` + native Obsidian Bases `.base` database + optional non-destructive YAML frontmatter hydration), generate a crisp **vector PRISMA Screening Summary Card (`.svg`)**, and offer 1-click **NotebookLM Synthesis Anchor Packet (`.md`)** exports stripping UI callout chrome while strictly preserving `[p. X | @citekey]` verbatim anchors. |
 | **Standalone Interactive Advisor HTML Brief (`.html`)** | 100% offline single-file HTML briefing for advisors & committees (single-paper & full batch, zero extra LLM calls). OLED near-black `#05070a` default + `☀️ Light / 🌙 Dark` toggle, light `@media print` stylesheet, clickable true-color slot filter pills + instant search, collapsible verbatim quote drawers with optional `zotero://` links, zoomable embedded SVG Visual Book, and batch PRISMA + 9-color sparkbar executive table. |
-| **Defense / Qualifying Exam / Viva Prep Q&A Deck (`.md` + Anki `.tsv`)** | Generates verbatim-grounded critique & recall cards across 4 scholarly archetypes (*Operationalization*, *Methodological Scrutiny*, *Empirical Finding*, *Gap & Committee Defense*) with a strict grounding guard dropping any card missing a surviving `highlightId` + printed page number, plus a 100% offline deterministic fallback. Exports both **Obsidian Spaced Repetition `.md`** (`#flashcards/triage`, `?` & `::`) and **Anki `.tsv`**. |
+| **Defense / Qualifying Exam / Viva Prep Q&A Deck (`.md` + Anki `.tsv` + Native FSRS `.apkg`)** | Generates verbatim-grounded critique & recall cards across 4 scholarly archetypes (*Operationalization*, *Methodological Scrutiny*, *Empirical Finding*, *Gap & Committee Defense*) with a strict grounding guard dropping any card missing a surviving `highlightId` + printed page number, plus a 100% offline deterministic fallback. Exports **Obsidian Spaced Repetition `.md`**, **Anki `.tsv`**, and **zero-CLI SQLite 3 Anki `.apkg` packages** with FSRS-4.5 scheduling metadata. |
 | **Bidirectional REFI-QDA (`.qdpx` / `.qdc`) & Coded Excerpts (`.csv`) Bridge** | Pure-JS zero-dependency REFI-QDA 1.0 archive writer & reader (`isDesktopOnly: false`, STORE + RFC-1951 DEFLATE) exporting active Taxonomy Codebooks, Research Objective lenses, exact Markdown `<PlainTextSelection>` offsets, PDF.js `<PDFSelection>` coordinates + companion transcripts, and `<NoteRef>` rationales for **NVivo, ATLAS.ti, MAXQDA, and Taguette**, plus flat RFC-4180 Coded Excerpts (`.csv`) for R/SPSS/Excel and `.qdc`/`.qdpx` colleague codebook import with live slot preview. |
 | **100% Offline / Zero-AI Visual Books & Digest Handoff** | Run **🎨 Build Visual Book from Existing Highlights (Offline / No AI)**, or click **🎨 Export as Visual Book** inside **[Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)**'s Digest Modal, to turn existing coded passages or Zotero/ZotFlow PDF annotations into Excalidraw and/or PDF Visual Books with zero LLM calls. |
 | **Source-Primed Research Objectives, 5 Discipline Presets & Methodology Packs** | Optional single-pass synthesis generates a **Core Thesis** ribbon, a 3–5 pill **Conceptual Synthesis** flow diagram, and color-coded **🎯 Why It Matters** panels mapped to reusable Research Objectives (`⤢ Expand / ⤡ Compact`, `📋 Duplicate`, `📦 Archive / ♻️ Restore`). Browse **`📚 5 Curated Discipline Presets`**, save any objective as a reloadable `.md` note (`_Research_Objectives`), export a full **Research Methodology Pack (`.md`)**, or import any `.md` / Pack / Triage Report / JSON with selective scope. |
@@ -257,7 +277,7 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ![Obsidian AI Visual Summary Cards](docs/summary-cards.svg)
 
-![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
+![Verbatim-Grounded Multi-Modality Taxonomy Triage Pipeline](docs/workflow.svg)
 
 ---
 
@@ -271,13 +291,13 @@ The **Researcher Suite Command Center V2.6** (ordered along an 8-tab research wo
 
 ### 2. Batch Triage Multiple PDFs / Notes → Literature Matrix & Constellation Handoff
 1. Right-click any folder containing PDFs or Markdown notes → **🧠 Batch Analyze…**.
-2. Pick your provider in the header (**Local Ollama**, **Gemini**, **Claude**, or **OpenAI-compatible**), select your active **🎯 Research Objectives**, choose a **Layout** (`Scholarly Bento`, `Concept Hub`, `Research Flow`, or `🎞️ Seminar Slide Deck (16:9)`) and **Theme** (Dark, Light, or any unlocked Atelier theme), and keep **🗂️ Literature Matrix (.base/.csv) + PRISMA SVG** checked.
+2. Pick your provider in the header (**`⚡ $0.00 Deterministic Offline`**, **Local Ollama**, **Gemini**, **Claude**, or **OpenAI-compatible**), select your active **🎯 Research Objectives**, choose a **Layout** (`Scholarly Bento`, `Concept Hub`, `Research Flow`, or `🎞️ Seminar Slide Deck (16:9)`) and **Theme** (Dark, Light, or any unlocked Atelier theme), and keep **🗂️ Literature Matrix (.base/.csv) + PRISMA SVG** checked.
 3. Click **▶ Start Batch**. On completion, click **🗂️ Open Matrix (.base)** to filter your Tier 1 Full Read Queue, **📚 NotebookLM Packet (.md)** to export verbatim `[p. X | @citekey]` anchors, or open **[Taxonomy Constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation)** and select **`📂 Scope → From Batch Triage Report`** to map cross-paper contradictions, open knowledge gaps, and Swanson A-B-C bridges in 1 click!
 
 ### 3. Share an Offline Advisor HTML Brief or Build a Defense Prep Q&A Deck
-1. Inside either **Single-Paper Preview** or the **Batch Triage Workspace**, check **`🌐 Export Standalone HTML Brief (.html)`** and/or **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)`** (or click **`🌐 Advisor Brief (.html)`** / **`🎓 Defense Q&A (.md / .tsv)`** in the post-batch footer).
+1. Inside either **Single-Paper Preview** or the **Batch Triage Workspace**, check **`🌐 Export Standalone HTML Brief (.html)`** and/or **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv / .apkg)`** (or click **`🌐 Advisor Brief (.html)`** / **`🎓 Defense Q&A (.md / .tsv / .apkg)`** in the post-batch footer).
 2. Send the saved `_Triage_Reports/Advisor Brief — … .html` file straight to an advisor or committee member — it opens offline in any browser in OLED dark mode (`#05070a`) with instant search, clickable slot filters, zoomable SVG Visual Books, and clean light-paper printing.
-3. Study `_Triage_Reports/Defense Q&A — … .md` directly with Obsidian's Spaced Repetition plugin (`#flashcards/triage`), or import `_Triage_Reports/Defense Q&A Anki — … .tsv` into Anki (`File → Import`, tab-separated HTML with auto-mapped tags).
+3. Study `_Triage_Reports/Defense Q&A — … .md` directly with Obsidian's Spaced Repetition plugin (`#flashcards/triage`), double-click the pure-JS SQLite 3 **`Defense Q&A — … .apkg`** package to load FSRS-4.5 cards straight into Anki, or import `_Triage_Reports/Defense Q&A Anki — … .tsv` via `File → Import`.
 
 ### 4. Pass 1 (Verbatim) vs. Pass 2 (`🎯 Why It Matters` Conceptual Synthesis)
 - **Pass 1 (Highlights)** keeps *only* word-for-word PDF or Markdown quotes so page citations can never be fabricated.
@@ -343,9 +363,32 @@ Taxonomy Triage implements the open **REFI-QDA 1.0** exchange standard (`urn:QDA
 ## Quick-Start Provider Setup
 
 Open **Settings → Taxonomy Triage**:
+- **`⚡ $0.00 Deterministic Offline` (No API Key / Zero Network):** Set **Provider** → `⚡ $0.00 Deterministic Offline` (directly in the Triage Workspace `AI ENGINE` track or Settings) for instant 100% local 9-slot × multi-objective heuristic triage across PDFs, Markdown, EPUBs, HTML snapshots, and `.vtt`/`.srt` transcripts.
 - **Local Private Ollama (No API Key):** Run `ollama pull qwen2.5:7b` (with `OLLAMA_ORIGINS=*`), set **Provider** → `OpenAI-compatible / Local Ollama / LM Studio`, **Base URL** → `http://localhost:11434/v1`, **Model** → `qwen2.5:7b`, and click **Test connection**.
 - **Google Gemini API:** Set **Provider** → `Google Gemini API`, paste your Gemini API key (stored in `app.secretStorage`), pick `gemini-3.8-flash` (or click **↻ Fetch models**), and click **Test connection**.
 - **Anthropic Claude API:** Set **Provider** → `Anthropic Claude API`, paste your Anthropic API key (`sk-ant-...`), pick `claude-sonnet-5-5` (or click **↻ Fetch models**), and click **Test connection**.
+
+## Citing in Academic Work (APA 7th & BibTeX)
+
+Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
+
+**APA 7th Edition (§10.10 Computer Software):**
+> Aporia Atelier. (2026). *Taxonomy Triage for Obsidian* (Version 1.33.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-triage
+
+**BibTeX:**
+```bibtex
+@software{aporia_atelier_obsidian_taxonomy_triage_2026,
+  author  = {{Aporia Atelier}},
+  title   = {Taxonomy Triage for Obsidian},
+  version = {1.33.0},
+  year    = {2026},
+  url     = {https://github.com/Asstrole/obsidian-taxonomy-triage},
+  license = {MIT}
+}
+```
+
+**Sample Methods-Section Transparency Note (adapt as needed):**
+> Literature organization and quote-to-source verification were conducted locally using *Taxonomy Triage for Obsidian* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
 
 ## License
 

@@ -274,7 +274,12 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       const pdfA = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperA.pdf", basename: "PaperA", extension: "pdf", parent: { path: "Readings" } });
       const pdfB = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperB.pdf", basename: "PaperB", extension: "pdf", parent: { path: "Readings" } });
       const genPdf = Object.assign(new stubObsidian.TFile(), { path: "Visual Summaries/VS — PaperA.pdf", basename: "VS — PaperA", extension: "pdf", parent: { path: "Visual Summaries" } });
-      const sumA = Object.assign(new stubObsidian.TFile(), { path: "Readings/PaperA AI Taxonomy Summary.md", basename: "PaperA AI Taxonomy Summary", extension: "md" });
+      const sumA = Object.assign(new stubObsidian.TFile(), {
+        path: "Readings/PaperA AI Taxonomy Summary.md",
+        basename: "PaperA AI Taxonomy Summary",
+        extension: "md",
+        _content: "---\ntriage_generated: true\ntags:\n  - triage-ai-summary\n---\n<!-- TNT_AI_SUMMARY_START -->\nAI summary\n<!-- TNT_AI_SUMMARY_END -->\n",
+      });
       mockApp.vault.getFiles = () => [pdfA, pdfB, genPdf];
       mockApp.vault.getAbstractFileByPath = (p) => (p === sumA.path ? sumA : null);
 
@@ -434,7 +439,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(plugin.resolveEffectiveVisualBookTheme("synthwave"), "synthwave");
 
       const suiteStatus = plugin.getSuiteHealthStatus();
-      assert.equal(suiteStatus.companions.length, 4);
+      assert.equal(suiteStatus.companions.length, 7);
       assert.equal(suiteStatus.companions.find((c) => c.id === "triage").active, true);
 
       const msHit = await plugin.recordTriagedPapersAndCheckMilestone(10, { showNotice: false });
@@ -444,7 +449,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
 
       mockApp.workspace.openLinkText = async () => {};
       const pgFile = await plugin.launchLivePlayground();
-      assert.ok(pgFile && pgFile.path.includes("_Taxonomy_Playground/60-Second Researcher Suite Playground.md"));
+      assert.ok(pgFile && pgFile.path.includes("_Taxonomy_Playground/60-Second Aporia Atelier Playground.md"));
       assert.ok(pgFile._content.includes("## 1.") && pgFile._content.includes("## 2.") && pgFile._content.includes("## 3."));
 
       // v1.13.0 Researcher Suite Command Center registration, Study Packs, Snapshots, Registry & Share Kit .zip
@@ -682,6 +687,17 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         empty() { el.children = []; el.childNodes = []; el.textContent = ""; },
         remove() {},
         appendChild(child) { el.children.push(child); el.childNodes.push(child); return child; },
+        insertBefore(child, ref) {
+          const idx = ref ? el.children.indexOf(ref) : -1;
+          if (idx >= 0) {
+            el.children.splice(idx, 0, child);
+            el.childNodes.splice(idx, 0, child);
+          } else {
+            el.children.unshift(child);
+            el.childNodes.unshift(child);
+          }
+          return child;
+        },
         append(...xs) { xs.forEach((x) => el.appendChild(x)); },
         addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
         removeEventListener() {},
@@ -770,11 +786,11 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       ];
       view.recomputeTriageAnalytics();
 
-      // Verify all 8 tabs render cleanly
-      const tabs = ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
+      // Verify all 9 tabs render cleanly
+      const tabs = ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
       for (const tabId of tabs) {
         view.selectTab(tabId);
-        assert.equal(view.contentEl.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 tabs on ${tabId}`);
+        assert.equal(view.contentEl.querySelectorAll(".tpt-cc-tab-btn").length, 9, `Expected 9 tabs on ${tabId}`);
       }
 
       // Verify Assets tab renders Cart Drawer, Coverage chips, Select Latest Only & no embedded charts
@@ -873,6 +889,17 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
         empty() { el.children = []; el.childNodes = []; el.textContent = ""; },
         remove() {},
         appendChild(child) { el.children.push(child); el.childNodes.push(child); return child; },
+        insertBefore(child, ref) {
+          const idx = ref ? el.children.indexOf(ref) : -1;
+          if (idx >= 0) {
+            el.children.splice(idx, 0, child);
+            el.childNodes.splice(idx, 0, child);
+          } else {
+            el.children.unshift(child);
+            el.childNodes.unshift(child);
+          }
+          return child;
+        },
         append(...xs) { xs.forEach((x) => el.appendChild(x)); },
         addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
         removeEventListener() {},
@@ -1271,5 +1298,919 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       if (origDOMParser === undefined) delete globalThis.DOMParser;
       else globalThis.DOMParser = origDOMParser;
     }
+  });
+
+  it("v1.28.0 Zotero Desk Layer 0 adapter resolves PDF/note views, group frontmatter, binaries, annotations, and search", async () => {
+    const origLoad = Module._load;
+    const stubObsidian = createStubObsidian();
+    Module._load = function (request, parent, isMain) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+    const origReg = globalThis.__researcherSuiteRegistry;
+    const origWin = globalThis.window;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: {
+        style: { setProperty() {}, removeProperty() {} },
+        classList: { contains: () => false },
+      },
+    };
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const fakePdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]).buffer;
+      const zdApi = {
+        apiVersion: 1,
+        getItems: (opts) => {
+          const rows = [
+            {
+              key: "T7VSV4FB",
+              itemType: "journalArticle",
+              title: "Art and authenticity",
+              creators: "Locher et al.",
+              year: "2015",
+              displayLabel: "Locher et al. (2015) — Art and authenticity",
+              libraryScope: "groups/6804060",
+              libraryName: "PhD Group",
+              primaryPdf: { key: "F7KXN65G", filename: "locher2015.pdf" },
+              abstractNote: "Behavioral and eye-movement analyses.",
+              date: "2015",
+              dateModified: "2026-12-20T00:00:00Z",
+              children: [{ key: "F7KXN65G" }],
+            },
+          ];
+          if (opts && opts.query) {
+            const q = String(opts.query).toLowerCase();
+            return rows.filter((r) => r.displayLabel.toLowerCase().includes(q));
+          }
+          return rows;
+        },
+        getItemByKey: (key, scope) => (
+          key === "T7VSV4FB" && (!scope || scope === "groups/6804060")
+            ? { key: "T7VSV4FB", title: "Art and authenticity", libraryScope: "groups/6804060", primaryPdf: { key: "F7KXN65G" } }
+            : null
+        ),
+        getAllNotes: ({ parentItemId } = {}) => (
+          parentItemId === "groups/6804060:T7VSV4FB"
+            ? [{ id: "groups/6804060:note:NOTE1234", key: "NOTE1234", libraryScope: "groups/6804060", parentKey: "T7VSV4FB", parentTitle: "Art and authenticity", fullText: "Child synthesis note." }]
+            : [{ id: "groups/6804060:note:NOTE1234", key: "NOTE1234", libraryScope: "groups/6804060", parentKey: "T7VSV4FB", parentTitle: "Art and authenticity", fullText: "Child synthesis note." }]
+        ),
+        getAnnotationsForItem: (key, scope) => (
+          key === "T7VSV4FB" && scope === "groups/6804060"
+            ? [{ annotationKey: "ANN00001", attachmentKey: "F7KXN65G", groupId: "6804060", text: "Eye-movement evidence.", comment: "Core claim", color: "#FFD400", pageLabel: "2", position: { pageIndex: 1 } }]
+            : []
+        ),
+        getAllAnnotations: () => [
+          { annotationKey: "ANN00001", attachmentKey: "F7KXN65G", groupId: "6804060", text: "Eye-movement evidence.", comment: "Core claim", color: "#FFD400", pageLabel: "2", position: { pageIndex: 1 } },
+        ],
+        resolveAttachmentBinary: async (spec) => (spec && spec.attachmentKey === "F7KXN65G" ? fakePdfBytes : null),
+      };
+      globalThis.__researcherSuiteRegistry = {
+        getPlugin: (id) => (id === "taxonomy-zotero-sync" ? zdApi : null),
+        listPlugins: () => [Object.assign({ id: "taxonomy-zotero-sync" }, zdApi)],
+      };
+      globalThis.window = { __researcherSuiteRegistry: globalThis.__researcherSuiteRegistry };
+
+      const mockApp = {
+        workspace: {
+          on: () => ({}),
+          onLayoutReady: (cb) => cb(),
+          getActiveFile: () => null,
+          getActiveViewOfType: () => null,
+          getMostRecentLeaf: () => null,
+        },
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getAbstractFileByPath: () => null,
+        },
+        metadataCache: {
+          getFileCache: () => null,
+          on: () => ({}),
+        },
+        plugins: {
+          plugins: {
+            "taxonomy-zotero-sync": { manifest: { id: "taxonomy-zotero-sync", version: "1.10.1" }, api: zdApi, settings: { notesFolder: "_Literature_Notes" } },
+          },
+        },
+        secretStorage: { getSecret: (k) => (k === "taxonomy-zotero-sync-api-key" ? "zd-secret-key" : "") },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.28.0" });
+      await plugin.onload();
+
+      assert.equal(plugin.getZoteroDeskApi(), zdApi);
+      assert.equal(plugin.getZoteroApiKey(), "zd-secret-key");
+      assert.equal(plugin.resolveSummaryFolder(""), "_Literature_Notes");
+
+      // PDF Reader tab context + binary + annotations
+      mockApp.workspace.getMostRecentLeaf = () => ({
+        view: {
+          getViewType: () => "taxonomy-zotero-sync-pdf",
+          getState: () => ({ attachmentKey: "F7KXN65G", parentKey: "T7VSV4FB", libraryScope: "groups/6804060", title: "locher2015.pdf" }),
+        },
+      });
+      const pdfCtx = plugin.resolveZoteroContext();
+      assert.equal(pdfCtx.key, "F7KXN65G");
+      assert.equal(pdfCtx.parentKey, "T7VSV4FB");
+      assert.equal(pdfCtx.libraryScope, "groups/6804060");
+      assert.equal(pdfCtx.libraryID, "6804060");
+      assert.equal(pdfCtx.attachmentOnly, true);
+      const pdfRes = await plugin.readZoteroDeskPdf(pdfCtx);
+      assert.equal(pdfRes.source, "zotero-desk");
+      assert.equal(pdfRes.arrayBuffer.byteLength, 5);
+      const anns = plugin.readZoteroDeskAnnotations(pdfCtx);
+      assert.equal(anns.length, 1);
+      assert.equal(anns[0].data.annotationText, "Eye-movement evidence.");
+
+      // Note tab context + span highlight default
+      const noteView = {
+        getViewType: () => "taxonomy-zotero-sync-note",
+        noteState: { noteId: "groups/6804060:note:NOTE1234", key: "NOTE1234", libraryScope: "groups/6804060", title: "Note" },
+      };
+      mockApp.workspace.getMostRecentLeaf = () => ({ view: noteView });
+      const noteCtx = plugin.resolveZoteroContext();
+      assert.equal(noteCtx.key, "T7VSV4FB");
+      assert.equal(noteCtx.libraryScope, "groups/6804060");
+      assert.equal(noteCtx.attachmentOnly, false);
+      assert.equal(plugin.getNoteTakerHighlightStyleDefaults(noteView).highlightFormat, "span");
+
+      // Markdown literature note frontmatter with zotero-library
+      mockApp.workspace.getMostRecentLeaf = () => null;
+      mockApp.workspace.getActiveFile = () => ({ extension: "md", basename: "Locher" });
+      mockApp.metadataCache.getFileCache = () => ({
+        frontmatter: { "zotero-key": "T7VSV4FB", "zotero-library": "groups/6804060" },
+      });
+      const fmCtx = plugin.resolveZoteroContext();
+      assert.equal(fmCtx.libraryScope, "groups/6804060");
+      assert.equal(fmCtx.libraryID, "6804060");
+
+      // Instant search + profile attach
+      const hits = await plugin.searchZoteroLocalItems("Locher");
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0].key, "T7VSV4FB");
+      assert.equal(hits[0].libraryScope, "groups/6804060");
+      const prof = { sources: [] };
+      await plugin.attachZoteroLocalItemToProfile(prof, hits[0]);
+      assert.ok(prof.sources[0].excerpt.includes("Child synthesis note."));
+
+      // Suite health & detected plugins prefer Zotero Desk
+      const sh = plugin.getSuiteHealthStatus();
+      assert.equal(sh.companions.find((c) => c.id === "bridge").label, "Zotero Desk");
+      const det = plugin.getDetectedSuitePlugins();
+      assert.equal(det.find((r) => r.layer === 0).id, "taxonomy-zotero-sync");
+      assert.ok(det.some((r) => r.id === "evidence-loom" && r.layer === 3.5));
+      assert.equal(plugin.isEvidenceLoomInstalled(), false);
+
+      // 1.29.0 verifyNoteInCitationProvenanceAuditor prefers Layer 4 Registry contract
+      let regAuditedFile = null;
+      globalThis.__researcherSuiteRegistry = {
+        getPlugin: (id) =>
+          id === "citation-provenance"
+            ? { auditFile: async (f) => { regAuditedFile = f; return { summary: { score: 100 } }; } }
+            : null,
+      };
+      globalThis.window.__researcherSuiteRegistry = globalThis.__researcherSuiteRegistry;
+      const synthFile = Object.assign(new stubObsidian.TFile(), { path: "_Research_Assets/synth.md", name: "synth.md", extension: "md" });
+      mockApp.vault.getAbstractFileByPath = (p) => (p === synthFile.path ? synthFile : null);
+      const okAudit = await plugin.verifyNoteInCitationProvenanceAuditor(synthFile);
+      assert.equal(okAudit, true);
+      assert.equal(regAuditedFile, synthFile);
+      assert.equal(plugin.getDetectedSuitePlugins().find((r) => r.id === "taxonomy-pdf-triage").name, "Taxonomy Triage");
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      if (origDoc === undefined) delete globalThis.document;
+      else globalThis.document = origDoc;
+      if (origReg === undefined) delete globalThis.__researcherSuiteRegistry;
+      else globalThis.__researcherSuiteRegistry = origReg;
+      if (origWin === undefined) delete globalThis.window;
+      else globalThis.window = origWin;
+    }
+  });
+
+  it("v1.31.0 lifts 250-paper cap with incremental cache, sidecar run-ledger LRU, getSettingDefinitions & 404 model recovery", async () => {
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: { style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false, add() {}, remove() {} } },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    Module._load = (request, parent, isMain) => {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad(request, parent, isMain);
+    };
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const files = [];
+      const fileText = new Map();
+      const fmMap = new Map();
+      for (let i = 0; i < 300; i++) {
+        const p = `Lit/Paper_${String(i).padStart(3, "0")}.md`;
+        const f = Object.assign(new stubObsidian.TFile(), {
+          path: p,
+          name: `Paper_${i}.md`,
+          basename: `Paper_${i}`,
+          extension: "md",
+          stat: { mtime: 1000 + i, size: 120 + i },
+          parent: { path: "Lit" },
+        });
+        files.push(f);
+        fileText.set(p, `---\ntpt_reading_tier: Tier 1\n---\n> - "Empirical finding sentence number ${i} verifying corpus scalability."\n`);
+        fmMap.set(p, { frontmatter: { tpt_reading_tier: "Tier 1", title: `Paper ${i}`, citekey: `author${i}` } });
+      }
+      const adapterStore = new Map();
+      let savedDataCount = 0;
+      const mockApp = {
+        vault: {
+          getMarkdownFiles: () => files,
+          getFiles: () => files,
+          cachedRead: async (f) => fileText.get(f.path) || "",
+          getAbstractFileByPath: (p) => files.find((f) => f.path === p) || null,
+          adapter: {
+            exists: async (p) => adapterStore.has(p),
+            read: async (p) => adapterStore.get(p),
+            write: async (p, data) => { adapterStore.set(p, String(data)); },
+          },
+        },
+        metadataCache: { getFileCache: (f) => fmMap.get(f.path) || null },
+        workspace: { onLayoutReady: (cb) => cb(), getActiveFile: () => null, on: () => ({}), getLeavesOfType: () => [] },
+        commands: { commands: {} },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.31.0", dir: ".obsidian/plugins/taxonomy-pdf-triage" });
+      plugin.saveData = async (d) => { savedDataCount++; plugin._savedDataSnapshot = JSON.parse(JSON.stringify(d)); };
+      plugin.loadData = async () => ({
+        runLedger: {
+          "Lit/Legacy_0.md": [{ runId: "r-leg", version: "v1", createdAt: "2025-01-01T00:00:00Z" }],
+        },
+      });
+      await plugin.loadSettings();
+
+      // 1) Legacy migration to sidecar run-ledger-index.json
+      assert.ok(adapterStore.has(".obsidian/plugins/taxonomy-pdf-triage/run-ledger-index.json"));
+      assert.equal(Object.keys(plugin.settings.runLedger).length, 0);
+      assert.equal(plugin.getRunLedgerMap()["Lit/Legacy_0.md"].length, 1);
+
+      // 2) Cold scan over 300 papers (no 250-paper cap!)
+      const scan1 = await plugin.scanVaultCorpusForSaturation();
+      assert.equal(scan1.items.length, 300);
+      assert.equal(scan1.truncated, false);
+      assert.equal(scan1.coldReads, 300);
+      assert.equal(scan1.cacheHits, 0);
+
+      // 3) Warm incremental cache hit
+      const scan2 = await plugin.scanVaultCorpusForSaturation();
+      assert.equal(scan2.items.length, 300);
+      assert.equal(scan2.cacheHits, 300);
+      assert.equal(scan2.coldReads, 0);
+
+      // 4) Configurable truncation cap
+      plugin.settings.maxCorpusScanPapers = 60;
+      const scan3 = await plugin.scanVaultCorpusForSaturation();
+      assert.equal(scan3.items.length, 60);
+      assert.equal(scan3.truncated, true);
+      assert.equal(scan3.totalMatchedCandidates, 300);
+
+      // 5) Sidecar run-ledger handles 300 entries without 250 cap & LRU evicts oldest timestamp when capped
+      plugin.settings.maxRunLedgerEntries = 5000;
+      const ledger = plugin.getRunLedgerMap();
+      for (let i = 0; i < 300; i++) {
+        ledger[`Lit/Paper_${i}.md`] = [{ runId: `r${i}`, version: "v1", createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() }];
+      }
+      await plugin.saveRunLedgerIndex();
+      assert.equal(Object.keys(plugin.getRunLedgerMap()).length, 301);
+      plugin.settings.maxRunLedgerEntries = 10;
+      await plugin.saveRunLedgerIndex();
+      const keptKeys = Object.keys(plugin.getRunLedgerMap());
+      assert.equal(keptKeys.length, 10);
+      assert.ok(!keptKeys.includes("Lit/Legacy_0.md"), "Oldest entry must be evicted first by timestamp");
+      assert.ok(keptKeys.includes("Lit/Paper_299.md"), "Newest entry must survive LRU eviction");
+      assert.ok(savedDataCount >= 1);
+
+      // 6) Obsidian 1.13+ getSettingDefinitions()
+      await plugin.onload();
+      const tab = plugin._settingTabs[0];
+      assert.equal(typeof tab.getSettingDefinitions, "function");
+      const defs = tab.getSettingDefinitions();
+      assert.ok(Array.isArray(defs) && defs.length >= 10);
+      assert.ok(defs.some((d) => d.id === "maxCorpusScanPapers"));
+      assert.ok(defs.some((d) => d.id === "maxRunLedgerEntries"));
+
+      assert.equal(typeof tab.renderTab, "function");
+      assert.equal(typeof tab.getElementForDefinition, "function");
+
+      // 7) HTTP 404 / deprecated model error detector (incl. Obsidian requestUrl status object)
+      assert.equal(plugin.isModelUnavailableError(new Error("HTTP 404: models/gemini-2.5-flash is no longer available")), true);
+      assert.equal(plugin.isModelUnavailableError(Object.assign(new Error("Request failed, status 404"), { status: 404 })), true);
+      assert.equal(plugin.isModelUnavailableError(new Error("The model gemini-2.5-flash is deprecated and unsupported")), true);
+      assert.equal(plugin.isModelUnavailableError(new Error("Model foo does not exist")), true);
+      assert.equal(plugin.isModelUnavailableError(Object.assign(new Error("HTTP 429: Rate limit exceeded"), { status: 429 })), false);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      if (origDoc === undefined) delete globalThis.document;
+      else globalThis.document = origDoc;
+    }
+  });
+
+  it("v1.31.1 opens .excalidraw.md directly in Excalidraw view & mounts Research Radar 3-mode Paper Browser", async () => {
+    const fs = require("fs");
+    const path = require("path");
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: { style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false } },
+    };
+    Module._load = function (request) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const setViewStateCalls = [];
+      let revealedLeaf = null;
+      const mockLeaf = {
+        view: { getViewType: () => "excalidraw" },
+        setViewState: async (st) => { setViewStateCalls.push(st); },
+        openFile: async () => { throw new Error("Should use setViewState(excalidraw) directly instead of openFile"); },
+      };
+      const mockApp = {
+        viewRegistry: { viewByType: { excalidraw: () => {} } },
+        workspace: {
+          getLeaf: () => mockLeaf,
+          revealLeaf: (l) => { revealedLeaf = l; },
+          on: () => ({}),
+          onLayoutReady: (cb) => cb(),
+        },
+        vault: { getFiles: () => [], getMarkdownFiles: () => [] },
+        metadataCache: { getFileCache: () => null },
+        plugins: { plugins: { "obsidian-excalidraw-plugin": {} } },
+      };
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.31.1" });
+      await plugin.onload();
+      const vbFile = Object.assign(new stubObsidian.TFile(), {
+        path: "_Visual_Books/VSA — Test.excalidraw.md",
+        name: "VSA — Test.excalidraw.md",
+        extension: "md",
+      });
+      await plugin.openVisualBookFile(vbFile, { forceOpen: true });
+      assert.equal(setViewStateCalls.length, 1);
+      assert.equal(setViewStateCalls[0].type, "excalidraw");
+      assert.equal(setViewStateCalls[0].state.file, vbFile.path);
+      assert.equal(revealedLeaf, mockLeaf);
+
+      const radarSrc = fs.readFileSync(path.join(__dirname, "../src/research-radar-view.js"), "utf8");
+      assert.ok(radarSrc.includes("class RadarPaperBrowserModal"));
+      assert.ok(radarSrc.includes("tpt-radar-browse-btn"));
+      assert.ok(radarSrc.includes("Zotero Collections"));
+      assert.ok(radarSrc.includes("Vault Folders"));
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      if (origDoc === undefined) delete globalThis.document;
+      else globalThis.document = origDoc;
+    }
+  });
+
+  it("Wave 2 Batch 4B hardening: fail-closed IRB egress, fileManager.trashFile, multi-doc CSS vars, Settings search 27/27, atomic URI repair, popout Escape/clipboard/drag, and W2-ZP-21 pill", async () => {
+    const fs = require("fs");
+    const path = require("path");
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    const origWin = globalThis.window;
+
+    // Minimal DOM element mock supporting dataset, querySelector, attributes, and classes
+    function makeEl(tag, opts, ownerDoc) {
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        nodeName: String(tag || "div").toUpperCase(),
+        nodeType: 1,
+        ownerDocument: ownerDoc,
+        children: [],
+        parentNode: null,
+        classList: new Set(),
+        dataset: {},
+        attrs: {},
+        style: {
+          _props: {},
+          setProperty(k, v) { this._props[k] = v; },
+          removeProperty(k) { delete this._props[k]; },
+        },
+        listeners: {},
+        textContent: (opts && opts.text) || "",
+        value: (opts && opts.value) || "",
+        checked: false,
+        disabled: false,
+        hidden: false,
+        offsetWidth: 100,
+        addClass(...cs) {
+          for (const c of cs) for (const part of String(c || "").split(/\s+/).filter(Boolean)) this.classList.add(part);
+        },
+        removeClass(...cs) {
+          for (const c of cs) for (const part of String(c || "").split(/\s+/).filter(Boolean)) this.classList.delete(part);
+        },
+        toggleClass(c, on) { if (on) this.addClass(c); else this.removeClass(c); },
+        setText(t) { this.textContent = String(t == null ? "" : t); },
+        setAttribute(k, v) {
+          this.attrs[k] = String(v);
+          if (k.startsWith("data-")) {
+            const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            this.dataset[camel] = String(v);
+          }
+        },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+        removeAttribute(k) { delete this.attrs[k]; },
+        addEventListener(ev, fn) {
+          if (!this.listeners[ev]) this.listeners[ev] = [];
+          this.listeners[ev].push(fn);
+        },
+        removeEventListener(ev, fn) {
+          if (this.listeners[ev]) this.listeners[ev] = this.listeners[ev].filter((f) => f !== fn);
+        },
+        appendChild(ch) {
+          if (ch) { ch.parentNode = this; this.children.push(ch); }
+          return ch;
+        },
+        insertBefore(ch, ref) {
+          if (!ch) return ch;
+          ch.parentNode = this;
+          const idx = this.children.indexOf(ref);
+          if (idx >= 0) this.children.splice(idx, 0, ch);
+          else this.children.unshift(ch);
+          return ch;
+        },
+        empty() { this.children = []; this.textContent = ""; },
+        remove() {
+          if (this.parentNode && Array.isArray(this.parentNode.children)) {
+            this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+          }
+          this.parentNode = null;
+        },
+        createEl(t, o) {
+          const c = makeEl(t, o, this.ownerDocument);
+          if (o && o.cls) c.addClass(o.cls);
+          if (o && o.attr) for (const [k, v] of Object.entries(o.attr)) c.setAttribute(k, v);
+          this.appendChild(c);
+          return c;
+        },
+        createDiv(o) { return this.createEl("div", o); },
+        createSpan(o) { return this.createEl("span", o); },
+        querySelectorAll(sel) {
+          const out = [];
+          const idM = /^\[data-setting-id="([^"]+)"\]$/.exec(sel);
+          const syncM = /^\[data-sync-ownership\]$/.exec(sel);
+          const clsM = /^\.([A-Za-z0-9_-]+)$/.exec(sel);
+          const visit = (node) => {
+            if (!node || !node.children) return;
+            for (const ch of node.children) {
+              let match = false;
+              if (idM) match = ch.dataset?.settingId === idM[1] || ch.attrs?.["data-setting-id"] === idM[1];
+              else if (syncM) match = Object.prototype.hasOwnProperty.call(ch.attrs || {}, "data-sync-ownership");
+              else if (clsM) match = ch.classList && ch.classList.has(clsM[1]);
+              if (match) out.push(ch);
+              visit(ch);
+            }
+          };
+          visit(this);
+          return out;
+        },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      };
+      // Make classList compatible with DOMTokenList methods
+      el.classList.contains = (c) => el.classList.has(c);
+      el.classList.remove = (c) => el.classList.delete(c);
+      return el;
+    }
+
+    function makeDoc(win) {
+      const doc = {
+        nodeType: 9,
+        defaultView: win,
+        _listeners: {},
+        createElement(tag) { return makeEl(tag, null, doc); },
+        createElementNS(_ns, tag) { return makeEl(tag, null, doc); },
+        createDocumentFragment() { return makeEl("fragment", null, doc); },
+        importNode(n) { return n; },
+        addEventListener(ev, fn) {
+          if (!this._listeners[ev]) this._listeners[ev] = [];
+          this._listeners[ev].push(fn);
+        },
+        removeEventListener(ev, fn) {
+          if (this._listeners[ev]) this._listeners[ev] = this._listeners[ev].filter((f) => f !== fn);
+        },
+        querySelector(sel) { return this.body.querySelector(sel); },
+        querySelectorAll(sel) { return this.body.querySelectorAll(sel); },
+      };
+      doc.body = makeEl("body", null, doc);
+      return doc;
+    }
+
+    const mainCopied = [];
+    const popCopied = [];
+    const mainWin = {
+      navigator: { clipboard: { writeText: async (s) => { mainCopied.push(s); } } },
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => fn(),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const popWin = {
+      navigator: { clipboard: { writeText: async (s) => { popCopied.push(s); } } },
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => fn(),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const mainDoc = makeDoc(mainWin);
+    const popDoc = makeDoc(popWin);
+    globalThis.document = mainDoc;
+    globalThis.window = mainWin;
+
+    // Upgrade Setting stub to create real .setting-item DOM nodes for W2-FA-36 verification
+    stubObsidian.Setting = class RichSetting {
+      constructor(containerEl) {
+        this.settingEl = containerEl.createDiv({ cls: "setting-item" });
+        this.nameEl = this.settingEl.createDiv({ cls: "setting-item-name" });
+      }
+      setName(n) { this.nameEl.setText(n); return this; }
+      setDesc() { return this; }
+      setHeading() { this.settingEl.addClass("setting-item-heading"); return this; }
+      addDropdown(cb) {
+        const dd = { addOption() { return dd; }, setValue() { return dd; }, setTooltip() { return dd; }, onChange() { return dd; } };
+        if (cb) cb(dd);
+        return this;
+      }
+      addText(cb) {
+        const tx = { inputEl: { type: "text", min: "", step: "" }, setPlaceholder() { return tx; }, setValue() { return tx; }, setTooltip() { return tx; }, onChange() { return tx; } };
+        if (cb) cb(tx);
+        return this;
+      }
+      addToggle(cb) {
+        const tg = { setValue() { return tg; }, setTooltip() { return tg; }, onChange() { return tg; } };
+        if (cb) cb(tg);
+        return this;
+      }
+      addButton(cb) {
+        const b = { setButtonText() { return b; }, setCta() { return b; }, setDisabled() { return b; }, setTooltip() { return b; }, onClick() { return b; } };
+        if (cb) cb(b);
+        return this;
+      }
+      addColorPicker(cb) {
+        const cp = { setValue() { return cp; }, setTooltip() { return cp; }, onChange() { return cp; } };
+        if (cb) cb(cp);
+        return this;
+      }
+    };
+
+    const httpCalls = [];
+    stubObsidian.requestUrl = async (req) => {
+      httpCalls.push(req);
+      return {
+        status: 200,
+        headers: {},
+        text: JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }),
+        json: { candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] },
+      };
+    };
+
+    Module._load = function (request) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const filesByPath = new Map();
+      const trashedFiles = [];
+      const wsEventLists = {};
+      const wsEvents = {};
+
+      const mockApp = {
+        workspace: {
+          on: (ev, cb) => {
+            (wsEventLists[ev] = wsEventLists[ev] || []).push(cb);
+            wsEvents[ev] = (...args) => {
+              for (const fn of wsEventLists[ev] || []) fn(...args);
+            };
+            return { ev, cb };
+          },
+          onLayoutReady: (cb) => cb(),
+          iterateAllLeaves: (cb) => {
+            cb({ view: { containerEl: { ownerDocument: mainDoc } } });
+            cb({ view: { containerEl: { ownerDocument: popDoc } } });
+          },
+          getActiveFile: () => null,
+          getActiveViewOfType: () => null,
+          getMostRecentLeaf: () => ({ view: { containerEl: { ownerDocument: popDoc } } }),
+        },
+        fileManager: {
+          trashFile: async (f) => { trashedFiles.push(f); },
+        },
+        vault: {
+          configDir: ".obsidian",
+          getName: () => "QA_Vault",
+          getFiles: () => [...filesByPath.values()].filter((x) => x instanceof stubObsidian.TFile),
+          getMarkdownFiles: () => [...filesByPath.values()].filter((x) => x instanceof stubObsidian.TFile && x.extension === "md"),
+          getAbstractFileByPath: (p) => filesByPath.get(p) || null,
+          createFolder: async () => {},
+          create: async (p, content) => {
+            const f = Object.assign(new stubObsidian.TFile(), { path: p, name: p.split("/").pop(), basename: p.split("/").pop().replace(/\.md$/, ""), extension: "md", _content: content });
+            filesByPath.set(p, f);
+            return f;
+          },
+          modify: async (f, content) => { f._content = content; },
+          read: async (f) => f._content,
+          cachedRead: async (f) => f._content,
+          process: async (f, fn) => { f._content = fn(f._content); return f._content; },
+          trash: async () => { throw new Error("W2-FA-21 violation: vault.trash must never be called"); },
+          delete: async () => { throw new Error("W2-FA-21 violation: vault.delete must never be called"); },
+          adapter: {
+            _store: new Map(),
+            exists: async (p) => mockApp.vault.adapter._store.has(p),
+            read: async (p) => mockApp.vault.adapter._store.get(p),
+            write: async (p, v) => { mockApp.vault.adapter._store.set(p, v); },
+            mkdir: async () => {},
+          },
+        },
+        metadataCache: { getFileCache: () => null },
+        plugins: { plugins: {}, manifests: { "taxonomy-pdf-triage": { id: "taxonomy-pdf-triage" } } },
+      };
+
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.33.0" });
+      await plugin.onload();
+
+      // W2-FA-22: unlock-atelier-epoche has NO default hotkey
+      const epocheCmd = plugin._commands.find((c) => c.id === "unlock-atelier-epoche");
+      assert.ok(epocheCmd, "unlock-atelier-epoche command registered");
+      assert.equal(epocheCmd.hotkeys, undefined, "W2-FA-22: default hotkey must be removed");
+
+      // W2-FA-32: Multi-document syncBodyCssVars + window-open + onunload cleanup
+      assert.ok(mainDoc.body.style._props["--tpt-slot-1-rgb"], "Main doc received --tpt-slot-1-rgb");
+      assert.ok(popDoc.body.style._props["--tpt-slot-1-rgb"], "Popout doc received --tpt-slot-1-rgb");
+      const thirdDoc = makeDoc(popWin);
+      assert.equal(typeof wsEvents["window-open"], "function", "window-open event registered");
+      wsEvents["window-open"](null, { document: thirdDoc });
+      assert.ok(thirdDoc.body.style._props["--tpt-slot-1-rgb"], "Newly opened popout doc receives CSS vars");
+
+      // W2-FA-23: playPrismaticShimmer uses .tpt-is-prismatic-shimmer
+      const shimmerHost = popDoc.body.createDiv({ cls: "tpt-suite-strip" });
+      plugin.playPrismaticShimmer(shimmerHost);
+      assert.equal(shimmerHost.classList.has("tpt-is-prismatic-shimmer"), true);
+      assert.equal(shimmerHost.classList.has("is-prismatic-shimmer"), false);
+
+      // W2-FA-21: trashVaultFileSafely and trashResearchAssets strictly use fileManager.trashFile
+      const trashTarget = await mockApp.vault.create("_Triage_Reports/Old.md", "hi");
+      await plugin.trashVaultFileSafely(trashTarget);
+      const resTrash = await plugin.trashResearchAssets([{ path: trashTarget.path }]);
+      assert.equal(trashedFiles.length, 2);
+      assert.equal(resTrash.trashedCount, 1);
+
+      // W2-FA-29: copyPaletteJson routes to focused popout window clipboard
+      await plugin.copyPaletteJson(popDoc.body);
+      assert.equal(popCopied.length, 1, "Popout clipboard received palette JSON");
+      assert.equal(mainCopied.length, 0, "Main window clipboard was not used for popout copy");
+
+      // W2-FA-02: Fail-closed IRB Shield without Qualitative Studio
+      mockApp.vault.adapter._store.set(
+        "_IRB_Key_Local_Only/pseudonyms.json",
+        JSON.stringify({
+          schema: "aporia-irb-shield-v1",
+          enabled: true,
+          entries: [{ real: "Dr. Jane Doe", pseudonym: "[P01]", category: "person" }],
+        })
+      );
+      const extScrub = await plugin.scrubTextForIrbIfExternal("Interview with Dr. Jane Doe on Tuesday.", "gemini");
+      assert.equal(extScrub.scrubbed, true);
+      assert.equal(extScrub.source, "irb-core");
+      assert.equal(extScrub.text.includes("Jane Doe"), false);
+      assert.equal(extScrub.text.includes("[P01]"), true);
+
+      const locPass = await plugin.scrubTextForIrbIfExternal("Interview with Dr. Jane Doe on Tuesday.", "ollama");
+      assert.equal(locPass.scrubbed, false);
+      assert.equal(locPass.source, "local");
+      assert.equal(locPass.text.includes("Dr. Jane Doe"), true);
+
+      // Verify callLlmSafely scrubs cloud Gemini prompt before HTTP call
+      httpCalls.length = 0;
+      await plugin.callLlmSafely(
+        { provider: "gemini", apiKey: "test-key", model: "gemini-3.8-flash" },
+        { system: "Sys", user: "Dr. Jane Doe discussed authenticity.", schema: { type: "OBJECT", properties: {} } }
+      );
+      assert.equal(httpCalls.length, 1);
+      assert.equal(httpCalls[0].body.includes("Jane Doe"), false, "Real name must never reach cloud LLM HTTP body");
+      assert.equal(httpCalls[0].body.includes("[P01]"), true, "Pseudonym must be sent to cloud LLM");
+
+      // Verify NotebookLM packet save scrubs even when Qualitative Studio is inactive
+      const savedPkt = await plugin.saveNotebookLMPacketToVault({
+        fileName: "NLM_Test.md",
+        markdown: "Quotes from Dr. Jane Doe [p. 4 | @doe2025].",
+      });
+      assert.equal(savedPkt._content.includes("Jane Doe"), false);
+      assert.equal(savedPkt._content.includes("[P01]"), true);
+      assert.ok(savedPkt._content.includes("APORIA_IRB_RECEIPT_V1"));
+
+      // Verify fail-closed when _IRB_Key_Local_Only/pseudonyms.json is corrupt!
+      mockApp.vault.adapter._store.set("_IRB_Key_Local_Only/pseudonyms.json", "{corrupt_json");
+      httpCalls.length = 0;
+      await assert.rejects(
+        () => plugin.callLlmSafely({ provider: "anthropic", apiKey: "sk-ant-test", model: "claude" }, { system: "s", user: "Dr. Jane Doe" }),
+        (err) => Boolean(err && err.isIrbShieldBlock && /corrupt|unreadable/i.test(err.message))
+      );
+      assert.equal(httpCalls.length, 0, "Fail-closed IRB block must send 0 HTTP requests");
+      mockApp.vault.adapter._store.delete("_IRB_Key_Local_Only/pseudonyms.json");
+
+      // W2-FA-36 & W2-FA-24: Settings Tab matches 100% (27/27) definitions across all providers + zero manual h2
+      const tab = plugin._settingTabs[0];
+      tab.containerEl = mainDoc.createElement("div");
+      const defs = tab.getSettingDefinitions();
+      for (const prov of ["gemini", "anthropic", "openai", "offline"]) {
+        plugin.settings.provider = prov;
+        tab.display();
+        const h2s = [];
+        const walkH2 = (n) => {
+          for (const c of n.children || []) {
+            if (c.tagName === "H2") h2s.push(c);
+            walkH2(c);
+          }
+        };
+        walkH2(tab.containerEl);
+        assert.equal(h2s.length, 0, `W2-FA-24: zero <h2> tags in Settings Tab (provider=${prov})`);
+        for (const d of defs) {
+          const matchedEl = tab.getElementForDefinition(d);
+          assert.ok(matchedEl, `W2-FA-36: setting "${d.id}" (${d.name}) must resolve under provider=${prov}`);
+        }
+      }
+
+      // W2-FA-56: repairBrokenZoteroUrisInVault computes inside vault.process(file, cur => ...) preserving concurrent edits
+      const uriFile = await mockApp.vault.create("Lit/BrokenUri.md", "Link: [PDF](zotero://open-pdf/groups//items/ABCD1234)\n");
+      mockApp.vault.process = async (f, fn) => {
+        // Simulate a concurrent user edit appended right before vault.process runs!
+        f._content = f._content + "CONCURRENT_USER_EDIT\n";
+        f._content = fn(f._content);
+        return f._content;
+      };
+      const repRes = await plugin.repairBrokenZoteroUrisInVault([{ path: uriFile.path, isGroup: false }]);
+      assert.equal(repRes.fixedFiles, 1);
+      assert.ok(uriFile._content.includes("zotero://open-pdf/library/items/ABCD1234"), "URI repaired inside process()");
+      assert.ok(uriFile._content.includes("CONCURRENT_USER_EDIT"), "W2-FA-56: concurrent edit preserved inside vault.process()");
+
+      // W2-ZP-21: Study Chronicle header displays sync-ownership pill (Syncing exact studyId vs Isolated per-study)
+      const CCViewClass = plugin._views["taxonomy-command-center"];
+      assert.equal(typeof CCViewClass, "function");
+      const ccView = CCViewClass({});
+      ccView.app = mockApp;
+      ccView.contentEl = mainDoc.createElement("div");
+      ccView.activeTab = "chronicle";
+      ccView.render();
+      const syncPillOn = ccView.contentEl.querySelector("[data-sync-ownership]");
+      assert.ok(syncPillOn, "W2-ZP-21: Study Chronicle header must render sync-ownership pill");
+      assert.ok(syncPillOn.textContent.includes("Syncing exact studyId"), `Expected exact studyId pill, got: ${syncPillOn.textContent}`);
+      ccView._chronZoteroSyncOwnership = { studyId: "active-research-study", synced: true, merged: false, reason: "study-id-mismatch" };
+      ccView.render();
+      const syncPillIso = ccView.contentEl.querySelector("[data-sync-ownership]");
+      assert.ok(syncPillIso && syncPillIso.textContent.includes("Isolated per-study"), `Expected isolated pill on mismatch, got: ${syncPillIso?.textContent}`);
+
+      // W2-FA-66: Drag-splitter pointerdown/pointermove/pointercancel/blur/onClose() teardown
+      const mockResizer = mainDoc.createElement("div");
+      const mockWinListeners = {};
+      const dragWin = {
+        addEventListener(ev, fn) { (mockWinListeners[ev] = mockWinListeners[ev] || []).push(fn); },
+        removeEventListener(ev, fn) { mockWinListeners[ev] = (mockWinListeners[ev] || []).filter((f) => f !== fn); },
+      };
+      const dragDoc = makeDoc(dragWin);
+      mockResizer.ownerDocument = dragDoc;
+      let moveX = 0;
+      ccView.bindSplitResizerDrag(mockResizer, {
+        onStart: () => ({ ok: true }),
+        onMove: (ev) => { moveX = ev.clientX; },
+      });
+      assert.ok(Array.isArray(mockResizer.listeners.pointerdown) && mockResizer.listeners.pointerdown.length === 1);
+      mockResizer.listeners.pointerdown[0]({ button: 0, pointerType: "touch", pointerId: 7, clientX: 100, preventDefault() {} });
+      assert.equal(mockResizer.classList.has("is-dragging"), true);
+      assert.equal((dragDoc._listeners.pointermove || []).length, 1);
+      assert.equal((dragDoc._listeners.pointercancel || []).length, 1);
+      assert.equal((mockWinListeners.blur || []).length, 1);
+      dragDoc._listeners.pointermove[0]({ pointerId: 7, clientX: 250 });
+      assert.equal(moveX, 250);
+      await ccView.onClose();
+      assert.equal(mockResizer.classList.has("is-dragging"), false, "W2-FA-66: onClose() tears down active drag");
+      assert.equal((dragDoc._listeners.pointermove || []).length, 0);
+      assert.equal((dragDoc._listeners.pointercancel || []).length, 0);
+      assert.equal((mockWinListeners.blur || []).length, 0);
+
+      // W2-FA-32: onunload cleans BOTH main and popout documents
+      plugin.onunload();
+      assert.equal(mainDoc.body.style._props["--tpt-slot-1-rgb"], undefined, "Main doc CSS vars cleaned on unload");
+      assert.equal(popDoc.body.style._props["--tpt-slot-1-rgb"], undefined, "Popout doc CSS vars cleaned on unload");
+
+      // Static invariants on compiled main.js & styles.css (W2-FA-21/23/25/61/62/66/68/79/80)
+      const builtSrc = fs.readFileSync(path.join(__dirname, "../main.js"), "utf8");
+      const builtCss = fs.readFileSync(path.join(__dirname, "../styles.css"), "utf8");
+      assert.equal(/window\.require\s*\(/.test(builtSrc), false, "W2-FA-25: zero literal window.require(");
+      assert.equal(/\bBuffer\.from\s*\(/.test(builtSrc), false, "W2-FA-25: zero Buffer.from(");
+      assert.equal(/\bactiveLeaf\b/.test(builtSrc), false, "W2-FA-68: zero activeLeaf");
+      assert.equal(/\.vault\.(?:trash|delete)\s*\(/.test(builtSrc), false, "W2-FA-21: zero vault.trash/delete");
+      assert.equal(
+        /mkdtempSync/.test(builtSrc) && /(?:0o700|\b448\b)/.test(builtSrc) && /(?:0o600|\b384\b)/.test(builtSrc),
+        true,
+        "W2-FA-62: 0o700/0o600 temp staging"
+      );
+      assert.equal(/!important/.test(builtCss), false, "Zero !important in styles.css");
+      assert.equal(/(^|[^-])\.is-prismatic-shimmer\b/m.test(builtCss), false, "W2-FA-23: zero unscoped .is-prismatic-shimmer");
+      assert.equal(/\.tpt-is-prismatic-shimmer\b/.test(builtCss), true, "W2-FA-23: scoped .tpt-is-prismatic-shimmer present");
+      assert.equal(/Aporia Atelier Plugin/.test(builtSrc), true, "W2-FA-61: Aporia Atelier branding updated");
+      assert.equal(/Zotero 7(?:\u2013|\\u2013)10 Local API sync/.test(builtSrc), true, "W2-FA-79: Zotero 7–10 copy normalized");
+      assert.equal(/isTopmostPopoutModal/.test(builtSrc) && /isTopmostCcModal/.test(builtSrc) && /stopImmediatePropagation/.test(builtSrc), true, "W2-FA-34: stacked popout modal Escape guards present");
+    } finally {
+      Module._load = origLoad;
+      if (origDoc === undefined) delete globalThis.document;
+      else globalThis.document = origDoc;
+      if (origWin === undefined) delete globalThis.window;
+      else globalThis.window = origWin;
+    }
+  });
+
+  it("W3-RG-01: every openStageMap & Suite Dock command ID matches real registered Obsidian plugin commands", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const ccSrc = fs.readFileSync(path.join(__dirname, "../src/command-center-view.js"), "utf8");
+    const rrSrc = fs.readFileSync(path.join(__dirname, "../src/research-radar-view.js"), "utf8");
+    const combined = ccSrc + "\n" + rrSrc;
+
+    assert.equal(/taxonomy-notetaker:open-quick-guide/.test(combined), false, "Stale taxonomy-notetaker:open-quick-guide removed");
+    assert.equal(/taxonomy-notetaker:toggle-palette-bar/.test(combined), false, "Stale taxonomy-notetaker:toggle-palette-bar removed");
+    assert.equal(/taxonomy-notetaker:taxonomy-open-floating-palette/.test(ccSrc), true, "Command Center invokes taxonomy-open-floating-palette");
+    assert.equal(/taxonomy-notetaker:taxonomy-quick-start-guide/.test(ccSrc), true, "Command Center falls back to taxonomy-quick-start-guide");
+    assert.equal(/taxonomy-notetaker:taxonomy-open-floating-palette/.test(rrSrc), true, "Research Radar invokes taxonomy-open-floating-palette");
+    assert.equal(/taxonomy-notetaker:taxonomy-quick-start-guide/.test(rrSrc), true, "Research Radar falls back to taxonomy-quick-start-guide");
+
+    const openMapMatch = ccSrc.match(/const\s+openStageMap\s*=\s*\{([\s\S]*?)\};/);
+    assert.ok(openMapMatch, "openStageMap present in command-center-view.js");
+    const expectedStages = ["L0", "L1", "L1.5", "L2", "L3", "L3.5", "L4", "L5"];
+    for (const st of expectedStages) {
+      assert.equal(openMapMatch[1].includes(st), true, `openStageMap defines ${st}`);
+    }
+
+    const canonicalRegistered = {
+      "taxonomy-zotero-sync": new Set(["open-command-center", "open-sentinel-sidebar"]),
+      "taxonomy-notetaker": new Set(["taxonomy-open-floating-palette", "taxonomy-quick-start-guide"]),
+      "qualitative-studio": new Set(["open-qualitative-studio"]),
+      "taxonomy-pdf-triage": new Set(["open-command-center", "open-research-radar", "batch-analyze-vault-pdfs"]),
+      "taxonomy-constellation": new Set(["open-constellation"]),
+      "evidence-loom": new Set(["open-evidence-loom"]),
+      "citation-provenance": new Set(["open-sidebar"]),
+      "atelier-organon": new Set(["open-workbench"]),
+      "vault-fleet-sync": new Set(["open-fleet-matrix"]),
+    };
+
+    const siblingMainFiles = {
+      "taxonomy-zotero-sync": path.resolve(__dirname, "../../obsidian-taxonomy-zotero-sync/src/main.js"),
+      "taxonomy-notetaker": path.resolve(__dirname, "../../obsidian-taxonomy-notetaker/src/main.js"),
+      "qualitative-studio": path.resolve(__dirname, "../../obsidian-qualitative-studio/src/main.js"),
+      "taxonomy-pdf-triage": path.resolve(__dirname, "../src/main.js"),
+      "taxonomy-constellation": path.resolve(__dirname, "../../obsidian-taxonomy-constellation/src/main.js"),
+      "evidence-loom": path.resolve(__dirname, "../../obsidian-evidence-loom/src/main.js"),
+      "citation-provenance": path.resolve(__dirname, "../../obsidian-citation-provenance/src/main.js"),
+      "atelier-organon": path.resolve(__dirname, "../../obsidian-atelier-organon/src/main.js"),
+    };
+
+    const cmdRefRe = /["'](taxonomy-zotero-sync|taxonomy-notetaker|qualitative-studio|taxonomy-pdf-triage|taxonomy-constellation|evidence-loom|citation-provenance|atelier-organon|vault-fleet-sync):([a-z0-9-]+)["']/g;
+    let matchCount = 0;
+    let m;
+    while ((m = cmdRefRe.exec(combined)) !== null) {
+      matchCount++;
+      const [, pluginId, cmdId] = m;
+      assert.equal(
+        canonicalRegistered[pluginId] && canonicalRegistered[pluginId].has(cmdId),
+        true,
+        `Cross-plugin command ${pluginId}:${cmdId} is in canonical registered set`
+      );
+      const mainFile = siblingMainFiles[pluginId];
+      if (mainFile && fs.existsSync(mainFile)) {
+        const mainTxt = fs.readFileSync(mainFile, "utf8");
+        const liveIds = new Set(
+          Array.from(mainTxt.matchAll(/addCommand\s*\(\s*\{[^}]*?\bid\s*:\s*["']([^"']+)["']/gs), (x) => x[1])
+        );
+        assert.equal(
+          liveIds.has(cmdId),
+          true,
+          `Cross-plugin command ${pluginId}:${cmdId} matches addCommand({ id: "${cmdId}" }) in ${path.basename(path.dirname(path.dirname(mainFile)))}/src/main.js`
+        );
+      }
+    }
+    assert.ok(matchCount >= 20, `Verified ${matchCount} cross-plugin command references`);
   });
 });

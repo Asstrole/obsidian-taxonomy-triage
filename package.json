@@ -1,12 +1,20 @@
 {
   "name": "obsidian-taxonomy-triage",
-  "version": "1.27.0",
-  "description": "Verbatim-grounded AI first-pass PDF highlighter, colored visual summary cards, and native Excalidraw Visual Books for Obsidian.",
+  "version": "1.33.0",
+  "description": "Optional AI first pass & batch queue for PDFs & Markdown: verbatim taxonomy highlights, visual summary cards, Excalidraw & PDF Visual Books, and scholarly synthesis workbench. Offline mode or BYOK.",
   "main": "main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Asstrole/obsidian-taxonomy-triage.git"
+  },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "pii": "node scripts/pii-gate.mjs"
   },
   "author": "Asstrole",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
 }

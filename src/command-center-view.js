@@ -1,4 +1,4 @@
-/* Researcher Suite Command Center — Obsidian ItemView (MIT).
+/* Aporia Atelier Command Center — Obsidian ItemView (MIT).
  * Safe Obsidian DOM helpers only; modern workspace leaf API; pure Web & Obsidian runtime; custom dark tooltips.
  */
 "use strict";
@@ -7,8 +7,10 @@ function createCommandCenterViewClass(deps) {
   const {
     ItemView,
     Modal,
+    Menu = null,
     Notice,
     TFile,
+    setIcon,
     TriageCore,
     CommandCenterCore,
     setCssVar,
@@ -16,15 +18,215 @@ function createCommandCenterViewClass(deps) {
     VIEW_TYPE_COMMAND_CENTER,
   } = deps;
 
+  function renderTptSuiteIconDock(host, app, selfTarget) {
+    const plugins = (app && app.plugins && app.plugins.plugins) || {};
+    const cmds = (app && app.commands && app.commands.commands) || {};
+    const execCmd = (id) => {
+      if (cmds[id] && app && app.commands && typeof app.commands.executeCommandById === "function") {
+        app.commands.executeCommandById(id);
+        return true;
+      }
+      return false;
+    };
+    const focusLeafWindow = () => {
+      try {
+        const recentLeaf = app?.workspace?.getMostRecentLeaf?.();
+        recentLeaf?.view?.containerEl?.ownerDocument?.defaultView?.focus?.();
+      } catch (_) {}
+    };
+    const defs = [
+      { target: "zotero-desk", pluginId: "taxonomy-zotero-sync", icon: "library", tone: "zotero", label: "Zotero Desk", tip: "L0 · Zotero Desk — Open Library & Sync", run: () => { const p = plugins["taxonomy-zotero-sync"]; if (p && typeof p.openCommandCenter === "function") { Promise.resolve(p.openCommandCenter("sync")).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-zotero-sync:open-command-center"); } },
+      { target: "library-sentinel", pluginId: "taxonomy-zotero-sync", icon: "shield-check", tone: "sentinel", label: "Library Sentinel", tip: "L0 · Library Sentinel — Open Right Sidebar (APA 7, Preprints, Filenames & Hygiene)", run: () => { const p = plugins["taxonomy-zotero-sync"]; if (p && typeof p.openSentinelSidebar === "function") { Promise.resolve(p.openSentinelSidebar()).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-zotero-sync:open-sentinel-sidebar"); } },
+      { target: "taxonomy-notetaker", pluginId: "taxonomy-notetaker", icon: "highlighter", tone: "notetaker", label: "Taxonomy Note-Taker", tip: "L1 · Taxonomy Note-Taker — Open 9-Slot Coding Palette & Quick Guide", run: () => { const tnt = plugins["taxonomy-notetaker"]; const hasEd = typeof tnt?.getActiveEditorAnyView === "function" ? Boolean(tnt.getActiveEditorAnyView()) : true; if (!(hasEd && execCmd("taxonomy-notetaker:taxonomy-open-floating-palette")) && !execCmd("taxonomy-notetaker:taxonomy-quick-start-guide") && !execCmd("taxonomy-notetaker:taxonomy-open-floating-palette")) { try { app?.setting?.open?.(); app?.setting?.openTabById?.("taxonomy-notetaker"); } catch (_) {} } } },
+      { target: "qualitative-studio", pluginId: "qualitative-studio", icon: "tags", tone: "qual", label: "Qualitative Studio", tip: "L1.5 · Qualitative Studio — Open CAQDAS Workspace", run: () => { const p = plugins["qualitative-studio"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("qualitative-studio:open-qualitative-studio"); } },
+      { target: "command-center", pluginId: "taxonomy-pdf-triage", icon: "layout-dashboard", tone: "cc", label: "Command Center", tip: "L2 · Taxonomy Triage — Open Command Center", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateCommandCenterView === "function") { Promise.resolve(p.activateCommandCenterView("objectives")).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-pdf-triage:open-command-center"); } },
+      { target: "research-radar", pluginId: "taxonomy-pdf-triage", icon: "radar", tone: "radar", label: "Research Radar", tip: "L2 · Research Radar — Open Live Right Sidebar", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateResearchRadarView === "function") { Promise.resolve(p.activateResearchRadarView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-pdf-triage:open-research-radar"); } },
+      { target: "taxonomy-constellation", pluginId: "taxonomy-constellation", icon: "sparkles", tone: "constellation", label: "Taxonomy Constellation", tip: "L3 · Taxonomy Constellation — Open Visual Literature Canvas", run: () => { const p = plugins["taxonomy-constellation"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-constellation:open-constellation"); } },
+      { target: "evidence-loom", pluginId: "evidence-loom", icon: "layers", tone: "loom", label: "Evidence Loom", tip: "L3.5 · Evidence Loom — Open Manuscript Outliner", run: () => { const p = plugins["evidence-loom"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("evidence-loom:open-evidence-loom"); } },
+      { target: "citation-provenance", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", label: "Citation Provenance Auditor", tip: "L4 · Citation Provenance Auditor — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("citation-provenance:open-sidebar"); } },
+      { target: "atelier-organon", pluginId: "atelier-organon", icon: "compass", tone: "organon", label: "Atelier Organon", tip: "L5 · Atelier Organon — Open AI Workbench", run: () => { const p = plugins["atelier-organon"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("atelier-organon:open-workbench"); } },
+      { target: "vault-fleet-sync", pluginId: "vault-fleet-sync", icon: "folder-sync", tone: "fleet", label: "Vault Fleet Sync", tip: "L5 · Vault Fleet Sync — Open Fleet Matrix", run: () => { const p = plugins["vault-fleet-sync"]; if (p && typeof p.activateMatrixView === "function") { Promise.resolve(p.activateMatrixView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("vault-fleet-sync:open-fleet-matrix"); } },
+    ];
+    const items = defs.filter((d) => d.target !== selfTarget && Boolean(plugins[d.pluginId]));
+    if (!items.length) return;
+    host.createSpan({ cls: "tpt-suite-dock-sep" });
+    const dock = host.createDiv({ cls: "tpt-suite-dock" });
+    for (const item of items) {
+      const btn = dock.createEl("button", { type: "button", cls: `tpt-suite-icon-btn is-suite-${item.tone}` });
+      btn.dataset.suiteTarget = item.target;
+      btn.setAttribute("aria-label", item.tip);
+      if (typeof setIcon === "function") setIcon(btn, item.icon);
+      else btn.textContent = item.label[0];
+      setObsTip(btn, item.tip);
+      btn.addEventListener("click", () => item.run());
+    }
+  }
+
   function appendSvgNodeSafely(host, svgString) {
     if (!host || !svgString || typeof DOMParser !== "function") return;
     try {
+      const targetDoc = (host && host.ownerDocument) || (typeof document !== "undefined" ? document : null);
+      if (!targetDoc) return;
       const doc = new DOMParser().parseFromString(String(svgString), "image/svg+xml");
       const root = doc && doc.documentElement;
       if (root && root.nodeName && root.nodeName.toLowerCase() === "svg") {
-        host.appendChild(document.importNode(root, true));
+        host.appendChild(targetDoc.importNode(root, true));
       }
     } catch (_) {}
+  }
+
+  function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
+    const isLight = theme === "light";
+    const ring = isLight ? "#4F46E5" : "#6366F1";
+    const spark = isLight ? "#7C3AED" : "#A78BFA";
+    const apex = isLight ? "#6D28D9" : "#8B5CF6";
+    const bar = isLight ? "#5B21B6" : "#7C3AED";
+    const nodeStroke = isLight ? "#DDD6FE" : "#C4B5FD";
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="${size}" height="${size}" role="img" aria-label="Aporia Atelier">`,
+      `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${ring}" stroke-width="1.75" stroke-linecap="round"/>`,
+      `<circle cx="22.3" cy="5.7" r="1.5" fill="${spark}"/>`,
+      `<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="${apex}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="${bar}" stroke-width="1.45" stroke-linecap="round"/>`,
+      `<circle cx="14" cy="15.8" r="1.75" fill="${bar}" stroke="${nodeStroke}" stroke-width="0.9"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function appendAporiaAtelierMark(parent, { label = "Command Center", iconOnly = false, sealOnly = false, theme = "dark", inModal = false, sealParent = null } = {}) {
+    if (!parent) return null;
+    const tip = label ? `Aporia Atelier · Scholarly Research Suite — ${label}` : "Aporia Atelier · Scholarly Research Suite";
+    if (sealOnly || inModal) {
+      const seal = (sealParent || parent).createEl("button", {
+        type: "button",
+        cls: `tpt-aa-corner-seal${inModal ? " is-in-modal" : ""}`,
+      });
+      seal.setAttribute("aria-label", tip);
+      seal.setAttribute("data-tooltip-position", "top");
+      appendSvgNodeSafely(seal, renderAporiaAtelierEmblemSVG(theme, 24));
+      const win = parent.ownerDocument && parent.ownerDocument.defaultView;
+      const appRef = (win && win.app) || (typeof window !== "undefined" && window.app) || null;
+      seal.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          if (appRef && appRef.commands && typeof appRef.commands.executeCommandById === "function") {
+            appRef.commands.executeCommandById("taxonomy-pdf-triage:open-command-center");
+          }
+        } catch (_err) {}
+      });
+      return seal;
+    }
+    const mark = parent.createSpan({
+      cls: `tpt-aa-mark${iconOnly ? " is-icon-only" : ""}`,
+    });
+    mark.setAttribute("aria-label", tip);
+    mark.setAttribute("data-tooltip-position", "top");
+    appendSvgNodeSafely(mark, renderAporiaAtelierEmblemSVG(theme, iconOnly ? 16 : 15));
+    if (!iconOnly) {
+      mark.createSpan({ cls: "tpt-aa-mark-txt", text: "Aporia Atelier" });
+    }
+    return mark;
+  }
+
+  function isTopmostCcModal(modal, hostDoc) {
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.isTopmostModalInDoc === "function") {
+      return AporiaPipelineGuideUI.isTopmostModalInDoc(modal && (modal.containerEl || modal.modalEl));
+    }
+    const el = modal && (modal.containerEl || modal.modalEl);
+    const doc = (el && el.ownerDocument) || hostDoc || (typeof document !== "undefined" ? document : null);
+    if (!doc || typeof doc.querySelectorAll !== "function") return true;
+    if (typeof doc.querySelector === "function" && doc.querySelector(".aa-cart-drawer-backdrop, .ao-doc-lightbox-backdrop")) {
+      return false;
+    }
+    const all = doc.querySelectorAll(".modal-container");
+    if (!all || !all.length) return true;
+    return all[all.length - 1] === el;
+  }
+
+  async function copyCcText(anchorEl, text) {
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.copyTextInHostWindow === "function") {
+      return await AporiaPipelineGuideUI.copyTextInHostWindow(anchorEl, text);
+    }
+    const str = String(text == null ? "" : text);
+    const doc =
+      anchorEl && anchorEl.nodeType === 9
+        ? anchorEl
+        : (anchorEl && anchorEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    try {
+      if (win && win.navigator && win.navigator.clipboard && typeof win.navigator.clipboard.writeText === "function") {
+        await win.navigator.clipboard.writeText(str);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function mountModalInHostDoc(modal, hostDoc) {
+    if (!modal || !hostDoc || typeof document === "undefined") return;
+    if (modal.containerEl && hostDoc.body && modal.containerEl.parentNode !== hostDoc.body) {
+      hostDoc.body.appendChild(modal.containerEl);
+      if (typeof modal._hostEscCleanup === "function") {
+        try { modal._hostEscCleanup(); } catch (_) {}
+      }
+      const hostWin = hostDoc.defaultView || null;
+      const onKey = (ev) => {
+        if (ev.key === "Escape") {
+          if (ev.defaultPrevented) return;
+          if (!isTopmostCcModal(modal, hostDoc)) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          modal.close();
+        }
+      };
+      const onPageHide = () => {
+        try { modal.close(); } catch (_) {}
+        if (typeof modal._hostEscCleanup === "function") {
+          try { modal._hostEscCleanup(); } catch (_) {}
+        }
+      };
+      hostDoc.addEventListener("keydown", onKey, true);
+      if (hostWin && typeof window !== "undefined" && hostWin !== window && typeof hostWin.addEventListener === "function") {
+        hostWin.addEventListener("pagehide", onPageHide);
+      }
+      modal._hostEscCleanup = () => {
+        hostDoc.removeEventListener("keydown", onKey, true);
+        if (hostWin && typeof window !== "undefined" && hostWin !== window && typeof hostWin.removeEventListener === "function") {
+          try { hostWin.removeEventListener("pagehide", onPageHide); } catch (_) {}
+        }
+        if (modal.containerEl && modal.containerEl.parentNode) {
+          try { modal.containerEl.parentNode.removeChild(modal.containerEl); } catch (_) {}
+        }
+        modal._hostEscCleanup = null;
+      };
+    }
+  }
+
+  function ensureAccessibleModalClose(modal) {
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.ensureAccessibleModalClose === "function") {
+      return AporiaPipelineGuideUI.ensureAccessibleModalClose(modal);
+    }
+    if (!modal || !modal.modalEl) return;
+    const el = modal.modalEl;
+    const existing = el.querySelector(".modal-close-button, .modal-header-button");
+    if (existing) {
+      if (!existing.getAttribute("aria-label")) existing.setAttribute("aria-label", "Close");
+      return;
+    }
+    const doc = el.ownerDocument || (typeof document !== "undefined" ? document : null);
+    if (!doc) return;
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "modal-close-button";
+    btn.setAttribute("aria-label", "Close");
+    btn.textContent = "×";
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      modal.close();
+    });
+    el.insertBefore(btn, el.firstChild);
   }
 
   /**
@@ -172,20 +374,64 @@ function createCommandCenterViewClass(deps) {
     ].join("");
   }
 
+  function stripLeadingDialogEmoji(raw) {
+    return String(raw || "")
+      .replace(/^[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\u200D]+\s*/u, "")
+      .trim();
+  }
+
+  function getCcModalTheme(modal) {
+    const doc = (modal && modal.modalEl && modal.modalEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    return doc && doc.body && doc.body.classList && doc.body.classList.contains("theme-light") ? "light" : "dark";
+  }
+
+  function renderCcModalHeader(modal, titleText, { emblemLabel = "", svgRenderer = renderTriageLogoBentoSVG } = {}) {
+    const { contentEl } = modal;
+    if (modal.titleEl && modal.titleEl.parentElement) {
+      modal.titleEl.empty();
+      modal.titleEl.style.display = "none";
+    }
+    const theme = getCcModalTheme(modal);
+    const cleanTitle = stripLeadingDialogEmoji(titleText);
+    const head = contentEl.createDiv({ cls: "tpt-aa-modal-head" });
+    const logoHost = head.createDiv({ cls: "tpt-modal-bento-logo" });
+    appendSvgNodeSafely(logoHost, svgRenderer(theme));
+    head.createEl("h3", { text: cleanTitle });
+    const rightGroup = head.createDiv({ cls: "tpt-cc-modal-head-right" });
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+      AporiaPipelineGuideUI.appendBetaBadge(rightGroup, modal.app, {
+        sourcePluginId: "taxonomy-pdf-triage",
+        sourcePluginName: cleanTitle,
+      });
+    }
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+      AporiaPipelineGuideUI.appendSuiteDoctorButton(rightGroup, modal.app, {
+        compact: true,
+        sourcePluginId: "taxonomy-pdf-triage",
+        sourcePluginName: cleanTitle,
+      });
+    }
+    appendAporiaAtelierMark(rightGroup, { label: emblemLabel || cleanTitle, sealOnly: true, theme, inModal: true });
+    return head;
+  }
+
   class AssetBundleConfirmModal extends Modal {
-    constructor(app, { assets, defaultScope, vaultName, onConfirm }) {
+    constructor(app, { assets, defaultScope, vaultName, hostDoc = null, onConfirm }) {
       super(app);
       this.assets = assets || [];
       this.defaultScope = defaultScope || "Research Delivery";
       this.vaultName = vaultName || "";
+      this.hostDoc = hostDoc || null;
       this.onConfirm = onConfirm;
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.hostDoc);
+      ensureAccessibleModalClose(this);
       const { contentEl } = this;
       contentEl.empty();
       contentEl.addClass("tpt-cc-modal");
-      contentEl.createEl("h3", { text: `📦 Bundle & Share (${this.assets.length} asset${this.assets.length === 1 ? "" : "s"})` });
+      renderCcModalHeader(this, `Bundle & Share (${this.assets.length} asset${this.assets.length === 1 ? "" : "s"})`, { emblemLabel: "Bundle & Share" });
       const totalBytes = this.assets.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
       contentEl.createDiv({
         cls: "tpt-cc-muted tpt-cc-mb-8",
@@ -238,22 +484,26 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
 
   class AssetTrashConfirmModal extends Modal {
-    constructor(app, { assets, onConfirm }) {
+    constructor(app, { assets, hostDoc = null, onConfirm }) {
       super(app);
       this.assets = assets || [];
+      this.hostDoc = hostDoc || null;
       this.onConfirm = onConfirm;
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.hostDoc);
+      ensureAccessibleModalClose(this);
       const { contentEl } = this;
       contentEl.empty();
       contentEl.addClass("tpt-cc-modal");
-      contentEl.createEl("h3", { text: `🗑️ Move ${this.assets.length} Research Asset${this.assets.length === 1 ? "" : "s"} to Trash?` });
+      renderCcModalHeader(this, `Move ${this.assets.length} Research Asset${this.assets.length === 1 ? "" : "s"} to Trash?`, { emblemLabel: "Trash Assets" });
       contentEl.createDiv({
         cls: "tpt-cc-muted tpt-cc-mb-8",
         text: "Files will be moved safely to system / Obsidian Trash (recoverable — never permanently erased). Source PDFs and manual annotations are untouched.",
@@ -283,28 +533,91 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
 
   class TabVisualGuideModal extends Modal {
-    constructor(app, { tabId, theme = "dark" }) {
+    constructor(app, { tabId, theme = "dark", hostDoc = null, onSwitchTab = null }) {
       super(app);
       this.tabId = tabId;
       this.theme = theme;
+      this.hostDoc = hostDoc;
+      this.onSwitchTab = typeof onSwitchTab === "function" ? onSwitchTab : null;
+    }
+
+    open() {
+      if (
+        typeof AporiaPipelineGuideUI !== "undefined" &&
+        typeof AporiaPipelineGuideUI.openStudioGuideModal === "function" &&
+        typeof CommandCenterCore.buildCommandCenterStudioGuideSpec === "function"
+      ) {
+        const actions = [];
+        if (this.onSwitchTab) {
+          actions.push({
+            label: "Open This Tab",
+            accent: true,
+            closeOnClick: true,
+            onClick: (ctx) => this.onSwitchTab(ctx.activeTab.id),
+          });
+        }
+        actions.push({
+          label: "📖 Full 6-Tab Chronicle Guide",
+          whenTab: "chronicle",
+          closeOnClick: true,
+          onClick: () => {
+            const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+            if (tpt && typeof tpt.openStudyChronicleGuideModal === "function") {
+              tpt.openStudyChronicleGuideModal("overview");
+            }
+          },
+        });
+        return AporiaPipelineGuideUI.openStudioGuideModal(
+          this.app,
+          CommandCenterCore.buildCommandCenterStudioGuideSpec(),
+          {
+            initialTab: this.tabId || "objectives",
+            targetDoc: this.hostDoc,
+            modalClass: "tpt-cc-guide-modal",
+            actions,
+          }
+        );
+      }
+      return super.open();
     }
 
     onOpen() {
       const { contentEl } = this;
       contentEl.empty();
+      mountModalInHostDoc(this, this.hostDoc);
       this.modalEl?.addClass("tpt-cc-guide-modal");
+      ensureAccessibleModalClose(this);
       contentEl.addClass("tpt-cc-modal");
       const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[this.tabId] || CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.objectives;
 
-      const head = contentEl.createDiv({ cls: "tpt-cc-guide-head" });
-      const kicker = head.createSpan({ cls: "tpt-cc-guide-kicker", text: guide.kicker });
+      const head = contentEl.createDiv({ cls: "tpt-cc-guide-head tpt-aa-modal-head" });
+      const guideLogo = head.createDiv({ cls: "tpt-modal-bento-logo" });
+      appendSvgNodeSafely(guideLogo, renderTriageLogoBentoSVG(this.theme));
+      const titleCol = head.createDiv({ cls: "tpt-cc-guide-title-col" });
+      const kicker = titleCol.createSpan({ cls: "tpt-cc-guide-kicker", text: guide.kicker });
       setCssVar(kicker, "--tpt-cc-banner-accent", guide.accent);
-      head.createEl("h3", { text: guide.title });
+      titleCol.createEl("h3", { text: stripLeadingDialogEmoji(guide.title) });
+      const headRight = head.createDiv({ cls: "tpt-cc-modal-head-right" });
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+        AporiaPipelineGuideUI.appendBetaBadge(headRight, this.app, {
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: stripLeadingDialogEmoji(guide.title),
+        });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+        AporiaPipelineGuideUI.appendSuiteDoctorButton(headRight, this.app, {
+          compact: true,
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: stripLeadingDialogEmoji(guide.title),
+        });
+      }
+      appendAporiaAtelierMark(headRight, { label: stripLeadingDialogEmoji(guide.title), sealOnly: true, theme: this.theme, inModal: true });
       contentEl.createDiv({ cls: "tpt-cc-muted tpt-cc-mb-8", text: guide.summary });
 
       const svgStage = contentEl.createDiv({ cls: "tpt-cc-guide-svg-box" });
@@ -315,13 +628,33 @@ function createCommandCenterViewClass(deps) {
 
       contentEl.createEl("h4", { cls: "tpt-cc-subhead", text: guide.guideHeadline });
       const cardsGrid = contentEl.createDiv({ cls: "tpt-cc-guide-cards" });
+      const cardEls = [];
       (guide.guideCards || []).forEach((gc, idx) => {
-        const card = cardsGrid.createDiv({ cls: "tpt-cc-guide-card" });
+        const stepNum = String(idx + 1);
+        const card = cardsGrid.createDiv({ cls: "tpt-cc-guide-card", attr: { "data-guide-card-step": stepNum } });
         setCssVar(card, "--tpt-cc-banner-accent", guide.accent);
         const top = card.createDiv({ cls: "tpt-cc-title-line" });
-        top.createSpan({ cls: "tpt-cc-guide-num", text: String(idx + 1) });
+        top.createSpan({ cls: "tpt-cc-guide-num", text: stepNum });
         top.createEl("strong", { text: gc.title });
         card.createDiv({ cls: "tpt-cc-item-desc", text: gc.desc });
+        cardEls.push({ stepNum, card });
+      });
+      const setHoverStep = (stepStr) => {
+        for (const entry of cardEls) {
+          entry.card.toggleClass("is-step-hover", entry.stepNum === stepStr);
+        }
+        svgStage.querySelectorAll("[data-guide-step]").forEach((g) => {
+          g.classList.toggle("is-step-hover", g.getAttribute("data-guide-step") === stepStr);
+        });
+      };
+      for (const entry of cardEls) {
+        entry.card.addEventListener("mouseenter", () => setHoverStep(entry.stepNum));
+        entry.card.addEventListener("mouseleave", () => setHoverStep(""));
+      }
+      svgStage.querySelectorAll("[data-guide-step]").forEach((g) => {
+        const st = g.getAttribute("data-guide-step") || "";
+        g.addEventListener("mouseenter", () => setHoverStep(st));
+        g.addEventListener("mouseleave", () => setHoverStep(""));
       });
 
       if (guide.quickTip) {
@@ -336,6 +669,139 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
+      this.contentEl.empty();
+    }
+  }
+
+  class StudyChronicleGuideModal extends Modal {
+    constructor(app, { initialTab = "overview", theme = "dark", hostDoc = null } = {}) {
+      super(app);
+      this.activeTabId = initialTab || "overview";
+      this.theme = theme || "dark";
+      this.hostDoc = hostDoc || null;
+    }
+
+    onOpen() {
+      mountModalInHostDoc(this, this.hostDoc);
+      this.modalEl?.addClass("tpt-cc-chron-guide-modal");
+      ensureAccessibleModalClose(this);
+      this.render();
+    }
+
+    render() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.addClass("tpt-cc-modal");
+      contentEl.addClass("tpt-cc-chron-guide-body");
+      const pipeCore = (typeof AporiaPipelineGuideCore !== "undefined" && AporiaPipelineGuideCore) ||
+        (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.pipeCore);
+      const tabs = (pipeCore && Array.isArray(pipeCore.STUDY_CHRONICLE_GUIDE_TABS)) ? pipeCore.STUDY_CHRONICLE_GUIDE_TABS : [];
+      if (!tabs.length) {
+        contentEl.createDiv({ cls: "tpt-cc-muted", text: "Study Chronicle help pages are loading." });
+        return;
+      }
+      if (!tabs.some((t) => t.id === this.activeTabId)) this.activeTabId = tabs[0].id;
+      const curDoc = contentEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+      const curTheme = curDoc && curDoc.body && curDoc.body.classList.contains("theme-light") ? "light" : "dark";
+
+      const head = contentEl.createDiv({ cls: "tpt-cc-guide-head tpt-aa-modal-head tpt-cc-chron-guide-head" });
+      const logoHost = head.createDiv({ cls: "tpt-modal-bento-logo" });
+      if (typeof pipeCore.renderChronicleRailBentoSVG === "function") {
+        appendSvgNodeSafely(logoHost, pipeCore.renderChronicleRailBentoSVG("chronicle", curTheme));
+      } else {
+        appendSvgNodeSafely(logoHost, renderTriageLogoBentoSVG(curTheme));
+      }
+      const titleWrap = head.createDiv({ cls: "tpt-cc-chron-guide-head-copy" });
+      titleWrap.createEl("h3", { text: "Study Chronicle & Research Level Process — Authoritative Guide" });
+      titleWrap.createDiv({
+        cls: "tpt-cc-muted",
+        text: "Complete visual reference for L0–L5 study tracking, Naming & Snapshots, Inspect vs. Active Mode, Surgical .md Sync, Traffic Lights, and Run History.",
+      });
+      const headRight = head.createDiv({ cls: "tpt-cc-modal-head-right" });
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+        AporiaPipelineGuideUI.appendBetaBadge(headRight, this.app, {
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Study Chronicle Guide",
+        });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+        AporiaPipelineGuideUI.appendSuiteDoctorButton(headRight, this.app, {
+          compact: true,
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Study Chronicle Guide",
+        });
+      }
+      appendAporiaAtelierMark(headRight, { label: "Study Chronicle Guide", sealOnly: true, theme: curTheme, inModal: true });
+
+      const tabBar = contentEl.createDiv({ cls: "tpt-cc-chron-guide-tabs" });
+      for (const t of tabs) {
+        const btn = tabBar.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-chron-guide-tab${t.id === this.activeTabId ? " is-active" : ""}`,
+          text: t.label,
+        });
+        btn.addEventListener("click", () => {
+          this.activeTabId = t.id;
+          this.render();
+        });
+      }
+
+      const cur = tabs.find((t) => t.id === this.activeTabId) || tabs[0];
+      const curIdx = tabs.findIndex((t) => t.id === cur.id);
+
+      const scrollBody = contentEl.createDiv({ cls: "tpt-cc-chron-guide-scroll" });
+      const hero = scrollBody.createDiv({ cls: "tpt-cc-chron-guide-hero" });
+      hero.createDiv({ cls: "tpt-cc-chron-guide-kicker", text: cur.kicker });
+      hero.createEl("h4", { cls: "tpt-cc-chron-guide-title", text: cur.title });
+      hero.createDiv({ cls: "tpt-cc-chron-guide-summary", text: cur.summary });
+
+      if (typeof pipeCore.renderChronicleGuideDiagramSVG === "function") {
+        const diagBox = scrollBody.createDiv({ cls: "tpt-cc-chron-guide-diagram" });
+        appendSvgNodeSafely(diagBox, pipeCore.renderChronicleGuideDiagramSVG(cur.id, curTheme));
+      }
+
+      const secGrid = scrollBody.createDiv({ cls: "tpt-cc-chron-guide-grid" });
+      for (const sec of cur.sections || []) {
+        const card = secGrid.createDiv({ cls: "tpt-cc-chron-guide-card" });
+        card.createEl("h5", { cls: "tpt-cc-chron-guide-card-h", text: sec.heading });
+        const ul = card.createEl("ul", { cls: "tpt-cc-chron-guide-list" });
+        for (const bullet of sec.bullets || []) {
+          ul.createEl("li", { text: bullet });
+        }
+      }
+
+      if (cur.tip) {
+        const tipBox = scrollBody.createDiv({ cls: "tpt-cc-callout tpt-cc-chron-guide-tip" });
+        tipBox.createEl("strong", { text: "Pro Tip: " });
+        tipBox.createSpan({ text: cur.tip });
+      }
+
+      const footer = contentEl.createDiv({ cls: "tpt-cc-chron-guide-footer" });
+      const prevBtn = footer.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "← Previous Page" });
+      prevBtn.disabled = curIdx <= 0;
+      prevBtn.addEventListener("click", () => {
+        if (curIdx > 0) {
+          this.activeTabId = tabs[curIdx - 1].id;
+          this.render();
+        }
+      });
+      const nextBtn = footer.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "Next Page →" });
+      nextBtn.disabled = curIdx >= tabs.length - 1;
+      nextBtn.addEventListener("click", () => {
+        if (curIdx < tabs.length - 1) {
+          this.activeTabId = tabs[curIdx + 1].id;
+          this.render();
+        }
+      });
+      footer.createDiv({ attr: { style: "flex:1 1 auto;" } });
+      footer.createSpan({ cls: "tpt-cc-muted", text: `Page ${curIdx + 1} of ${tabs.length}` });
+      const okBtn = footer.createEl("button", { type: "button", cls: "mod-cta tpt-cc-btn", text: "Got it" });
+      okBtn.addEventListener("click", () => this.close());
+    }
+
+    onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
@@ -347,7 +813,9 @@ function createCommandCenterViewClass(deps) {
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.view && this.view.contentEl && this.view.contentEl.ownerDocument);
       this.modalEl?.addClass("tpt-cc-studio-popout-modal");
+      ensureAccessibleModalClose(this);
       this.rerender();
     }
 
@@ -369,16 +837,19 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
-      if (this.view.popoutStudioModal === this) {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
+      if (this.view && this.view.popoutStudioModal === this) {
         this.view.popoutStudioModal = null;
       }
       this.contentEl.empty();
-      this.view.render();
+      if (this.view && !this.view._closed && this.view.contentEl && this.view.contentEl.isConnected) {
+        this.view.render();
+      }
     }
   }
 
   class TextPopoutModal extends Modal {
-    constructor(app, { title = "Expanded Editor", subtitle = "", text = "", editable = false, placeholder = "", onInput = null, onCopy = null, onSave = null, saveLabel = "💾 Save as Vault .md" } = {}) {
+    constructor(app, { title = "Expanded Editor", subtitle = "", text = "", editable = false, placeholder = "", onInput = null, onCopy = null, onSave = null, saveLabel = "💾 Save as Vault .md", hostDoc = null } = {}) {
       super(app);
       this.modalTitle = title;
       this.subtitle = subtitle;
@@ -389,27 +860,33 @@ function createCommandCenterViewClass(deps) {
       this.onCopy = onCopy;
       this.onSave = onSave;
       this.saveLabel = saveLabel;
+      this.hostDoc = hostDoc;
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.hostDoc);
+      ensureAccessibleModalClose(this);
       this.modalEl?.addClass("tpt-cc-text-popout-modal");
       const { contentEl } = this;
       contentEl.empty();
       contentEl.addClass("tpt-cc-root");
       contentEl.addClass("tpt-cc-text-popout-root");
 
-      const head = contentEl.createDiv({ cls: "tpt-cc-studio-head" });
+      const head = contentEl.createDiv({ cls: "tpt-cc-studio-head tpt-aa-modal-head" });
+      const popTheme = getCcModalTheme(this);
       const titleBox = head.createDiv({ cls: "tpt-cc-title-line" });
-      titleBox.createEl("h3", { text: this.modalTitle });
+      const popLogo = titleBox.createDiv({ cls: "tpt-modal-bento-logo" });
+      appendSvgNodeSafely(popLogo, renderTriageLogoBentoSVG(popTheme));
+      titleBox.createEl("h3", { text: stripLeadingDialogEmoji(this.modalTitle) });
       const actions = head.createDiv({ cls: "tpt-cc-btn-row" });
 
       const copyBtn = actions.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "📋 Copy" });
       copyBtn.addEventListener("click", async () => {
         if (typeof this.onCopy === "function") {
           await this.onCopy(this.textValue);
-        } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(this.textValue);
-          new Notice(`📋 Copied ${this.modalTitle} to clipboard.`);
+        } else {
+          const ok = await copyCcText(copyBtn, this.textValue);
+          new Notice(ok ? `📋 Copied ${this.modalTitle} to clipboard.` : "Clipboard unavailable.");
         }
       });
 
@@ -422,6 +899,22 @@ function createCommandCenterViewClass(deps) {
 
       const closeBtn = actions.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "◫ Dock" });
       closeBtn.addEventListener("click", () => this.close());
+      if (typeof AporiaPipelineGuideUI !== "undefined") {
+        if (typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+          AporiaPipelineGuideUI.appendBetaBadge(actions, this.app, {
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: stripLeadingDialogEmoji(this.modalTitle),
+          });
+        }
+        if (typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+          AporiaPipelineGuideUI.appendSuiteDoctorButton(actions, this.app, {
+            compact: true,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: stripLeadingDialogEmoji(this.modalTitle),
+          });
+        }
+      }
+      appendAporiaAtelierMark(actions, { label: stripLeadingDialogEmoji(this.modalTitle), iconOnly: false, theme: popTheme, inModal: true });
 
       const body = contentEl.createDiv({ cls: "tpt-cc-text-popout-body" });
       if (this.subtitle) {
@@ -440,6 +933,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
@@ -452,6 +946,8 @@ function createCommandCenterViewClass(deps) {
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.view && this.view.contentEl && this.view.contentEl.ownerDocument);
+      ensureAccessibleModalClose(this);
       this.modalEl?.addClass("tpt-cc-quick-peek-modal");
       this.rerender();
     }
@@ -463,12 +959,38 @@ function createCommandCenterViewClass(deps) {
       contentEl.addClass("tpt-cc-modal");
       const run = this.run;
 
-      const head = contentEl.createDiv({ cls: "tpt-cc-qp-head" });
-      head.createEl("h3", { text: `👁 ${run.scopeName || "Study Quick Peek"}` });
+      const qpTheme = getCcModalTheme(this);
+      const uhead = AporiaPipelineGuideUI.renderUnifiedHeader(contentEl, this.app, {
+        variant: "modal",
+        inModal: true,
+        extraClass: "tpt-cc-qp-head tpt-aa-modal-head",
+        tone: "triage",
+        stageId: "l2",
+        bentoSvg: renderTriageLogoBentoSVG(qpTheme),
+        title: stripLeadingDialogEmoji(run.scopeName || "Study Quick Peek"),
+        subtitle: "Inspect study run assets, output coverage, and direct open links",
+      });
+      const head = uhead.rightEl;
       const meta = head.createDiv({ cls: "tpt-cc-btn-row" });
       if (run.publishedYear) meta.createSpan({ cls: "tpt-cc-badge", text: `Published ${run.publishedYear}` });
       if (run.citekey) meta.createSpan({ cls: "tpt-cc-badge tpt-cc-badge-accent", text: `@${run.citekey}` });
       meta.createSpan({ cls: "tpt-cc-badge", text: `${run.assetCount || run.assets.length} asset(s) · ${run.totalSizeLabel || ""}` });
+      if (typeof AporiaPipelineGuideUI !== "undefined") {
+        if (typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+          AporiaPipelineGuideUI.appendBetaBadge(head, this.app, {
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Study Quick Peek",
+          });
+        }
+        if (typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+          AporiaPipelineGuideUI.appendSuiteDoctorButton(head, this.app, {
+            compact: true,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Study Quick Peek",
+          });
+        }
+      }
+      appendAporiaAtelierMark(head, { label: "Study Quick Peek", sealOnly: true, theme: qpTheme, inModal: true });
 
       const cov = run.coverage || CommandCenterCore.computeStudyRunCoverage(run.assets || []);
       const covRow = contentEl.createDiv({ cls: "tpt-cc-qp-cov-row tpt-cc-mb-8" });
@@ -536,6 +1058,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
@@ -549,6 +1072,8 @@ function createCommandCenterViewClass(deps) {
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.view && this.view.contentEl && this.view.contentEl.ownerDocument);
+      ensureAccessibleModalClose(this);
       this.modalEl?.addClass("tpt-cc-snapshot-modal");
       this.rerender();
     }
@@ -601,19 +1126,52 @@ function createCommandCenterViewClass(deps) {
       const selectedSnap = snapshots.find((s) => String(s.id) === this.selectedId) || null;
 
       // Header
-      const head = contentEl.createDiv({ cls: "tpt-cc-snapshot-head" });
-      const hLeft = head.createDiv({ cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
+      const tmDoc = this.modalEl && this.modalEl.ownerDocument ? this.modalEl.ownerDocument : typeof document !== "undefined" ? document : null;
       const tmTheme =
-        typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+        tmDoc && tmDoc.body && tmDoc.body.classList.contains("theme-light")
           ? "light"
           : "dark";
-      const tmLogoHost = hLeft.createDiv({ cls: "tpt-logo-graphic" });
-      appendSvgNodeSafely(tmLogoHost, renderTimeMachineLogoBentoSVG(tmTheme));
-      hLeft.createEl("h3", { text: "Snapshot Time-Machine & Rollback Inspector" });
-      hLeft.createSpan({
+      const tmUhead = AporiaPipelineGuideUI.renderUnifiedHeader(contentEl, this.app, {
+        variant: "modal",
+        inModal: true,
+        extraClass: "tpt-cc-snapshot-head",
+        tone: "triage",
+        stageId: "l2",
+        bentoSvg: renderTimeMachineLogoBentoSVG(tmTheme),
+        title: "Snapshot Time-Machine & Rollback Inspector",
+        subtitle: "Compare, checkpoint, and safely restore Objectives & 9-slot Palette workspace states",
+        rightClass: "tpt-cc-modal-head-right",
+      });
+      tmUhead.titleRowEl.createSpan({
         cls: "tpt-cc-badge",
         text: `${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS}`,
       });
+      const tmHeadRight = tmUhead.rightEl;
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+        AporiaPipelineGuideUI.appendBetaBadge(tmHeadRight, this.app, {
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Snapshot Time-Machine",
+        });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+        AporiaPipelineGuideUI.appendSuiteDoctorButton(tmHeadRight, this.app, {
+          compact: true,
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Snapshot Time-Machine",
+        });
+      }
+      const tmHelpBtn = tmHeadRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+      tmHelpBtn.setAttribute("aria-label", "Open Study Packs & Snapshot Time-Machine guide");
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+        AporiaPipelineGuideUI.mountGuideQuestionIcon(tmHelpBtn, 13);
+      } else {
+        tmHelpBtn.textContent = "?";
+      }
+      setObsTip(tmHelpBtn, "Open Study Packs & Snapshot Time-Machine visual guide");
+      tmHelpBtn.addEventListener("click", () => {
+        new TabVisualGuideModal(this.app, { tabId: "packs", theme: tmTheme, hostDoc: tmDoc }).open();
+      });
+      appendAporiaAtelierMark(tmHeadRight, { label: "Snapshot Time-Machine", sealOnly: true, theme: tmTheme, inModal: true });
 
       // Safety Guarantee Callout (no raw backticks inside HTML/UI copy)
       const safety = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
@@ -872,6 +1430,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       this.contentEl.empty();
     }
   }
@@ -889,6 +1448,8 @@ function createCommandCenterViewClass(deps) {
     }
 
     onOpen() {
+      mountModalInHostDoc(this, this.view && this.view.contentEl && this.view.contentEl.ownerDocument);
+      ensureAccessibleModalClose(this);
       if (this.modalEl) {
         this.modalEl.addClass("tpt-cc-handyman-modal");
       }
@@ -907,7 +1468,7 @@ function createCommandCenterViewClass(deps) {
         this.view.handymanAudit = await this.view.plugin.runObsidianHandymanSweep(this.view.researchAssets);
         this._initializedSelectionForAudit = null;
         if (!silent) {
-          new Notice(`🩺 Handyman Sweep: ${this.view.handymanAudit.summaryLabel}`);
+          new Notice(`Handyman Sweep: ${this.view.handymanAudit.summaryLabel}`);
         }
       } catch (e) {
         new Notice(`Diagnostic sweep failed: ${e.message}`);
@@ -936,7 +1497,8 @@ function createCommandCenterViewClass(deps) {
     }
 
     getThemeMode() {
-      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+      const doc = this.modalEl && this.modalEl.ownerDocument ? this.modalEl.ownerDocument : typeof document !== "undefined" ? document : null;
+      return doc && doc.body?.classList?.contains("theme-light") ? "light" : "dark";
     }
 
     renderDryRunPreview(parent, item) {
@@ -1001,12 +1563,62 @@ function createCommandCenterViewClass(deps) {
       const mottoIdx = Number(this.view.plugin.settings.handymanMottoIndex || 0);
       const mottoText = CommandCenterCore.getHandymanMotto(mottoIdx);
 
-      // 0. Top Header Row (matches Snapshot Time-Machine modal grammar)
-      const head = contentEl.createDiv({ cls: "tpt-cc-snapshot-head" });
-      const hLeft = head.createDiv({ cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
-      const hmLogoHost = hLeft.createDiv({ cls: "tpt-logo-graphic" });
-      appendSvgNodeSafely(hmLogoHost, renderHandymanLogoBentoSVG(theme));
-      hLeft.createEl("h3", { text: guide.title });
+      // 0. Top Header Row (Unified Header Grammar)
+      const hmUhead = AporiaPipelineGuideUI.renderUnifiedHeader(contentEl, this.app, {
+        variant: "modal",
+        inModal: true,
+        extraClass: "tpt-cc-snapshot-head",
+        tone: "triage",
+        stageId: "l2",
+        bentoSvg: renderHandymanLogoBentoSVG(theme),
+        title: guide.title,
+        subtitle: "Dry-run vault link repair, YAML backfill, palette drift alignment & non-destructive _Archive/ cleanup",
+        rightClass: "tpt-cc-modal-brand-right",
+      });
+      const hLeft = hmUhead.titleRowEl;
+      const hRight = hmUhead.rightEl;
+      if (typeof AporiaPipelineGuideUI !== "undefined") {
+        if (typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+          AporiaPipelineGuideUI.appendBetaBadge(hRight, this.app, {
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Handyman's Workbench",
+            activeTab: "Handyman",
+          });
+        }
+        if (typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+          AporiaPipelineGuideUI.appendSuiteDoctorButton(hRight, this.app, {
+            compact: true,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Handyman's Workbench",
+            activeTab: "Handyman",
+            getContext: () => {
+              const cat = CommandCenterCore.HANDYMAN_CATEGORIES.find((c) => c.id === this.selectedCategory);
+              const items = (this.view?.handymanAudit?.byCategory?.[this.selectedCategory]) || [];
+              const firstMsg = items[0]?.message ? ` — e.g. ${items[0].message}` : "";
+              return {
+                activeIssue: cat ? `${cat.obsidianTitle} (${items.length} item(s))${firstMsg}` : "",
+              };
+            },
+          });
+        }
+      }
+      const hmGuideBtn = hRight.createEl("button", {
+        type: "button",
+        cls: "aa-guide-icon-btn is-compact tpt-cc-guide-btn",
+      });
+      hmGuideBtn.setAttribute("aria-label", "Open visual overview & safety notes for Handyman's Workbench");
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+        AporiaPipelineGuideUI.mountGuideQuestionIcon(hmGuideBtn, 13);
+      } else {
+        hmGuideBtn.textContent = "?";
+      }
+      setObsTip(hmGuideBtn, "Open visual overview & safety notes for Handyman's Workbench");
+      hmGuideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          new TabVisualGuideModal(this.app, { tabId: "handyman", theme, hostDoc: contentEl.ownerDocument }).open();
+        }
+      });
+      appendAporiaAtelierMark(hRight, { label: "Handyman Workbench", iconOnly: true, theme, inModal: true });
 
       if (audit) {
         hLeft.createSpan({
@@ -1068,22 +1680,10 @@ function createCommandCenterViewClass(deps) {
       const sweepTopBtn = rightActs.createEl("button", {
         type: "button",
         cls: "mod-cta tpt-cc-mini-btn",
-        text: this.busy ? "Sweeping…" : "🩺 Re-Sweep",
+        text: this.busy ? "Sweeping…" : "↻ Re-Sweep",
       });
       sweepTopBtn.disabled = this.busy;
       sweepTopBtn.addEventListener("click", () => this.runSweep({ silent: false }));
-
-      const guideBtn = rightActs.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
-        text: "? Visual Guide",
-      });
-      setObsTip(guideBtn, "Open visual overview & safety notes for Handyman's Workbench");
-      guideBtn.addEventListener("click", () => {
-        if (typeof Modal === "function") {
-          new TabVisualGuideModal(this.app, { tabId: "handyman", theme }).open();
-        }
-      });
 
       // 2. Emerald Safety Guarantee Banner
       const safety = contentEl.createDiv({ cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
@@ -1105,14 +1705,14 @@ function createCommandCenterViewClass(deps) {
       // 3. Split Body: Left Category Rail | Right Dry-Run Inspector
       if (this.busy && !audit) {
         const loading = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
-        loading.createEl("strong", { text: "🩺 Sweeping vault notes, frontmatter, Visual Books & suite palettes…" });
+        loading.createEl("strong", { text: "Sweeping vault notes, frontmatter, Visual Books & suite palettes…" });
       } else if (!audit) {
         const empty = contentEl.createDiv({ cls: "tpt-cc-empty tpt-cc-handyman-loading" });
         empty.createDiv({ text: "Run a workspace sweep to inspect suite health, broken URIs, palette drift, and superseded duplicates." });
         const goBtn = empty.createEl("button", {
           type: "button",
           cls: "mod-cta tpt-cc-btn tpt-cc-mt-12",
-          text: "🩺 Run Suite Diagnostic Sweep",
+          text: "Run Suite Diagnostic Sweep",
         });
         goBtn.addEventListener("click", () => this.runSweep({ silent: false }));
       } else {
@@ -1204,6 +1804,27 @@ function createCommandCenterViewClass(deps) {
         }
 
         const actBtns = actBar.createDiv({ cls: "tpt-cc-btn-row" });
+        if (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.openSuiteDoctorOrFallback) {
+          const askDocBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+          });
+          if (typeof AporiaPipelineGuideUI.renderDoctorPulseSvg === "function") {
+            appendSvgNodeSafely(askDocBtn, AporiaPipelineGuideUI.renderDoctorPulseSvg(13));
+          }
+          askDocBtn.createSpan({ text: " Ask Organon" });
+          setObsTip(askDocBtn, "Open Organon Suite Doctor (F4) pre-loaded with this Handyman diagnostic category or report a GitHub issue");
+          askDocBtn.addEventListener("click", () => {
+            const topMsg = filteredItems[0]?.message ? ` — ${filteredItems[0].message}` : "";
+            AporiaPipelineGuideUI.openSuiteDoctorOrFallback(this.app, {
+              sourcePluginId: activeCat.id === "live_sync_health" ? "taxonomy-zotero-sync" : "taxonomy-pdf-triage",
+              sourcePluginName: "Handyman's Workbench",
+              activeTab: activeCat.obsidianTitle,
+              activeIssue: `${activeCat.obsidianTitle} (${allItems.length} item(s))${topMsg}`,
+              sourceEl: askDocBtn,
+            });
+          });
+        }
         if (isSelectableCat && filteredItems.length > 0) {
           const allChecked = checkedInCat.length === filteredItems.length;
           const toggleAllBtn = actBtns.createEl("button", {
@@ -1221,7 +1842,45 @@ function createCommandCenterViewClass(deps) {
           });
         }
 
-        if (activeCat.id === "broken_zotero_uri" && allItems.length > 0) {
+        if (activeCat.id === "live_sync_health") {
+          const hasPending = allItems.some((it) => it.repairAction === "flush_live_sync_queue");
+          if (hasPending) {
+            const flushBtn = actBtns.createEl("button", {
+              type: "button",
+              cls: "mod-cta tpt-cc-mini-btn",
+              text: "⇄ Flush & Sync Now",
+            });
+            flushBtn.disabled = this.busy;
+            setObsTip(flushBtn, "Run Zotero Desk incremental delta sync and flush queued local edits via the Local Write Bridge");
+            flushBtn.addEventListener("click", async () => {
+              this.busy = true;
+              this.rerender();
+              try {
+                const res = await this.view.plugin.flushZoteroDeskLiveSyncQueue();
+                new Notice(
+                  res && res.remaining > 0
+                    ? `⇄ Sync finished — ${res.remaining} edit(s) still queued (check Zotero Local API / Write Bridge).`
+                    : "⇄ Zotero Desk 2-way sync flushed cleanly."
+                );
+                this.busy = false;
+                await this.runSweep({ silent: true });
+              } catch (e) {
+                new Notice(`Live sync flush failed: ${e.message}`);
+                this.busy = false;
+                this.rerender();
+              }
+            });
+          }
+          const syncCfgBtn = actBtns.createEl("button", {
+            type: "button",
+            cls: hasPending ? "tpt-cc-mini-btn" : "mod-cta tpt-cc-mini-btn",
+            text: "⚙️ Open Sync Settings",
+          });
+          setObsTip(syncCfgBtn, "Open branded Zotero 2-Way Sync & Auto-Sync Control modal");
+          syncCfgBtn.addEventListener("click", () => {
+            this.view.plugin.openZoteroDeskSyncSettings(syncCfgBtn);
+          });
+        } else if (activeCat.id === "broken_zotero_uri" && allItems.length > 0) {
           const repairableChecked = checkedInCat.filter((it) => it.preview?.autoRepairable !== false);
           const uriBtn = actBtns.createEl("button", {
             type: "button",
@@ -1448,8 +2107,8 @@ function createCommandCenterViewClass(deps) {
           platform: "Obsidian",
         });
         try {
-          if (navigator?.clipboard?.writeText) await navigator.clipboard.writeText(md);
-          new Notice("📋 Copied Handyman Diagnostic Report (.md) to clipboard.");
+          const ok = await copyCcText(copyBtn, md);
+          new Notice(ok ? "📋 Copied Handyman Diagnostic Report (.md) to clipboard." : "Could not write to clipboard.");
         } catch (_) {
           new Notice("Could not write to clipboard.");
         }
@@ -1478,6 +2137,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     onClose() {
+      if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
       if (this.view && this.view.lastHandymanModal === this) {
         this.view.lastHandymanModal = null;
       }
@@ -1499,15 +2159,20 @@ function createCommandCenterViewClass(deps) {
       this.assetOnlySuperseded = false;
       this.assetSortBy = "newest"; // "newest" | "oldest" | "largest" | "name" | "scope" | "published_newest" | "published_oldest"
       this.assetShowPublishedCol = true;
-      this.selectedAssetIds = new Set();
+      this.selectedAssetIds = new Set(
+        plugin && plugin._sharedCartStagedAssetIds ? [...plugin._sharedCartStagedAssetIds] : []
+      );
       this.expandedStudyRuns = new Set();
-      this.shareCart = CommandCenterCore.createDefaultShareKitCart();
+      this.shareCart = CommandCenterCore.createDefaultShareKitCart({
+        stagedAssetIds: [...this.selectedAssetIds],
+      });
       this.assetsCartOpen = true;
       this.assetsCartLayoutMode = "split"; // "split" | "stack"
       this.assetsCartSplitPct = 68;
       this.assetsCartStackPct = 56;
+      const initDoc = (this.contentEl && this.contentEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
       this.analyticsTheme =
-        typeof document !== "undefined" && document.body?.classList?.contains("theme-light")
+        initDoc && initDoc.body?.classList?.contains("theme-light")
           ? "light"
           : "dark";
       this.activeAnalyticsChartId = CommandCenterCore.normalizeAnalyticsChartId(
@@ -1517,6 +2182,7 @@ function createCommandCenterViewClass(deps) {
       this.nlmScopeKey = "all";
       this.nlmScopeCache = null;
       this.nlmPacketMode = "delta"; // "delta" | "full"
+      this.nlmPacketDepth = (plugin && plugin.settings && plugin.settings.notebooklmDefaultDepth) || "highlights"; // "highlights" | "fulltext"
       this.nlmShowNewLedgerBar = false;
       this.nlmCompiledPreview = "";
       this.nlmActiveTemplateId = "audio_debate";
@@ -1571,6 +2237,7 @@ function createCommandCenterViewClass(deps) {
       this.zoteroPing = { status: "idle", label: "Checking Zotero Desktop…", itemCount: 0 };
       this.corpusSaturation = [];
       this.corpusStats = { paperCount: 0, passageCount: 0, tier1Count: 0 };
+      this.corpusScanMeta = { truncated: false, totalMatchedCandidates: 0, maxPapers: 2000 };
       this.vaultPacks = [];
       this._unsubscribeChange = null;
       this._unsubscribeRegistry = null;
@@ -1582,7 +2249,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     getDisplayText() {
-      return "Researcher Suite Command Center";
+      return "Aporia Atelier Command Center";
     }
 
     getIcon() {
@@ -1590,6 +2257,7 @@ function createCommandCenterViewClass(deps) {
     }
 
     async onOpen() {
+      this._closed = false;
       this._unsubscribeChange = this.plugin.onCommandCenterChange(() => {
         this.refreshDataAndRender({ rescanVault: false });
       });
@@ -1597,10 +2265,123 @@ function createCommandCenterViewClass(deps) {
       if (reg && typeof reg.subscribe === "function") {
         this._unsubscribeRegistry = reg.subscribe(() => this.render());
       }
+      if (this.app && this.app.workspace && typeof this.app.workspace.on === "function") {
+        this.registerEvent(this.app.workspace.on("css-change", () => this.render()));
+      }
+      if (this.app && this.app.vault && typeof this.app.vault.on === "function") {
+        this.registerEvent(
+          this.app.vault.on("delete", (file) => {
+            const p = file && file.path ? String(file.path).replace(/\\/g, "/") : "";
+            if (!p) return;
+            const hadStaged = this.selectedAssetIds.has(p);
+            const hadAsset = Array.isArray(this.researchAssets) && this.researchAssets.some((a) => a && (a.id === p || a.path === p));
+            if (hadStaged || hadAsset) {
+              this.researchAssets = (this.researchAssets || []).filter((a) => a && a.id !== p && a.path !== p);
+              this.unstageAssets([p], { skipRender: true });
+              this.recomputeTriageAnalytics();
+              this.render();
+            }
+          })
+        );
+        this.registerEvent(
+          this.app.vault.on("rename", (file, oldPath) => {
+            const prev = String(oldPath || "").replace(/\\/g, "/");
+            const next = file && file.path ? String(file.path).replace(/\\/g, "/") : "";
+            if (!prev) return;
+            if (this.selectedAssetIds.has(prev)) {
+              this.unstageAssets([prev], { skipRender: true });
+              if (next && !(typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(next))) {
+                this.stageAssets([next], { skipRender: true });
+              }
+              this.refreshDataAndRender({ rescanVault: true });
+            }
+          })
+        );
+      }
       await this.refreshDataAndRender({ rescanVault: true, pingZotero: true });
     }
 
+    openStudyChronicleGuideModal(initialTab = "overview", sourceEl = null) {
+      const hostDoc = (sourceEl && sourceEl.ownerDocument) || (this.contentEl && this.contentEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+      if (typeof Modal === "function") {
+        new StudyChronicleGuideModal(this.app, { initialTab: initialTab || "overview", theme: this.getUiThemeMode(), hostDoc }).open();
+      }
+    }
+
+    getRecordedChronicleLevelCodes() {
+      try {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+          const rt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(this.app || this.plugin?.app);
+          const chron = rt.getDisplayedChronicle();
+          if (chron && chron.levels) {
+            return Object.keys(chron.levels).filter((k) => chron.levels[k] && chron.levels[k].hasRun);
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    cleanupActiveDrags() {
+      if (!this._activeDragCleanups) return;
+      for (const fn of [...this._activeDragCleanups]) {
+        try { fn(); } catch (_) {}
+      }
+      this._activeDragCleanups.clear();
+    }
+
+    bindSplitResizerDrag(resizer, { onStart, onMove }) {
+      if (!resizer || typeof resizer.addEventListener !== "function") return;
+      if (!this._activeDragCleanups) this._activeDragCleanups = new Set();
+      resizer.addEventListener("pointerdown", (ev) => {
+        if (ev.button != null && ev.button !== 0 && ev.pointerType === "mouse") return;
+        ev.preventDefault();
+        const state = typeof onStart === "function" ? onStart(ev) : {};
+        if (state === false) return;
+        const pid = ev.pointerId;
+        try {
+          if (pid != null && typeof resizer.setPointerCapture === "function") {
+            resizer.setPointerCapture(pid);
+          }
+        } catch (_) {}
+        resizer.addClass("is-dragging");
+        const doc = resizer.ownerDocument || (typeof document !== "undefined" ? document : null);
+        const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+        const handleMove = (mEv) => {
+          if (pid != null && mEv.pointerId != null && mEv.pointerId !== pid) return;
+          if (typeof onMove === "function") onMove(mEv, state);
+        };
+        const teardown = () => {
+          resizer.removeClass("is-dragging");
+          try {
+            if (pid != null && typeof resizer.releasePointerCapture === "function") {
+              resizer.releasePointerCapture(pid);
+            }
+          } catch (_) {}
+          if (doc) {
+            doc.removeEventListener("pointermove", handleMove);
+            doc.removeEventListener("pointerup", teardown);
+            doc.removeEventListener("pointercancel", teardown);
+          }
+          if (win) {
+            win.removeEventListener("blur", teardown);
+          }
+          if (this._activeDragCleanups) this._activeDragCleanups.delete(teardown);
+        };
+        this._activeDragCleanups.add(teardown);
+        if (doc) {
+          doc.addEventListener("pointermove", handleMove);
+          doc.addEventListener("pointerup", teardown);
+          doc.addEventListener("pointercancel", teardown);
+        }
+        if (win) {
+          win.addEventListener("blur", teardown);
+        }
+      });
+    }
+
     async onClose() {
+      this._closed = true;
+      this.cleanupActiveDrags();
       if (typeof this._unsubscribeChange === "function") {
         this._unsubscribeChange();
         this._unsubscribeChange = null;
@@ -1625,7 +2406,7 @@ function createCommandCenterViewClass(deps) {
           this.nlmScopeCache = null;
         }
       }
-      if (["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"].includes(tabId)) {
+      if (["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"].includes(tabId)) {
         this.activeTab = tabId;
         this._pendingScrollReset = true;
         this.render();
@@ -1639,21 +2420,31 @@ function createCommandCenterViewClass(deps) {
     }
 
     stageAssets(ids, { skipRender = false } = {}) {
-      const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || "").trim()).filter(Boolean);
-      for (const id of list) this.selectedAssetIds.add(id);
+      const list = (Array.isArray(ids) ? ids : [ids])
+        .map((x) => String(x || "").trim())
+        .filter((x) => Boolean(x) && !(typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(x)));
+      if (this.plugin && !this.plugin._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds = new Set();
+      for (const id of list) {
+        this.selectedAssetIds.add(id);
+        if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.add(id);
+      }
       this.shareCart = CommandCenterCore.stageAssetsInCart(this.shareCart, list);
       if (!skipRender) this.render();
     }
 
     unstageAssets(ids, { skipRender = false } = {}) {
       const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || "").trim()).filter(Boolean);
-      for (const id of list) this.selectedAssetIds.delete(id);
+      for (const id of list) {
+        this.selectedAssetIds.delete(id);
+        if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.delete(id);
+      }
       this.shareCart = CommandCenterCore.unstageAssetsFromCart(this.shareCart, list);
       if (!skipRender) this.render();
     }
 
     clearStagedAssets({ skipRender = false } = {}) {
       this.selectedAssetIds.clear();
+      if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.clear();
       this.shareCart = Object.assign({}, this.shareCart, { stagedAssetIds: [] });
       if (!skipRender) this.render();
     }
@@ -1734,8 +2525,116 @@ function createCommandCenterViewClass(deps) {
       return out;
     }
 
+    buildChronicleFilesForShare(dateISO) {
+      const ing = this.shareCart.ingredients;
+      const sliceLevels = Array.isArray(this.shareCart.chronicleSliceLevels)
+        ? this.shareCart.chronicleSliceLevels
+        : [];
+      if (!ing.includeStudyChronicle && !ing.includeChronicleSlices && sliceLevels.length === 0) {
+        return [];
+      }
+      const pipeCore =
+        (typeof AporiaPipelineGuideCore !== "undefined" && AporiaPipelineGuideCore) ||
+        (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.pipeCore);
+      if (
+        !pipeCore ||
+        typeof AporiaPipelineGuideUI === "undefined" ||
+        typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime !== "function"
+      ) {
+        return [];
+      }
+      const appRef = this.app || (this.plugin && this.plugin.app) || null;
+      const rt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(appRef);
+      const chron = rt.getDisplayedChronicle();
+      if (!chron) return [];
+      const traffic = rt.getTrafficLights(chron);
+      const theme = this.getUiThemeMode();
+      const safeStudy = pipeCore.sanitizeChronicleStudyName(chron.studyName);
+      const out = [];
+
+      if (ing.includeStudyChronicle) {
+        try {
+          out.push({
+            fileName: `${safeStudy} - Study Chronicle.md`,
+            textContent: pipeCore.formatOverallStudyChronicleMD(chron),
+          });
+        } catch (_) {}
+        try {
+          const svg = pipeCore.renderChronicleExecutiveFunnelSVG(chron, traffic, theme);
+          if (svg) {
+            out.push({
+              fileName: `${safeStudy}_Executive_Funnel_${dateISO}.svg`,
+              textContent: svg,
+            });
+          }
+        } catch (_) {}
+        try {
+          const appMd = pipeCore.buildChronicleMethodsAppendixMD(chron, traffic);
+          if (appMd) {
+            out.push({
+              fileName: `${safeStudy}_Methods_Appendix_${dateISO}.md`,
+              textContent: appMd,
+            });
+          }
+        } catch (_) {}
+      }
+
+      const targetSpecs = [];
+      const seenCodes = new Set();
+      const pushSpec = (sp) => {
+        if (!sp || seenCodes.has(sp.code)) return;
+        seenCodes.add(sp.code);
+        targetSpecs.push(sp);
+      };
+      if (ing.includeChronicleSlices) {
+        const recorded = pipeCore.CHRONICLE_LEVEL_SPECS.filter(
+          (sp) => chron.levels && chron.levels[sp.code] && chron.levels[sp.code].hasRun
+        );
+        for (const sp of recorded) pushSpec(sp);
+        for (const lvl of sliceLevels) {
+          const sp = pipeCore.CHRONICLE_LEVEL_SPECS.find((s) => s.code === lvl);
+          if (sp) pushSpec(sp);
+        }
+        if (targetSpecs.length === 0) {
+          pushSpec(pipeCore.CHRONICLE_LEVEL_SPECS[0]);
+        }
+      } else if (sliceLevels.length > 0) {
+        for (const lvl of sliceLevels) {
+          const sp = pipeCore.CHRONICLE_LEVEL_SPECS.find((s) => s.code === lvl);
+          if (sp) pushSpec(sp);
+        }
+      }
+
+      for (const sp of targetSpecs) {
+        try {
+          const lv = (chron.levels && chron.levels[sp.code]) || { levelCode: sp.code, hasRun: false };
+          out.push({
+            fileName: `${safeStudy} ${sp.fileToken}.md`,
+            subFolder: "Stage_Slices",
+            textContent: pipeCore.formatSingleLevelChronicleMD(chron, lv),
+          });
+        } catch (_) {}
+      }
+      return out;
+    }
+
+    getLiveQualitativeCodebookForShare() {
+      try {
+        const reg = this.plugin && typeof this.plugin.getSuiteRegistry === "function" ? this.plugin.getSuiteRegistry() : null;
+        const qual = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("qualitative-studio") : null;
+        if (qual && typeof qual.getQualitativeCodebookPayload === "function") {
+          const payload = qual.getQualitativeCodebookPayload();
+          if (payload && payload.codeCount > 0 && payload.qdcXml) return payload;
+        }
+      } catch (err) {
+        if (err && err.isIrbShieldBlock) throw err;
+      }
+      return null;
+    }
+
     buildActiveShareExportPayload(sharePack, allAssets) {
       const ing = this.shareCart.ingredients;
+      const qualCb = ing.includeQdc ? this.getLiveQualitativeCodebookForShare() : null;
       const dateISO = new Date().toISOString().slice(0, 10);
       const scopeLabel = this.app?.vault?.getName?.() || "Workspace Corpus";
       const stats =
@@ -1752,7 +2651,12 @@ function createCommandCenterViewClass(deps) {
         ? this.buildAllLiveNotebookLMPrompts().prompts
         : [];
       const selectedAssets = ing.includeAssets
-        ? (allAssets || []).filter((a) => this.selectedAssetIds.has(a.id))
+        ? (allAssets || []).filter((a) => {
+            if (!a || !this.selectedAssetIds.has(a.id)) return false;
+            if (typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(a.path || a.fileName)) return false;
+            if (a.path && this.app?.vault?.getAbstractFileByPath && !this.app.vault.getAbstractFileByPath(a.path)) return false;
+            return true;
+          })
         : [];
       const methodsMarkdown = ing.includeMethodsBoilerplate
         ? CommandCenterCore.buildMethodsTransparencyMD(sharePack, {
@@ -1762,6 +2666,7 @@ function createCommandCenterViewClass(deps) {
           })
         : "";
       const analyticsFiles = this.buildAnalyticsFilesForShare(stats, scopeLabel, dateISO);
+      const chronicleFiles = this.buildChronicleFilesForShare(dateISO);
       return {
         format: this.shareFormat,
         includeQdc: ing.includeQdc,
@@ -1774,6 +2679,8 @@ function createCommandCenterViewClass(deps) {
         notebookLMPrompts,
         selectedAssets,
         analyticsFiles,
+        chronicleFiles,
+        qualitativeCodebook: qualCb,
         structuredLayout: true,
       };
     }
@@ -1793,6 +2700,7 @@ function createCommandCenterViewClass(deps) {
       if (counts.notebookLMPrompts) manifestLines.push(`- ${counts.notebookLMPrompts} NotebookLM grounded prompt(s) (/03_Prompts/)`);
       if (counts.researchAssets) manifestLines.push(`- ${counts.researchAssets} research asset(s) & triaged study file(s) (/04_Triaged_Studies/)`);
       if (counts.analyticsFiles) manifestLines.push(`- ${counts.analyticsFiles} analytics poster / brief file(s) (/05_Analytics/)`);
+      if (counts.chronicleFiles) manifestLines.push(`- ${counts.chronicleFiles} Study Chronicle L0–L5 file(s) (/06_Study_Chronicle/)`);
 
       const subject = encodeURIComponent(`Research Share Kit: ${sharePack.name} (v${sharePack.version})`);
       const bodyText = [
@@ -1802,7 +2710,7 @@ function createCommandCenterViewClass(deps) {
         ...manifestLines,
         ``,
         `Attachment: ${fileName}`,
-        `To view without installing anything, open Methodology_Handout.html or OLED_Progress_Brief.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Researcher Suite Command Center.`,
+        `To view without installing anything, open Methodology_Handout.html or OLED_Progress_Brief.html. To import into Obsidian or Zotero, load the .zip or Methodology_Pack.md in Aporia Atelier Command Center.`,
       ].join("\n");
       const uri = `mailto:?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
       if (typeof window !== "undefined" && typeof window.open === "function") {
@@ -1837,6 +2745,11 @@ function createCommandCenterViewClass(deps) {
           const scan = await this.plugin.scanVaultCorpusForSaturation();
           this.corpusSaturation = scan.saturation || [];
           this.corpusStats = scan.corpusStats || { paperCount: 0, passageCount: 0, tier1Count: 0 };
+          this.corpusScanMeta = {
+            truncated: Boolean(scan.truncated),
+            totalMatchedCandidates: Number(scan.totalMatchedCandidates || (scan.items || []).length),
+            maxPapers: Number(scan.maxPapers || 0),
+          };
           this.nlmScopeCache = null;
         } catch (_) {
           this.corpusSaturation = [];
@@ -1921,7 +2834,7 @@ function createCommandCenterViewClass(deps) {
 
     render() {
       const { contentEl } = this;
-      if (!contentEl) return;
+      if (this._closed || !contentEl) return;
 
       const scrollSelectors = [".tpt-cc-table-wrap", ".tpt-cc-cart-body", ".tpt-cc-cart-staged-list", ".tpt-cc-transfer-list"];
       const savedScrolls = this._pendingScrollReset
@@ -1936,6 +2849,7 @@ function createCommandCenterViewClass(deps) {
       const savedBodyTop = this._pendingScrollReset || !prevBody ? 0 : prevBody.scrollTop;
       this._pendingScrollReset = false;
 
+      this.cleanupActiveDrags();
       contentEl.empty();
       contentEl.addClass("tpt-cc-root");
 
@@ -1957,18 +2871,84 @@ function createCommandCenterViewClass(deps) {
       const allAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
       const supersededAssetsCount = allAssets.filter((a) => a.isSuperseded).length;
 
-      // ── 1. Top Cockpit Header (Vault-Fleet-Sync grammar) ──────────────────
+      // ── 1. Unified Cockpit Header (76x46 Bento + L2 TRIAGE micro-pill under Bento + ALL-CAPS Sky-Cyan Title + [<-][->] | [Suite Button Bar] beneath title) ──
       const header = contentEl.createDiv({ cls: "tpt-cc-header" });
       const titleBlock = header.createDiv({ cls: "tpt-cc-title-block" });
-      const tptUiTheme =
-        typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
-          ? "light"
-          : "dark";
-      const logoHost = titleBlock.createDiv({ cls: "tpt-logo-graphic" });
-      appendSvgNodeSafely(logoHost, renderTriageLogoBentoSVG(tptUiTheme));
-      titleBlock.createEl("h2", { text: "Researcher Suite Command Center" });
+      const tptUiTheme = this.getUiThemeMode();
+      let topOrbWrap;
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.renderUnifiedHeader === "function") {
+        const uhead = AporiaPipelineGuideUI.renderUnifiedHeader(titleBlock, this.app, {
+          variant: "workspace",
+          extraClass: "tpt-cc-title-top",
+          logoClass: "tpt-logo-graphic",
+          rightClass: "tpt-cc-brand-right",
+          dockClass: "tpt-suite-dock",
+          tone: "triage",
+          stageId: "l2",
+          selfTarget: "command-center",
+          bentoSvg: renderTriageLogoBentoSVG(tptUiTheme),
+          title: "Aporia Atelier Command",
+          titleTip: "Aporia Atelier Command — Scholarly Research Suite Cockpit, Palettes, Objectives & Assets",
+          navView: this,
+          navOpts: {
+            getCurrentState: () => this.activeTab || "cockpit",
+            onRestoreState: (st) => {
+              this.activeTab = st;
+              this._pendingScrollReset = true;
+              this.render();
+            },
+          },
+        });
+        topOrbWrap = uhead.rightEl;
+      } else {
+        const titleTop = titleBlock.createDiv({ cls: "tpt-cc-title-top" });
+        titleTop.createEl("h2", { cls: "aa-ws-title", text: "Aporia Atelier Command" });
+        topOrbWrap = titleTop.createDiv({ cls: "tpt-cc-brand-right" });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+        AporiaPipelineGuideUI.appendBetaBadge(topOrbWrap, this.app, {
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Aporia Atelier Command Center",
+          activeTab: this.activeTab || "cockpit",
+        });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.appendSuiteDoctorButton) {
+        AporiaPipelineGuideUI.appendSuiteDoctorButton(topOrbWrap, this.app, {
+          compact: true,
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Aporia Atelier Command Center",
+          getContext: () => ({ activeTab: this.activeTab || "cockpit" }),
+        });
+      }
+      const topGuideBtn = topOrbWrap.createEl("button", {
+        type: "button",
+        cls: "aa-guide-icon-btn is-compact",
+      });
+      topGuideBtn.setAttribute("aria-label", "Open Command Center visual workflow guide for the active tab");
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+        AporiaPipelineGuideUI.mountGuideQuestionIcon(topGuideBtn, 13);
+      } else {
+        topGuideBtn.textContent = "?";
+      }
+      setObsTip(topGuideBtn, "Open Command Center visual workflow guide for the active tab");
+      topGuideBtn.addEventListener("click", () => {
+        if (typeof Modal === "function") {
+          const hostDoc = this.contentEl && this.contentEl.ownerDocument;
+          if (this.activeTab === "chronicle") {
+            new StudyChronicleGuideModal(this.app, { initialTab: "overview", theme: this.getUiThemeMode(), hostDoc }).open();
+          } else {
+            new TabVisualGuideModal(this.app, {
+              tabId: this.activeTab || "cockpit",
+              theme: this.getUiThemeMode(),
+              hostDoc,
+            }).open();
+          }
+        }
+      });
+
+      const titleMeta = titleBlock.createDiv({ cls: "tpt-cc-title-meta" });
       const kpiText = `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${allAssets.length} asset${allAssets.length === 1 ? "" : "s"}${supersededAssetsCount > 0 ? ` (${supersededAssetsCount} older)` : ""} · ${totalDrift} drift`;
-      const kpiBadge = titleBlock.createSpan({
+      const kpiBadge = titleMeta.createSpan({
         cls: totalDrift > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
         text: kpiText,
       });
@@ -1976,30 +2956,58 @@ function createCommandCenterViewClass(deps) {
         kpiBadge,
         `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${allAssets.length} indexed Research Assets (${supersededAssetsCount} superseded duplicate(s)), ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
       );
-
-      const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
-
-      if (typeof this.plugin.isConstellationInstalled === "function" && this.plugin.isConstellationInstalled()) {
-        const conBtn = headerActions.createEl("button", {
-          cls: "tpt-cc-btn tpt-cc-btn-constellation",
-          text: "🌌 Constellation",
+      const ccAppRef = this.app || (this.plugin && this.plugin.app) || null;
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+        const chronRt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(ccAppRef);
+        const curChron = chronRt.getDisplayedChronicle();
+        const curTraffic = chronRt.getTrafficLights(curChron);
+        const chronPill = titleMeta.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-badge ${curTraffic.overallStatus === "orange" ? "tpt-cc-badge-warn" : "tpt-cc-badge-ok"}`,
+          attr: { style: "cursor:pointer;margin-left:6px;" },
+          text: `📜 ${chronRt.isInspecting() ? "👁️ " : ""}${curChron.studyName}: ${curTraffic.overallGlyph} ${curTraffic.completedCount}/${curTraffic.totalStages}`,
         });
-        setObsTip(conBtn, "Launch Taxonomy Constellation (Cross-Corpus Epistemic Synthesis canvas)");
-        conBtn.addEventListener("click", () => {
-          this.plugin.openConstellationWorkspace();
+        setObsTip(chronPill, `Study Chronicle — ${curTraffic.overallLabel} (click to open Study Chronicle & Run Library)`);
+        chronPill.addEventListener("click", () => {
+          this.activeTab = "chronicle";
+          this._pendingScrollReset = true;
+          this.render();
         });
       }
+      appendAporiaAtelierMark(topOrbWrap, { label: "Command Center", sealOnly: true, theme: tptUiTheme });
 
-      const radarBtn = headerActions.createEl("button", {
-        cls: "tpt-cc-btn",
-        text: "📡 Radar",
-      });
-      setObsTip(radarBtn, "Open Live Research Radar in the right sidebar for ambient active-note intelligence");
-      radarBtn.addEventListener("click", () => {
-        if (typeof this.plugin.activateResearchRadarView === "function") {
-          this.plugin.activateResearchRadarView();
+      const moreBtn = topOrbWrap.createEl("button", { type: "button", cls: "tpt-header-more-btn aa-ws-nav-btn" });
+      moreBtn.setAttribute("aria-label", "More options");
+      if (typeof setIcon === "function") setIcon(moreBtn, "more-vertical"); else moreBtn.textContent = "⋮";
+      setObsTip(moreBtn, "More options (view & pane actions)");
+      moreBtn.addEventListener("click", (ev) => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openWorkspaceMoreMenu === "function") {
+          AporiaPipelineGuideUI.openWorkspaceMoreMenu(this.app, this, ev, {
+            Menu,
+            anchorEl: moreBtn,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Aporia Atelier Command Center",
+            activeTab: this.activeTab || "cockpit",
+            onOpenGuide: () => topGuideBtn.click(),
+            items: [
+              { title: "Open Handyman's Workbench…", icon: "wrench", onClick: () => this.openHandymanModal() },
+              { title: "Open Study Chronicle Tab", icon: "history", onClick: () => { this.activeTab = "chronicle"; this._pendingScrollReset = true; this.render(); } },
+              { title: "Open Share & Diff Tab", icon: "gift", onClick: () => { this.activeTab = "share"; this._pendingScrollReset = true; this.render(); } },
+            ],
+          });
+          return;
+        }
+        if (typeof Menu !== "function") return;
+        const menu = new Menu();
+        if (typeof this.onPaneMenu === "function") this.onPaneMenu(menu, "more-options");
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.showTrackedWorkspaceMenu === "function") {
+          AporiaPipelineGuideUI.showTrackedWorkspaceMenu(this.app, menu, moreBtn, ev, { useEventPosition: true });
+        } else {
+          menu.showAtMouseEvent(ev);
         }
       });
+
+      const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
 
       const newObjBtn = headerActions.createEl("button", {
         cls: "tpt-cc-btn",
@@ -2048,7 +3056,10 @@ function createCommandCenterViewClass(deps) {
         this.openHandymanWorkbenchModal({ autoSweep: true });
       });
 
-      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allAssets });
+      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, {
+        assets: allAssets,
+        recordedChronicleLevels: this.getRecordedChronicleLevelCodes(),
+      });
       const shareCtaLabel = cartCounts.totalStagedCount > 0 ? `🎁 Share Kit (${cartCounts.totalStagedCount})` : "🎁 Share Kit…";
       const shareCta = headerActions.createEl("button", {
         cls: `mod-cta tpt-cc-share-cta${cartCounts.totalStagedCount > 0 ? " has-staged" : ""}`,
@@ -2067,7 +3078,7 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
-      // ── 2. Prominent Page Navigation Tabs (8 Focused Pages) ─────────────
+      // ── 2. Prominent Page Navigation Tabs (9 Focused Pages) ─────────────
       const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
       const tabs = [
         { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
@@ -2078,6 +3089,7 @@ function createCommandCenterViewClass(deps) {
         { id: "notebooklm", label: "📓 NotebookLM" },
         { id: "share", label: "🎁 Share & Diff" },
         { id: "analytics", label: "📊 Analytics & Posters" },
+        { id: "chronicle", label: "📜 Study Chronicle" },
       ];
       for (const tab of tabs) {
         const btn = nav.createEl("button", {
@@ -2103,6 +3115,8 @@ function createCommandCenterViewClass(deps) {
 
       if (this.activeTab === "objectives") {
         this.renderObjectivesTab(body, profiles);
+      } else if (this.activeTab === "chronicle") {
+        this.renderChronicleTab(body);
       } else if (this.activeTab === "packs") {
         this.renderPacksTab(body, packs, snapshots);
       } else if (this.activeTab === "palettes") {
@@ -2138,8 +3152,15 @@ function createCommandCenterViewClass(deps) {
         }
       };
       restoreScrolls(false);
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => restoreScrolls(true));
+      const hostWin = (contentEl && contentEl.ownerDocument && contentEl.ownerDocument.defaultView) || (typeof window !== "undefined" ? window : null);
+      const rafFn =
+        hostWin && typeof hostWin.requestAnimationFrame === "function"
+          ? hostWin.requestAnimationFrame.bind(hostWin)
+          : typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame
+          : null;
+      if (rafFn) {
+        rafFn(() => restoreScrolls(true));
       }
       if (this.popoutStudioModal) {
         this.popoutStudioModal.rerender();
@@ -2147,7 +3168,8 @@ function createCommandCenterViewClass(deps) {
     }
 
     getUiThemeMode() {
-      return typeof document !== "undefined" && document.body?.classList?.contains("theme-light") ? "light" : "dark";
+      const hostDoc = (this.contentEl && this.contentEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+      return hostDoc && hostDoc.body?.classList?.contains("theme-light") ? "light" : "dark";
     }
 
     renderTabPageBanner(container, tabId) {
@@ -2171,13 +3193,23 @@ function createCommandCenterViewClass(deps) {
       const right = banner.createDiv({ cls: "tpt-cc-page-banner-actions" });
       const guideBtn = right.createEl("button", {
         type: "button",
-        cls: "tpt-cc-mini-btn tpt-cc-guide-btn",
-        text: "? Visual Guide",
+        cls: "aa-guide-icon-btn tpt-cc-guide-btn",
       });
+      guideBtn.setAttribute("aria-label", `Open visual overview & workflow tips for ${guide.title}`);
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+        AporiaPipelineGuideUI.mountGuideQuestionIcon(guideBtn, 14);
+      } else {
+        guideBtn.textContent = "?";
+      }
       setObsTip(guideBtn, `Open visual overview & workflow tips for ${guide.title}`);
       guideBtn.addEventListener("click", () => {
         if (typeof Modal === "function") {
-          new TabVisualGuideModal(this.app, { tabId, theme: this.getUiThemeMode() }).open();
+          const hostDoc = this.contentEl && this.contentEl.ownerDocument;
+          if (tabId === "chronicle") {
+            new StudyChronicleGuideModal(this.app, { initialTab: "overview", theme: this.getUiThemeMode(), hostDoc }).open();
+          } else {
+            new TabVisualGuideModal(this.app, { tabId, theme: this.getUiThemeMode(), hostDoc }).open();
+          }
         }
       });
     }
@@ -2331,7 +3363,8 @@ function createCommandCenterViewClass(deps) {
         .join(" ");
 
       let splitParent = container;
-      if (hasInlineStudio) {
+      const showDrawerRail = hasInlineStudio && (this.objLayoutMode !== "stack" || this.objTableCollapsed);
+      if (showDrawerRail) {
         const shell = container.createDiv({ cls: "tpt-cc-obj-shell" });
         const rail = shell.createDiv({
           cls: `tpt-cc-drawer-rail${this.objTableCollapsed ? " is-collapsed" : " is-expanded"}`,
@@ -2399,35 +3432,30 @@ function createCommandCenterViewClass(deps) {
               setCssVar(split, "--tpt-cc-split-left", "50%");
             }
           });
-          resizer.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            const splitRect = split.getBoundingClientRect();
-            if (!splitRect) return;
-            if (!isStacked && splitRect.width < 200) return;
-            if (isStacked && splitRect.height < 220) return;
-            const startY = ev.clientY;
-            const startH = matrixHost ? matrixHost.getBoundingClientRect().height : this.objStackTopPx || 260;
-            resizer.addClass("is-dragging");
-            const doc = resizer.ownerDocument || document;
-            const onMove = (mEv) => {
+          this.bindSplitResizerDrag(resizer, {
+            onStart: (ev) => {
+              const splitRect = split.getBoundingClientRect();
+              if (!splitRect) return false;
+              if (!isStacked && splitRect.width < 200) return false;
+              if (isStacked && splitRect.height < 220) return false;
+              return {
+                splitRect,
+                startY: ev.clientY,
+                startH: matrixHost ? matrixHost.getBoundingClientRect().height : this.objStackTopPx || 260,
+              };
+            },
+            onMove: (mEv, st) => {
               if (isStacked) {
-                const maxH = Math.max(220, Math.min(680, Math.round(splitRect.height - 160)));
-                const nextH = Math.max(110, Math.min(maxH, Math.round(startH + (mEv.clientY - startY))));
+                const maxH = Math.max(220, Math.min(680, Math.round(st.splitRect.height - 160)));
+                const nextH = Math.max(110, Math.min(maxH, Math.round(st.startH + (mEv.clientY - st.startY))));
                 this.objStackTopPx = nextH;
                 setCssVar(split, "--tpt-cc-split-top", `${nextH}px`);
               } else {
-                const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - splitRect.left) / splitRect.width) * 100)));
+                const pct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - st.splitRect.left) / st.splitRect.width) * 100)));
                 this.objSplitPct = pct;
                 setCssVar(split, "--tpt-cc-split-left", `${pct}%`);
               }
-            };
-            const onUp = () => {
-              resizer.removeClass("is-dragging");
-              doc.removeEventListener("mousemove", onMove);
-              doc.removeEventListener("mouseup", onUp);
-            };
-            doc.addEventListener("mousemove", onMove);
-            doc.addEventListener("mouseup", onUp);
+            },
           });
         }
         const studioHost = split.createDiv({ cls: "tpt-cc-studio-pane" });
@@ -2467,6 +3495,12 @@ function createCommandCenterViewClass(deps) {
         return;
       }
 
+      if (this.corpusScanMeta && this.corpusScanMeta.truncated) {
+        host.createDiv({
+          cls: "tpt-cc-callout tpt-cc-mb-8",
+          text: `Showing ${(this.corpusStats && this.corpusStats.paperCount) || 0} of ${this.corpusScanMeta.totalMatchedCandidates} papers — raise limit in Settings (Scalability & index limits).`,
+        });
+      }
       const wrap = host.createDiv({ cls: "tpt-cc-table-wrap" });
       const table = wrap.createEl("table", { cls: "tpt-cc-table" });
       const hr = table.createEl("thead").createEl("tr");
@@ -2680,7 +3714,7 @@ function createCommandCenterViewClass(deps) {
         editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
 
         const bBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
-        setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Researcher Suite plugins");
+        setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Aporia Atelier plugins");
         bBtn.addEventListener("click", async () => {
           const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
           new Notice(`Broadcast “${prof.name}” & active taxonomy to ${n} suite plugin(s).`);
@@ -2713,6 +3747,12 @@ function createCommandCenterViewClass(deps) {
 
       const top = pane.createDiv({ cls: "tpt-cc-studio-head" });
       const titleWrap = top.createDiv({ cls: "tpt-cc-title-line" });
+      if (isPopout) {
+        const popDoc = pane.ownerDocument || (typeof document !== "undefined" ? document : null);
+        const popTheme = popDoc && popDoc.body?.classList?.contains("theme-light") ? "light" : "dark";
+        const popLogo = titleWrap.createDiv({ cls: "tpt-modal-bento-logo" });
+        appendSvgNodeSafely(popLogo, renderTriageLogoBentoSVG(popTheme));
+      }
       this.makeDotEl(titleWrap, draft.color);
       titleWrap.createEl("h3", {
         text: this.editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`,
@@ -2785,6 +3825,26 @@ function createCommandCenterViewClass(deps) {
         if (this.popoutStudioModal) this.popoutStudioModal.close();
         else this.render();
       });
+      if (isPopout) {
+        const popDoc = pane.ownerDocument || (typeof document !== "undefined" ? document : null);
+        const popTheme = popDoc && popDoc.body?.classList?.contains("theme-light") ? "light" : "dark";
+        if (typeof AporiaPipelineGuideUI !== "undefined") {
+          if (typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
+            AporiaPipelineGuideUI.appendBetaBadge(headBtns, this.app, {
+              sourcePluginId: "taxonomy-pdf-triage",
+              sourcePluginName: "Authoring Studio",
+            });
+          }
+          if (typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
+            AporiaPipelineGuideUI.appendSuiteDoctorButton(headBtns, this.app, {
+              compact: true,
+              sourcePluginId: "taxonomy-pdf-triage",
+              sourcePluginName: "Authoring Studio",
+            });
+          }
+        }
+        appendAporiaAtelierMark(headBtns, { label: "Authoring Studio", iconOnly: false, theme: popTheme, inModal: true });
+      }
 
       const scroll = pane.createDiv({ cls: "tpt-cc-studio-body" });
 
@@ -2980,13 +4040,17 @@ function createCommandCenterViewClass(deps) {
       const srcBtns = srcFg.createDiv({ cls: "tpt-cc-btn-row" });
       const addNoteBtn = srcBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Vault Note…" });
       addNoteBtn.addEventListener("click", () => {
-        this.plugin.openProfileVaultSourcePicker(draft, () => this.render());
+        this.plugin.openProfileVaultSourcePicker(draft, () => this.render(), {
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
+        });
       });
 
       const addZotBtn = srcBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Zotero Item…" });
       setObsTip(addZotBtn, "Search Zotero Desktop (http://localhost:23119) and attach reference sources");
       addZotBtn.addEventListener("click", () => {
-        this.plugin.openProfileZoteroSourcePicker(draft, () => this.render());
+        this.plugin.openProfileZoteroSourcePicker(draft, () => this.render(), {
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
+        });
       });
 
       const synthBtn = srcBtns.createEl("button", {
@@ -3131,7 +4195,7 @@ function createCommandCenterViewClass(deps) {
       const modes = [
         { id: "distill", label: "🧪 Distill" },
         { id: "scaffold", label: "🧩 Scaffold" },
-        { id: "critique", label: "🩺 Critique" },
+        { id: "critique", label: "🔍 Critique" },
         { id: "neoteric", label: "⚡ Neoteric" },
       ];
       const modeBar = wb.createDiv({ cls: "tpt-cc-mode-tabs" });
@@ -3459,7 +4523,7 @@ function createCommandCenterViewClass(deps) {
       const runBtn = actRow.createEl("button", {
         type: "button",
         cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
-        text: this.studioBusy ? "Running Diagnostic Critique…" : "🩺 Run Diagnostic Critique",
+        text: this.studioBusy ? "Running Diagnostic Critique…" : "🔍 Run Diagnostic Critique",
       });
       runBtn.disabled = this.studioBusy;
       runBtn.addEventListener("click", async () => {
@@ -3469,7 +4533,7 @@ function createCommandCenterViewClass(deps) {
           const { result, cfg } = await this.plugin.runAuthoringCritique(draft, { tier: activeTier });
           this.studioCritiqueResult = result;
           this.studioAppliedCritiqueIds = new Set();
-          new Notice(`🩺 Diagnostic Critique ready (${cfg.tierLabel}: ${cfg.model}).`);
+          new Notice(`Diagnostic Critique ready (${cfg.tierLabel}: ${cfg.model}).`);
         } catch (e) {
           new Notice(`Diagnostic Critique failed: ${e.message}`);
         } finally {
@@ -3892,7 +4956,12 @@ function createCommandCenterViewClass(deps) {
             new Notice(`○ Deactivated ${pack.objectives.length} objective(s) from “${pack.name}” (archived safely — ↩ Undo available).`);
           } else {
             await this.plugin.installStudyPack(pack, "objectives");
-            new Notice(`🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}” (↩ Undo available).`);
+            const activeAfter = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived).length;
+            new Notice(
+              activeAfter > 6
+                ? `🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}” (${activeAfter} active total — tip: unarm or archive prior pack objectives in Objectives if switching studies).`
+                : `🎯 Installed ${pack.objectives.length} objective(s) from “${pack.name}” (↩ Undo available).`
+            );
           }
           await this.refreshDataAndRender({ rescanVault: false });
         });
@@ -3947,7 +5016,7 @@ function createCommandCenterViewClass(deps) {
           if (hasVaultCopy) {
             const existing = this.app.vault.getAbstractFileByPath(resolvedVaultPath);
             if (existing) {
-              await this.app.vault.trash(existing, true);
+              await this.app.fileManager.trashFile(existing);
               if (pack.sourcePath === resolvedVaultPath) pack.sourcePath = "";
               new Notice(`🗑 Moved Methodology Pack note to Trash: ${resolvedVaultPath}`);
             }
@@ -3992,7 +5061,12 @@ function createCommandCenterViewClass(deps) {
             );
           } else {
             await this.plugin.installStudyPack(pack, "full");
-            new Notice(`📦 Installed full pack “${pack.name}” (click ↩ Undo Last Install above anytime to roll back).`);
+            const activeAfter = (this.plugin.settings.researchProfiles || []).filter((p) => p && !p.archived).length;
+            new Notice(
+              activeAfter > 6
+                ? `📦 Installed full pack “${pack.name}” (${activeAfter} active objectives total — tip: archive or unarm prior objectives in Objectives, or click ↩ Undo Last Install anytime).`
+                : `📦 Installed full pack “${pack.name}” (click ↩ Undo Last Install above anytime to roll back).`
+            );
           }
           await this.refreshDataAndRender({ rescanVault: false });
         });
@@ -4072,7 +5146,7 @@ function createCommandCenterViewClass(deps) {
         cls: "mod-cta tpt-cc-mini-btn",
         text: "Broadcast Active Palette → Suite",
       });
-      setObsTip(broadcastAllBtn, "Push active color palette (including custom order & parked swatches) atomically to Note-Taker, PDF Triage & Constellation");
+      setObsTip(broadcastAllBtn, "Push active color palette (including custom order & parked swatches) atomically to Note-Taker, Taxonomy Triage & Constellation");
       broadcastAllBtn.addEventListener("click", async () => {
         const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
         new Notice(`🎨 Broadcast active taxonomy palette to ${n} suite plugin(s).`);
@@ -4086,7 +5160,7 @@ function createCommandCenterViewClass(deps) {
       expQdcBtn.addEventListener("click", () => this.plugin.exportRefiQdaCodebookQdc());
 
       const copyJsonBtn = leftBtns.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Copy .json" });
-      copyJsonBtn.addEventListener("click", () => this.plugin.copyPaletteJson());
+      copyJsonBtn.addEventListener("click", () => this.plugin.copyPaletteJson(copyJsonBtn));
 
       // 1-Click Undo Delete Banner for Saved Palettes
       if (this.deletedPaletteUndo && this.deletedPaletteUndo.palette) {
@@ -4291,7 +5365,7 @@ function createCommandCenterViewClass(deps) {
         const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
 
         const bBtn = actRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Broadcast →" });
-        setObsTip(bBtn, "Make active and push to all installed Researcher Suite plugins");
+        setObsTip(bBtn, "Make active and push to all installed Aporia Atelier plugins");
         bBtn.addEventListener("click", async () => {
           const n = await this.plugin.broadcastPaletteToSuite(rowSlots);
           new Notice(`🎨 Broadcast “${row.name}” across ${n} suite plugin(s).`);
@@ -4679,6 +5753,7 @@ function createCommandCenterViewClass(deps) {
       const curState = this.plugin.getCommandCenterWorkspaceState();
       const diff = CommandCenterCore.diffMethodologyImport(curState, parsedIncoming);
       this.diffResult = diff;
+      this.diffBundledChronicleMd = parsedIncoming && parsedIncoming.bundledChronicleMd ? String(parsedIncoming.bundledChronicleMd) : "";
       this.diffSelectedKeys = new Set();
       for (const s of diff.slots) {
         if (s.status !== "unchanged") this.diffSelectedKeys.add(s.key);
@@ -4695,7 +5770,10 @@ function createCommandCenterViewClass(deps) {
       const allShareAssets = Array.isArray(this.researchAssets) ? this.researchAssets : [];
       const ing = this.shareCart.ingredients;
       const packSum = this.getPackSummary();
-      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allShareAssets });
+      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, {
+        assets: allShareAssets,
+        recordedChronicleLevels: this.getRecordedChronicleLevelCodes(),
+      });
 
       // Recessed 3-Sub-Tab Navigation Bar
       const subNavShell = container.createDiv({ cls: "tpt-cc-chart-tabs-shell tpt-cc-subtab-shell" });
@@ -4764,7 +5842,7 @@ function createCommandCenterViewClass(deps) {
         ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Format:" });
         const fmtSel = ctlRow.createEl("select", { cls: "dropdown" });
         for (const [val, lbl] of [
-          ["zip", "Structured Colleague .zip Kit (5 folders)"],
+          ["zip", "Structured Colleague .zip Kit (6 folders)"],
           ["md", "Universal .md Pack"],
           ["qdc", "REFI-QDA Codebook (.qdc)"],
           ["html", "Offline OLED .html Handout"],
@@ -4837,9 +5915,12 @@ function createCommandCenterViewClass(deps) {
             { id: "triage_report", label: "Reports" },
             { id: "matrix_prisma", label: "Matrices" },
             { id: "notebooklm", label: "NotebookLM" },
+            { id: "refi_qda", label: "CAQDAS" },
+            { id: "manuscript", label: "Manuscripts" },
+            { id: "study_chronicle", label: "Chronicles" },
             { id: "other", label: "Other" },
           ];
-          const primaryCats = new Set(["visual_book", "triage_report", "matrix_prisma", "notebooklm"]);
+          const primaryCats = new Set(["visual_book", "triage_report", "matrix_prisma", "notebooklm", "refi_qda", "manuscript", "study_chronicle"]);
           const getFilteredAvailable = () => {
             const q = String(this.shareAssetSearch || "").trim().toLowerCase();
             return availableAssets.filter((a) => {
@@ -4855,10 +5936,16 @@ function createCommandCenterViewClass(deps) {
           };
 
           for (const ch of catChoices) {
+            const cCount =
+              ch.id === "all"
+                ? availableAssets.length
+                : ch.id === "other"
+                ? availableAssets.filter((a) => !primaryCats.has(a.category)).length
+                : availableAssets.filter((a) => a.category === ch.id).length;
             const cp = catFilterRow.createEl("button", {
               type: "button",
               cls: `tpt-cc-pill${this.shareAvailableCategory === ch.id ? " is-active" : ""}`,
-              text: ch.label,
+              text: `${ch.label} (${cCount})`,
             });
             cp.addEventListener("click", () => {
               this.shareAvailableCategory = ch.id;
@@ -4939,33 +6026,28 @@ function createCommandCenterViewClass(deps) {
               setCssVar(studio, "--tpt-cc-transfer-left", "50%");
             }
           });
-          resizer.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            const sr = studio.getBoundingClientRect();
-            if (!sr) return;
-            if (!isShareStacked && sr.width < 240) return;
-            const startY = ev.clientY;
-            const startH = availPane.getBoundingClientRect().height || this.shareBuilderStackTopPx || 340;
-            resizer.addClass("is-dragging");
-            const doc = resizer.ownerDocument || document;
-            const onMove = (mEv) => {
+          this.bindSplitResizerDrag(resizer, {
+            onStart: (ev) => {
+              const sr = studio.getBoundingClientRect();
+              if (!sr) return false;
+              if (!isShareStacked && sr.width < 240) return false;
+              return {
+                sr,
+                startY: ev.clientY,
+                startH: availPane.getBoundingClientRect().height || this.shareBuilderStackTopPx || 340,
+              };
+            },
+            onMove: (mEv, st) => {
               if (isShareStacked) {
-                const nextH = Math.max(170, Math.min(760, Math.round(startH + (mEv.clientY - startY))));
+                const nextH = Math.max(170, Math.min(760, Math.round(st.startH + (mEv.clientY - st.startY))));
                 this.shareBuilderStackTopPx = nextH;
                 setCssVar(studio, "--tpt-cc-transfer-top", `${nextH}px`);
               } else {
-                const pct = Math.max(32, Math.min(68, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
+                const pct = Math.max(32, Math.min(68, Math.round(((mEv.clientX - st.sr.left) / st.sr.width) * 100)));
                 this.shareBuilderSplitPct = pct;
                 setCssVar(studio, "--tpt-cc-transfer-left", `${pct}%`);
               }
-            };
-            const onUp = () => {
-              resizer.removeClass("is-dragging");
-              doc.removeEventListener("mousemove", onMove);
-              doc.removeEventListener("mouseup", onUp);
-            };
-            doc.addEventListener("mousemove", onMove);
-            doc.addEventListener("mouseup", onUp);
+            },
           });
 
           // Pane 2: In This Share Kit (Always Visible!)
@@ -4989,8 +6071,10 @@ function createCommandCenterViewClass(deps) {
             const cb = lb.createEl("input", { type: "checkbox" });
             cb.checked = Boolean(ing[key]);
             cb.addEventListener("change", () => {
+              const nextSliceLevels = key === "includeChronicleSlices" ? [] : this.shareCart.chronicleSliceLevels;
               this.shareCart = Object.assign({}, this.shareCart, {
                 activeRecipe: "custom_bundle",
+                chronicleSliceLevels: nextSliceLevels,
                 ingredients: Object.assign({}, this.shareCart.ingredients, { [key]: cb.checked }),
               });
               this.render();
@@ -4998,8 +6082,17 @@ function createCommandCenterViewClass(deps) {
             lb.createSpan({ text: label });
             if (tip) setObsTip(lb, tip);
           };
+          const liveQualCb = this.getLiveQualitativeCodebookForShare();
           toggleIng("includeObjectives", `Active Objectives (${(sharePack.objectives || []).length})`);
-          toggleIng("includeQdc", "Codebook_CAQDAS.qdc");
+          toggleIng(
+            "includeQdc",
+            liveQualCb && liveQualCb.codeCount > 0
+              ? `Codebook_CAQDAS.qdc + Qualitative Studio (${liveQualCb.codeCount} codes)`
+              : "Codebook_CAQDAS.qdc",
+            liveQualCb && liveQualCb.codeCount > 0
+              ? `Bundles both the 9-slot Codebook_CAQDAS.qdc and Qualitative Studio's ${liveQualCb.codeCount}-code inductive Qualitative_Studio_Codebook.qdc (+ Markdown index) into /01_Codebook/`
+              : "Bundles standard REFI-QDA 1.0 Codebook_CAQDAS.qdc into /01_Codebook/"
+          );
           toggleIng("includeHtml", "OLED Handout (.html)");
           toggleIng("includeJson", "Palette_Only.json");
           toggleIng("includeMethodsBoilerplate", "Methods Boilerplate (.md)");
@@ -5008,10 +6101,37 @@ function createCommandCenterViewClass(deps) {
           toggleIng("includeOledBrief", "OLED Progress Brief (.html)");
           toggleIng("includePrismaFunnel", "PRISMA Funnel (.svg)");
           toggleIng(
+            "includeStudyChronicle",
+            "Study Chronicle (.md + Funnel .svg + Appendix)",
+            "Bundles the displayed Study Chronicle, Executive Funnel SVG, and Methods Appendix under /06_Study_Chronicle/"
+          );
+          toggleIng(
+            "includeChronicleSlices",
+            "All Recorded L0–L5 Stage Slices (.md)",
+            "Bundles standalone L0–L5 single-level Chronicle slices under /06_Study_Chronicle/Stage_Slices/"
+          );
+          toggleIng(
             "includeSavedPacks",
             `Study Packs (${packSum.totalCount} total: ${packSum.userCount} saved · ${packSum.builtinCount} built-in)`,
             "Includes selected pack scope under /02_Objectives/Study_Packs/"
           );
+          const stagedChronSlices = Array.isArray(this.shareCart.chronicleSliceLevels) ? this.shareCart.chronicleSliceLevels : [];
+          if (!ing.includeChronicleSlices && stagedChronSlices.length > 0) {
+            const slRow = ingSec.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
+            slRow.createSpan({ cls: "tpt-cc-muted", text: "Staged Stage Slices:" });
+            for (const lvl of stagedChronSlices) {
+              const sPill = slRow.createEl("button", {
+                type: "button",
+                cls: "tpt-cc-pill is-active",
+                text: `📜 ${lvl} ×`,
+              });
+              setObsTip(sPill, `Remove ${lvl} single-level slice from /06_Study_Chronicle/Stage_Slices/`);
+              sPill.addEventListener("click", () => {
+                this.shareCart = CommandCenterCore.toggleChronicleSliceInCart(this.shareCart, lvl);
+                this.render();
+              });
+            }
+          }
           if (ing.includeSavedPacks) {
             const pkScopeRow = ingSec.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
             for (const [sc, lbl] of [
@@ -5054,6 +6174,7 @@ function createCommandCenterViewClass(deps) {
 
           // 3. Live Collapsible .zip Contents Tree Preview
           const treeDate = new Date().toISOString().slice(0, 10);
+          const previewChronicleFiles = this.buildChronicleFilesForShare(treeDate);
           const previewTree = CommandCenterCore.buildShareKitZipPreviewTree(sharePack, {
             dateISO: treeDate,
             includeObjectives: ing.includeObjectives,
@@ -5067,6 +6188,11 @@ function createCommandCenterViewClass(deps) {
             includeExecutivePoster: ing.includeExecutivePoster,
             includeOledBrief: ing.includeOledBrief,
             includePrismaFunnel: ing.includePrismaFunnel,
+            includeStudyChronicle: ing.includeStudyChronicle,
+            includeChronicleSlices: ing.includeChronicleSlices,
+            chronicleSliceLevels: this.shareCart.chronicleSliceLevels || [],
+            chronicleFiles: previewChronicleFiles,
+            qualitativeCodebook: ing.includeQdc ? liveQualCb : null,
           });
           const treeBox = stagedPane.createDiv({ cls: "tpt-cc-zip-tree" });
           const treeHead = treeBox.createEl("button", {
@@ -5100,14 +6226,34 @@ function createCommandCenterViewClass(deps) {
           }
         }
 
-        // Live Privacy Pre-Flight banner
+        // Live Privacy Pre-Flight banner (aggregating pack + prompts + Chronicle + staged path checks)
+        let extraScrubCount = 0;
+        let blockedIrbCount = 0;
+        try {
+          if (ing.includeNlmPrompts) {
+            for (const prm of this.buildAllLiveNotebookLMPrompts().prompts || []) {
+              extraScrubCount += CommandCenterCore.scrubForColleagueShare(String(prm.text || ""), { vaultName }).strippedCount;
+            }
+          }
+          for (const cf of this.buildChronicleFilesForShare(new Date().toISOString().slice(0, 10))) {
+            if (typeof cf.textContent === "string") {
+              extraScrubCount += CommandCenterCore.scrubForColleagueShare(cf.textContent, { vaultName }).strippedCount;
+            }
+          }
+          for (const sid of this.selectedAssetIds) {
+            if (typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(sid)) {
+              blockedIrbCount++;
+            }
+          }
+        } catch (_) {}
+        const totalPreFlightScrubs = privacy.strippedCount + extraScrubCount;
         const privBox = shareCard.createDiv({ cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10 tpt-cc-mt-10" });
         privBox.createEl("strong", { text: "🛡️ Privacy Pre-Flight: " });
         privBox.createSpan({
           text:
-            privacy.strippedCount > 0
-              ? `Clean — automatically scrubbed ${privacy.strippedCount} local path/vault/secret reference(s) before packaging.`
-              : "Clean — 0 local paths, vault names, or API secrets detected.",
+            totalPreFlightScrubs > 0 || blockedIrbCount > 0
+              ? `Clean — will automatically scrub ${totalPreFlightScrubs} local path/URI/secret reference(s)${blockedIrbCount > 0 ? ` and block ${blockedIrbCount} local-only IRB key file(s)` : ""} across all 6 folders before packaging.`
+              : "Clean — 0 local paths, vault URIs, local-only IRB keys, or API secrets detected across staged contents.",
         });
 
         const shareBtns = shareCard.createDiv({ cls: "tpt-cc-btn-row" });
@@ -5156,10 +6302,8 @@ function createCommandCenterViewClass(deps) {
         const copyMdBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy Markdown Pack" });
         copyMdBtn.addEventListener("click", async () => {
           const md = CommandCenterCore.formatStudyPackMD(privacy.scrubbed, { triageCore: TriageCore });
-          if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(md);
-            new Notice("Copied privacy-scrubbed Methodology Pack Markdown to clipboard.");
-          }
+          const ok = await copyCcText(copyMdBtn, md);
+          new Notice(ok ? "Copied privacy-scrubbed Methodology Pack Markdown to clipboard." : "Clipboard unavailable.");
         });
         return;
       }
@@ -5181,6 +6325,8 @@ function createCommandCenterViewClass(deps) {
         pickVaultBtn.addEventListener("click", () => {
           this.plugin.openVaultFileForCommandCenterDiff(async (file) => {
             try {
+              this.diffErrorMsg = "";
+              this.diffWrongChronicleRaw = "";
               const ext = String(file.extension || "").toLowerCase();
               let parsed;
               if (ext === "zip" || ext === "qdpx") {
@@ -5188,12 +6334,21 @@ function createCommandCenterViewClass(deps) {
                 parsed = CommandCenterCore.parseColleagueImportPayload(new Uint8Array(ab), { triageCore: TriageCore });
               } else {
                 const txt = await this.app.vault.cachedRead(file);
-                parsed = CommandCenterCore.parseColleagueImportPayload(txt, { triageCore: TriageCore });
+                try {
+                  parsed = CommandCenterCore.parseColleagueImportPayload(txt, { triageCore: TriageCore });
+                } catch (parseErr) {
+                  if (parseErr && parseErr.code === "WRONG_FILE_STUDY_CHRONICLE") {
+                    this.diffWrongChronicleRaw = txt;
+                  }
+                  throw parseErr;
+                }
               }
               this.loadDiffFromParsed(parsed);
               this.render();
             } catch (e) {
-              new Notice(`Could not parse ${file.basename}: ${e.message}`);
+              this.diffErrorMsg = `${file.name}: ${e.message}`;
+              new Notice(`Could not import ${file.basename}: ${e.message}`, 7000);
+              this.render();
             }
           });
         });
@@ -5204,13 +6359,25 @@ function createCommandCenterViewClass(deps) {
           const f = fileInput.files && fileInput.files[0];
           if (!f) return;
           try {
-            const isBin = /\.(zip|qdpx)$/i.test(f.name);
+            this.diffErrorMsg = "";
+            this.diffWrongChronicleRaw = "";
+            const isBin = /\.(zip|qdpx|docx)$/i.test(f.name);
             const payload = isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text();
-            const parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
+            let parsed;
+            try {
+              parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
+            } catch (parseErr) {
+              if (parseErr && parseErr.code === "WRONG_FILE_STUDY_CHRONICLE" && typeof payload === "string") {
+                this.diffWrongChronicleRaw = payload;
+              }
+              throw parseErr;
+            }
             this.loadDiffFromParsed(parsed);
             this.render();
           } catch (e) {
-            new Notice(`Import diff failed: ${e.message}`);
+            this.diffErrorMsg = `${f.name}: ${e.message}`;
+            new Notice(`Could not import ${f.name}: ${e.message}`, 7000);
+            this.render();
           } finally {
             fileInput.value = "";
           }
@@ -5222,13 +6389,137 @@ function createCommandCenterViewClass(deps) {
         });
         pickDiskBtn.addEventListener("click", () => fileInput.click());
 
+        if (this.diffErrorMsg) {
+          const errBox = diffCard.createDiv({ cls: "tpt-cc-callout tpt-cc-mb-8" });
+          errBox.createEl("strong", { text: "⚠️ Unrecognized or Mismatched File: " });
+          errBox.createSpan({ text: this.diffErrorMsg });
+          const errActs = errBox.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
+          if (this.diffWrongChronicleRaw && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+            const routeBtn = errActs.createEl("button", {
+              type: "button",
+              cls: "mod-cta tpt-cc-mini-btn",
+              text: "📜 Open in Study Chronicle (Read-Only Inspect)",
+            });
+            routeBtn.addEventListener("click", async () => {
+              const rt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(this.app || this.plugin?.app);
+              const res = await rt.importMarkdownText(this.diffWrongChronicleRaw, { activate: false });
+              this.diffErrorMsg = "";
+              this.diffWrongChronicleRaw = "";
+              if (res.ok) {
+                this.activeTab = "chronicle";
+                new Notice(`Opened "${res.chronicle.studyName}" in Study Chronicle (👁️ Read-Only Inspect Mode).`);
+              }
+              this.render();
+            });
+          }
+          const disBtn = errActs.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Dismiss" });
+          disBtn.addEventListener("click", () => {
+            this.diffErrorMsg = "";
+            this.diffWrongChronicleRaw = "";
+            this.render();
+          });
+        }
+
         if (this.diffResult) {
           const d = this.diffResult;
+          const qualCodes = Array.isArray(d.qualitativeCodes) ? d.qualitativeCodes : [];
           const sumBar = diffCard.createDiv({ cls: "tpt-cc-callout" });
           sumBar.createEl("strong", { text: `Comparing against: ${d.incomingTitle} (${d.incomingFormat}) — ` });
           sumBar.createSpan({
-            text: `${d.summary.slotChanges} changed slot(s) · ${d.summary.newObjectives} new & ${d.summary.modifiedObjectives} modified objective(s)`,
+            text: `${d.summary.slotChanges} changed slot(s) · ${d.summary.newObjectives} new & ${d.summary.modifiedObjectives} modified objective(s)${qualCodes.length > 0 ? ` · ${qualCodes.length} inductive Qualitative Studio code(s)` : ""}`,
           });
+          if (qualCodes.length > 0 || (Array.isArray(d.qualitativeCodeDiffs) && d.qualitativeCodeDiffs.length > 0)) {
+            const reg = this.plugin && typeof this.plugin.getSuiteRegistry === "function" ? this.plugin.getSuiteRegistry() : null;
+            const qual = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("qualitative-studio") : null;
+            const localQualCodes =
+              qual && typeof qual.getCodebookCodes === "function"
+                ? qual.getCodebookCodes()
+                : this.app?.plugins?.plugins?.["qualitative-studio"]?.settings?.codes || [];
+            const liveDiff =
+              typeof CommandCenterCore.diffInductiveQualitativeCodes === "function" && Array.isArray(localQualCodes) && localQualCodes.length > 0
+                ? CommandCenterCore.diffInductiveQualitativeCodes(localQualCodes, qualCodes, { incomingHasCodebook: qualCodes.length > 0 })
+                : { items: Array.isArray(d.qualitativeCodeDiffs) ? d.qualitativeCodeDiffs : [], summary: d.qualitativeDiffSummary || null };
+            const qDiffItems = Array.isArray(liveDiff.items) && liveDiff.items.length
+              ? liveDiff.items
+              : qualCodes.map((c) => ({
+                  status: "added",
+                  path: c.path,
+                  depth: c.depth || (String(c.path || "").match(/\//g) || []).length,
+                  color: c.color || "#38BDF8",
+                  description: c.description || "",
+                }));
+            const qSum = liveDiff.summary;
+            const qBox = diffCard.createDiv({ cls: "tpt-cc-callout tpt-cc-mt-6 tpt-cc-mb-8" });
+            const sumParts = [];
+            if (qSum) {
+              if (qSum.added) sumParts.push(`+${qSum.added} added`);
+              if (qSum.renamed) sumParts.push(`${qSum.renamed} renamed`);
+              if (qSum.recolored) sumParts.push(`${qSum.recolored} recolored`);
+              if (qSum.redefined) sumParts.push(`${qSum.redefined} redefined`);
+              if (qSum.deleted) sumParts.push(`${qSum.deleted} local-only`);
+              if (qSum.unchanged) sumParts.push(`${qSum.unchanged} unchanged`);
+            }
+            qBox.createEl("strong", {
+              text: `🔬 Inductive Qualitative Codebook Tree Diff (L1.5 CAQDAS · ${qualCodes.length} incoming code${qualCodes.length === 1 ? "" : "s"}${sumParts.length ? ` — ${sumParts.join(" · ")}` : ""})`,
+            });
+            const qTree = qBox.createDiv({ cls: "tpt-cc-qdc-diff-tree" });
+            for (const row of qDiffItems.slice(0, 60)) {
+              const rEl = qTree.createDiv({ cls: "tpt-cc-qdc-diff-row" });
+              rEl.style.paddingLeft = `${Math.min(6, Number(row.depth) || 0) * 14}px`;
+              this.makeDotEl(rEl, row.color || row.incoming?.color || row.current?.color || "#38BDF8");
+              rEl.createSpan({ cls: "tpt-cc-qdc-diff-path", text: `#${row.path}` });
+              rEl.createSpan({ cls: `tpt-cc-qdc-diff-pill is-${row.status || "added"}`, text: row.status || "added" });
+              if (row.status === "renamed" && row.current?.path) {
+                rEl.createSpan({ cls: "tpt-cc-muted", text: `(was #${row.current.path})` });
+              } else if (row.status === "recolored" && row.current?.color && row.incoming?.color) {
+                rEl.createSpan({ cls: "tpt-cc-muted", text: `(${row.current.color} → ${row.incoming.color})` });
+              } else if (row.description) {
+                const shortDesc = row.description.length > 68 ? `${row.description.slice(0, 65)}…` : row.description;
+                rEl.createSpan({ cls: "tpt-cc-muted", text: `— ${shortDesc}` });
+              }
+            }
+            if (qDiffItems.length > 60) {
+              qTree.createDiv({ cls: "tpt-cc-muted", text: `…and ${qDiffItems.length - 60} more inductive code(s)` });
+            }
+            if (qualCodes.length > 0) {
+              const qRow = qBox.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
+              const qImpBtn = qRow.createEl("button", {
+                type: "button",
+                cls: "mod-cta tpt-cc-mini-btn",
+                text: `🔬 Import ${qualCodes.length} Inductive Code${qualCodes.length === 1 ? "" : "s"} into Qualitative Studio`,
+              });
+              qImpBtn.addEventListener("click", async () => {
+                if (qual && typeof qual.importQualitativeCodebookXml === "function" && d.qualitativeCodebookXml) {
+                  const res = await qual.importQualitativeCodebookXml(d.qualitativeCodebookXml);
+                  new Notice(`🔬 Imported ${res.importedCount} inductive code(s) into Qualitative Studio.`);
+                  this.render();
+                } else if (d.qualitativeCodebookXml) {
+                  const saved = await this.plugin.writeVaultTextFileWithExt("_QDA_Imports", "Qualitative_Studio_Codebook", ".qdc", d.qualitativeCodebookXml);
+                  new Notice(`💾 Saved Qualitative_Studio_Codebook.qdc to ${saved.path} (enable Qualitative Studio to merge directly).`);
+                }
+              });
+            }
+          }
+          if (this.diffBundledChronicleMd && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+            const bChronRow = sumBar.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
+            const bChronBtn = bChronRow.createEl("button", {
+              type: "button",
+              cls: "tpt-cc-mini-btn tpt-cc-btn-accent",
+              text: "📜 Inspect Bundled Study Chronicle (Read-Only)",
+            });
+            setObsTip(bChronBtn, "This Share Kit includes a /06_Study_Chronicle/ snapshot — open it safely in Read-Only Inspect Mode");
+            bChronBtn.addEventListener("click", async () => {
+              const rt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(this.app || this.plugin?.app);
+              const res = await rt.importMarkdownText(this.diffBundledChronicleMd, { activate: false });
+              if (res.ok) {
+                this.activeTab = "chronicle";
+                new Notice(`Opened bundled Study Chronicle "${res.chronicle.studyName}" in 👁️ Read-Only Inspect Mode.`);
+                this.render();
+              } else {
+                new Notice(`Could not parse bundled Study Chronicle: ${res.error}`);
+              }
+            });
+          }
 
           const diffTableWrap = diffCard.createDiv({ cls: "tpt-cc-table-wrap tpt-cc-diff-wrap" });
           const dTable = diffTableWrap.createEl("table", { cls: "tpt-cc-table" });
@@ -5344,10 +6635,8 @@ function createCommandCenterViewClass(deps) {
         text: "📋 Copy Methods Boilerplate",
       });
       copyMethBtn.addEventListener("click", async () => {
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(methodsMd);
-          new Notice("📋 Copied publication-ready Methods Transparency Boilerplate.");
-        }
+        const ok = await copyCcText(copyMethBtn, methodsMd);
+        new Notice(ok ? "📋 Copied publication-ready Methods Transparency Boilerplate." : "Clipboard unavailable.");
       });
       const stageMethBtn = methBtns.createEl("button", {
         type: "button",
@@ -5386,6 +6675,7 @@ function createCommandCenterViewClass(deps) {
       popMethBtn.addEventListener("click", () => {
         new TextPopoutModal(this.app, {
           title: "Methods-Section Transparency Boilerplate",
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
           subtitle: "Edit, copy, or save your publication-ready Methods protocol (drag bottom-right corner to resize).",
           text: methodsMd,
           editable: true,
@@ -5547,8 +6837,8 @@ function createCommandCenterViewClass(deps) {
       const apaBtn = exp.createEl("button", { cls: "tpt-cc-btn", text: "📋 Copy APA 7 IRR Paragraph" });
       apaBtn.addEventListener("click", async () => {
         try {
-          await navigator.clipboard.writeText(apaText());
-          new Notice("📋 Copied APA 7 IRR Methods paragraph.");
+          const ok = await copyCcText(apaBtn, apaText());
+          new Notice(ok ? "📋 Copied APA 7 IRR Methods paragraph." : "Clipboard unavailable.");
         } catch (_) {
           new Notice("Clipboard unavailable.");
         }
@@ -5664,14 +6954,60 @@ function createCommandCenterViewClass(deps) {
       // Suite Plugins Matrix Table
       const detected = this.plugin.getDetectedSuitePlugins();
       const driftById = new Map((driftInfo.peers || []).map((p) => [p.id, p]));
+      const missingBratSlugs = detected
+        .filter((p) => p && !p.installed && p.bratSlug)
+        .map((p) => p.bratSlug);
+      if (missingBratSlugs.length > 0) {
+        const bratRow = container.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+        const copyMissingBtn = bratRow.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-mini-btn",
+          text: `📋 Copy All Missing BRAT Slugs (${missingBratSlugs.length})`,
+        });
+        setObsTip(copyMissingBtn, "Copy GitHub BRAT slugs for all uninstalled Aporia Atelier Obsidian companions (one per line)");
+        copyMissingBtn.addEventListener("click", () => {
+          const text = missingBratSlugs.join("\n");
+          const doc = copyMissingBtn.ownerDocument || document;
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.copyTextInHostWindow === "function") {
+            void AporiaPipelineGuideUI.copyTextInHostWindow(text, doc);
+            AporiaPipelineGuideUI.showWindowAwareNotice(doc, `Copied ${missingBratSlugs.length} BRAT slug(s) to clipboard.`, 3000);
+          } else if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            void navigator.clipboard.writeText(text);
+            new Notice(`Copied ${missingBratSlugs.length} BRAT slug(s) to clipboard.`);
+          }
+        });
+      }
 
       const wrap = container.createDiv({ cls: "tpt-cc-table-wrap" });
       const table = wrap.createEl("table", { cls: "tpt-cc-table" });
       const hr = table.createEl("thead").createEl("tr");
-      hr.createEl("th", { text: "Researcher Suite Plugin" });
+      hr.createEl("th", { text: "Aporia Atelier Plugin" });
       hr.createEl("th", { text: "Status & Version" });
       hr.createEl("th", { text: "Palette Sync" });
       hr.createEl("th", { text: "Quick Actions" });
+
+      const resolveCockpitStageId = (pid, layerVal) => {
+        const id = String(pid || "");
+        if (id === "taxonomy-zotero-sync" || id === "zotlit-zotflow-bridge" || id === "library-sentinel" || id === "zotero-library-sentinel") return "l0";
+        if (id === "taxonomy-notetaker" || id === "zotero-taxonomy-notetaker") return "l1";
+        if (id === "qualitative-studio") return "l15";
+        if (id === "taxonomy-pdf-triage" || id === "zotero-taxonomy-triage") return "l2";
+        if (id === "taxonomy-constellation" || id === "zotero-taxonomy-constellation") return "l3";
+        if (id === "evidence-loom") return "l35";
+        if (id === "citation-provenance" || id === "zotero-citation-provenance") return "l4";
+        if (id === "atelier-organon" || id === "zotero-atelier-organon") return "l5-ai";
+        if (id === "vault-fleet-sync" || id === "aporia-atelier-mcp") return "l5-fleet";
+        if (layerVal === 0) return "l0";
+        if (layerVal === 1) return "l1";
+        if (layerVal === 1.5) return "l15";
+        if (layerVal === 2) return "l2";
+        if (layerVal === 3) return "l3";
+        if (layerVal === 3.5) return "l35";
+        if (layerVal === 4) return "l4";
+        if (layerVal === 5) return "l5-ai";
+        if (layerVal === 6) return "l5-fleet";
+        return null;
+      };
 
       const tbody = table.createEl("tbody");
       for (const p of detected) {
@@ -5679,7 +7015,12 @@ function createCommandCenterViewClass(deps) {
         const mTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
         const tl = mTd.createDiv({ cls: "tpt-cc-title-line" });
         tl.createSpan({ cls: "tpt-cc-item-name", text: p.name });
-        tl.createSpan({ cls: "tpt-cc-item-id", text: p.layerLabel || `Layer ${p.layer}` });
+        const stId = resolveCockpitStageId(p.id, p.layer);
+        if (stId && typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.appendPipelineStagePill) {
+          AporiaPipelineGuideUI.appendPipelineStagePill(tl, this.app, stId, { compact: true, initialPage: stId });
+        } else {
+          tl.createSpan({ cls: "tpt-cc-item-id", text: p.layerLabel || `Layer ${p.layer}` });
+        }
         if (p.registered) {
           tl.createSpan({ cls: "tpt-cc-item-id", text: "registry" });
         }
@@ -5716,7 +7057,49 @@ function createCommandCenterViewClass(deps) {
         for (const act of p.actions || []) {
           const btn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: act.label });
           if (act.tooltip) setObsTip(btn, act.tooltip);
-          btn.addEventListener("click", () => act.run());
+          btn.addEventListener("click", () => act.run(btn));
+        }
+      }
+
+      // Zotero Desktop & MCP Companion Plugins Matrix (All 6 Zotero Plugins incl. Library Sentinel + MCP)
+      const zCompanions =
+        typeof this.plugin.getZoteroCompanionSuitePlugins === "function"
+          ? this.plugin.getZoteroCompanionSuitePlugins(this.zoteroPing && this.zoteroPing.suitePlugins)
+          : [];
+      if (zCompanions.length > 0) {
+        const zWrap = container.createDiv({ cls: "tpt-cc-table-wrap tpt-cc-mt-12" });
+        const zTable = zWrap.createEl("table", { cls: "tpt-cc-table" });
+        const zHr = zTable.createEl("thead").createEl("tr");
+        zHr.createEl("th", { text: "Zotero Desktop & MCP Suite Companions" });
+        zHr.createEl("th", { text: "Live Status" });
+        zHr.createEl("th", { text: "Links" });
+        const zBody = zTable.createEl("tbody");
+        for (const zp of zCompanions) {
+          const tr = zBody.createEl("tr");
+          const mTd = tr.createEl("td", { cls: "tpt-cc-meta-cell" });
+          const tl = mTd.createDiv({ cls: "tpt-cc-title-line" });
+          tl.createSpan({ cls: "tpt-cc-item-name", text: zp.name });
+          const zStId = resolveCockpitStageId(zp.id, zp.layer);
+          if (zStId && typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.appendPipelineStagePill) {
+            AporiaPipelineGuideUI.appendPipelineStagePill(tl, this.app, zStId, { compact: true, initialPage: zStId });
+          } else {
+            tl.createSpan({ cls: "tpt-cc-item-id", text: zp.layerLabel });
+          }
+          if (zp.description) mTd.createDiv({ cls: "tpt-cc-item-desc", text: zp.description });
+
+          const stTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
+          stTd.createSpan({
+            cls: `tpt-cc-cell-pill ${zp.installed ? "is-ok" : "is-disabled"}`,
+            text: zp.statusLabel,
+          });
+
+          const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
+          const actRow = actTd.createDiv({ cls: "tpt-cc-btn-row" });
+          for (const act of zp.actions || []) {
+            const btn = actRow.createEl("button", { cls: "tpt-cc-mini-btn", text: act.label });
+            if (act.tooltip) setObsTip(btn, act.tooltip);
+            btn.addEventListener("click", () => act.run(btn));
+          }
         }
       }
 
@@ -5767,6 +7150,16 @@ function createCommandCenterViewClass(deps) {
         text: "🧪 Launch 60-Second Live Playground",
       });
       playBtn.addEventListener("click", () => this.plugin.launchLivePlayground());
+
+      const zdPlugin = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"] || null;
+      if (zdPlugin && typeof zdPlugin.openSyncSettingsModal === "function") {
+        const syncCfgBtn = craftRow.createEl("button", {
+          cls: "tpt-cc-btn",
+          text: "⇄ Zotero Sync Settings",
+        });
+        setObsTip(syncCfgBtn, "Open branded Zotero 2-Way Sync & Auto-Sync Control dialog");
+        syncCfgBtn.addEventListener("click", () => zdPlugin.openSyncSettingsModal(syncCfgBtn));
+      }
 
       const setBtn = craftRow.createEl("button", {
         cls: "tpt-cc-btn",
@@ -5856,6 +7249,13 @@ function createCommandCenterViewClass(deps) {
         cls: "tpt-cc-badge",
         text: `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`,
       });
+      if (this.corpusScanMeta && this.corpusScanMeta.truncated) {
+        const trPill = sumLeft.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-warn",
+          text: `Showing ${stats.totalPapers} of ${this.corpusScanMeta.totalMatchedCandidates}`,
+        });
+        setObsTip(trPill, "Raise Max corpus scan papers in Settings → Scalability & index limits to scan the entire vault.");
+      }
       if (ac.totalAttributed > 0 && ac.echoChamberRisk) {
         const ec = sumLeft.createSpan({
           cls: "tpt-cc-badge tpt-cc-badge-warn",
@@ -6115,7 +7515,10 @@ function createCommandCenterViewClass(deps) {
 
     renderShareKitCartDrawer(parent, allAssets, profiles, packs) {
       const stagedAssets = allAssets.filter((a) => this.selectedAssetIds.has(a.id));
-      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allAssets });
+      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, {
+        assets: allAssets,
+        recordedChronicleLevels: this.getRecordedChronicleLevelCodes(),
+      });
       const ing = this.shareCart.ingredients;
       const packSum = this.getPackSummary();
       const sharePack = this.resolveSharePack(profiles, packs);
@@ -6197,6 +7600,8 @@ function createCommandCenterViewClass(deps) {
         ["includeExecutivePoster", "Executive Poster"],
         ["includeOledBrief", "OLED Brief"],
         ["includeMethodsBoilerplate", "Methods .md"],
+        ["includeStudyChronicle", "Study Chronicle"],
+        ["includeChronicleSlices", "L0–L5 Slices"],
       ];
       for (const [key, lbl] of ingItems) {
         const pill = ingWrap.createEl("button", {
@@ -6205,12 +7610,28 @@ function createCommandCenterViewClass(deps) {
           text: `${ing[key] ? "✓ " : ""}${lbl}`,
         });
         pill.addEventListener("click", () => {
+          const nextSlices = key === "includeChronicleSlices" ? [] : this.shareCart.chronicleSliceLevels;
           this.shareCart = Object.assign({}, this.shareCart, {
             activeRecipe: "custom_bundle",
+            chronicleSliceLevels: nextSlices,
             ingredients: Object.assign({}, this.shareCart.ingredients, { [key]: !ing[key] }),
           });
           this.render();
         });
+      }
+      if (!ing.includeChronicleSlices && Array.isArray(this.shareCart.chronicleSliceLevels) && this.shareCart.chronicleSliceLevels.length > 0) {
+        for (const lvl of this.shareCart.chronicleSliceLevels) {
+          const slPill = ingWrap.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-cart-ing-pill is-active",
+            text: `✓ ${lvl} Slice ×`,
+          });
+          setObsTip(slPill, `Remove ${lvl} slice from Share Kit Cart`);
+          slPill.addEventListener("click", () => {
+            this.shareCart = CommandCenterCore.toggleChronicleSliceInCart(this.shareCart, lvl);
+            this.render();
+          });
+        }
       }
 
       // Sticky Footer: Privacy pill + Actions
@@ -6274,7 +7695,10 @@ function createCommandCenterViewClass(deps) {
       const packs = this.getUnifiedPacks();
       const supersededList = allAssets.filter((a) => a.isSuperseded);
       const latestInfo = CommandCenterCore.selectLatestOnlyAssets(allAssets);
-      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, { assets: allAssets });
+      const cartCounts = CommandCenterCore.countShareKitCartItems(this.shareCart, {
+        assets: allAssets,
+        recordedChronicleLevels: this.getRecordedChronicleLevelCodes(),
+      });
 
       const toggleCart = () => {
         this.assetsCartOpen = !this.assetsCartOpen;
@@ -6418,7 +7842,7 @@ function createCommandCenterViewClass(deps) {
       });
 
       const rescanBtn = bar.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄 Rescan" });
-      setObsTip(rescanBtn, "Rescan all Researcher Suite folders & Corpus Triage statistics");
+      setObsTip(rescanBtn, "Rescan all Aporia Atelier folders & Corpus Triage statistics");
       rescanBtn.addEventListener("click", () => this.refreshDataAndRender({ rescanVault: true }));
 
       // Recessed ASSET CATEGORIES tray
@@ -6530,32 +7954,25 @@ function createCommandCenterViewClass(deps) {
             setCssVar(split, "--tpt-cc-workbench-left", "68%");
           }
         });
-        resizer.addEventListener("mousedown", (ev) => {
-          ev.preventDefault();
-          const sr = split.getBoundingClientRect();
-          if (!sr) return;
-          if (!isCartStacked && sr.width < 320) return;
-          if (isCartStacked && sr.height < 260) return;
-          resizer.addClass("is-dragging");
-          const doc = resizer.ownerDocument || document;
-          const onMove = (mEv) => {
+        this.bindSplitResizerDrag(resizer, {
+          onStart: () => {
+            const sr = split.getBoundingClientRect();
+            if (!sr) return false;
+            if (!isCartStacked && sr.width < 320) return false;
+            if (isCartStacked && sr.height < 260) return false;
+            return { sr };
+          },
+          onMove: (mEv, st) => {
             if (isCartStacked) {
-              const pct = Math.max(25, Math.min(78, Math.round(((mEv.clientY - sr.top) / sr.height) * 100)));
+              const pct = Math.max(25, Math.min(78, Math.round(((mEv.clientY - st.sr.top) / st.sr.height) * 100)));
               this.assetsCartStackPct = pct;
               setCssVar(split, "--tpt-cc-workbench-top", `${pct}%`);
             } else {
-              const pct = Math.max(48, Math.min(82, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
+              const pct = Math.max(48, Math.min(82, Math.round(((mEv.clientX - st.sr.left) / st.sr.width) * 100)));
               this.assetsCartSplitPct = pct;
               setCssVar(split, "--tpt-cc-workbench-left", `${pct}%`);
             }
-          };
-          const onUp = () => {
-            resizer.removeClass("is-dragging");
-            doc.removeEventListener("mousemove", onMove);
-            doc.removeEventListener("mouseup", onUp);
-          };
-          doc.addEventListener("mousemove", onMove);
-          doc.addEventListener("mouseup", onUp);
+          },
         });
         this.renderShareKitCartDrawer(split, allAssets, profiles, packs);
       }
@@ -6594,6 +8011,7 @@ function createCommandCenterViewClass(deps) {
           assets,
           defaultScope,
           vaultName: this.app?.vault?.getName?.() || "",
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
           onConfirm: async (chosenScope) => {
             const res = await this.plugin.bundleAndShareResearchAssets(assets, { scopeName: chosenScope });
             new Notice(`📦 Saved Delivery .zip (${res.bundle.fileCount} assets): ${res.file.path}`);
@@ -6613,6 +8031,7 @@ function createCommandCenterViewClass(deps) {
       if (typeof Modal === "function") {
         new AssetTrashConfirmModal(this.app, {
           assets,
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
           onConfirm: async () => {
             const res = await this.plugin.trashResearchAssets(assets);
             this.selectedAssetIds.clear();
@@ -6667,9 +8086,41 @@ function createCommandCenterViewClass(deps) {
         empty.createDiv({
           text:
             allAssets.length === 0
-              ? "No Researcher Suite outputs discovered yet. Run Batch Triage, export a Visual Book, Advisor Brief, or REFI-QDA archive to populate your Asset Hub."
+              ? "No Aporia Atelier outputs discovered yet. Run Batch Triage, export a Visual Book, Advisor Brief, REFI-QDA archive, or Study Chronicle to populate your Asset Hub."
               : "No research assets match the active search or category filter.",
         });
+        const ctaRow = empty.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-8", attr: { style: "justify-content:center;" } });
+        if (this.assetSearchQuery || this.assetCategoryFilter !== "all" || this.assetOnlySuperseded) {
+          const clrBtn = ctaRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "✕ Clear Filters" });
+          clrBtn.addEventListener("click", () => {
+            this.assetSearchQuery = "";
+            this.assetCategoryFilter = "all";
+            this.assetOnlySuperseded = false;
+            this.render();
+          });
+        }
+        if (this.assetCategoryFilter === "study_chronicle") {
+          const chBtn = ctaRow.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "📜 Open Study Chronicle →" });
+          chBtn.addEventListener("click", () => {
+            this.activeTab = "chronicle";
+            this.render();
+          });
+        } else if (this.assetCategoryFilter === "manuscript") {
+          const lmBtn = ctaRow.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "🧵 Open Evidence Loom →" });
+          lmBtn.addEventListener("click", () => this.plugin.openEvidenceLoomWorkspace());
+        } else if (this.assetCategoryFilter === "notebooklm") {
+          const nlBtn = ctaRow.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "📓 Open NotebookLM Studio →" });
+          nlBtn.addEventListener("click", () => {
+            this.activeTab = "notebooklm";
+            this.render();
+          });
+        } else {
+          const btBtn = ctaRow.createEl("button", { type: "button", cls: "mod-cta tpt-cc-mini-btn", text: "🧠 Open Batch Triage Queue →" });
+          btBtn.addEventListener("click", () => {
+            const pdfs = this.plugin.collectAllVaultPdfs();
+            this.plugin.openBatchTriageModal(pdfs, `🧠 Batch Analyze Vault PDFs (${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"})`);
+          });
+        }
         return;
       }
 
@@ -6901,6 +8352,10 @@ function createCommandCenterViewClass(deps) {
       if (rawExt === "svg") return { label: "SVG", cls: "is-type-svg" };
       if (rawExt === "html" || rawExt === "htm") return { label: "HTML", cls: "is-type-html" };
       if (rawExt === "md" || rawExt === "markdown") return { label: "MD", cls: "is-type-md" };
+      if (rawExt === "docx" || rawExt === "odt") return { label: rawExt.toUpperCase(), cls: "is-type-pdf" };
+      if (rawExt === "tex" || rawExt === "qmd" || rawExt === "typ" || rawExt === "bib") {
+        return { label: rawExt.toUpperCase(), cls: "is-type-md" };
+      }
       if (rawExt === "csv" || rawExt === "tsv") return { label: rawExt.toUpperCase(), cls: "is-type-csv" };
       if (rawExt === "qdpx" || rawExt === "qdc" || rawExt === "zip" || rawExt === "json") {
         return { label: rawExt.toUpperCase(), cls: "is-type-archive" };
@@ -7226,6 +8681,12 @@ function createCommandCenterViewClass(deps) {
         cls: "tpt-cc-mini-btn",
         text: this.nlmShowNewLedgerBar ? "Cancel" : "+ New Notebook",
       });
+      setObsTip(
+        newLedBtn,
+        this.nlmShowNewLedgerBar
+          ? "Close the new NotebookLM Sync Ledger form"
+          : "Create a named NotebookLM Sync Ledger to track uploaded sources and delta packets"
+      );
       newLedBtn.addEventListener("click", () => {
         this.nlmShowNewLedgerBar = !this.nlmShowNewLedgerBar;
         this.render();
@@ -7239,8 +8700,13 @@ function createCommandCenterViewClass(deps) {
         });
         setObsTip(openNlmBtn, activeLedger.url);
         openNlmBtn.addEventListener("click", () => {
+          const url = String(activeLedger.url || "").trim();
+          if (!/^https:\/\//i.test(url)) {
+            new Notice("Blocked NotebookLM URL: only https:// links are allowed.");
+            return;
+          }
           if (typeof window !== "undefined" && typeof window.open === "function") {
-            window.open(activeLedger.url);
+            window.open(url, "_blank", "noopener,noreferrer");
           }
         });
       }
@@ -7304,6 +8770,29 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
+      const depthPills = actionRow.createDiv({ cls: "tpt-cc-pill-group" });
+      const hlDepthPill = depthPills.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-pill${this.nlmPacketDepth !== "fulltext" ? " is-active" : ""}`,
+        text: "🖍️ Highlights Only",
+      });
+      setObsTip(hlDepthPill, "Compiles verified highlights and thesis anchors only (fastest)");
+      hlDepthPill.addEventListener("click", () => {
+        this.nlmPacketDepth = "highlights";
+        this.render();
+      });
+
+      const ftDepthPill = depthPills.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-pill${this.nlmPacketDepth === "fulltext" ? " is-active" : ""}`,
+        text: "📖 Full-Text (350k Chunked)",
+      });
+      setObsTip(ftDepthPill, "Compiles page-anchored [p. X | @citekey] full text split into 350,000-word NotebookLM bundles");
+      ftDepthPill.addEventListener("click", () => {
+        this.nlmPacketDepth = "fulltext";
+        this.render();
+      });
+
       const compileBtn = actionRow.createEl("button", {
         type: "button",
         cls: "mod-cta tpt-cc-mini-btn",
@@ -7315,18 +8804,37 @@ function createCommandCenterViewClass(deps) {
       );
       compileBtn.addEventListener("click", async () => {
         try {
-          const compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
-            taxonomy: this.plugin.resolveActiveTaxonomy(),
-            triageCore: TriageCore,
-            scopeName: scopeCtx.scopeName,
-            notebookLabel: activeLedger.label,
-            mode: this.nlmPacketMode,
-            ledger: activeLedger,
-          });
+          let compiled;
+          if (this.nlmPacketDepth === "fulltext") {
+            const hydrated = typeof this.plugin.hydrateItemsForFullTextNotebookLM === "function"
+              ? await this.plugin.hydrateItemsForFullTextNotebookLM(scopeCtx.items)
+              : scopeCtx.items;
+            compiled = CommandCenterCore.compileFullTextNotebookLMBundles(hydrated, {
+              maxWordsPerBundle: this.plugin.settings.notebooklmMaxWordsPerBundle || 350000,
+              scopeName: scopeCtx.scopeName,
+              notebookLabel: activeLedger.label,
+              mode: this.nlmPacketMode,
+              ledger: activeLedger,
+            });
+          } else {
+            compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
+              taxonomy: this.plugin.resolveActiveTaxonomy(),
+              triageCore: TriageCore,
+              scopeName: scopeCtx.scopeName,
+              notebookLabel: activeLedger.label,
+              mode: this.nlmPacketMode,
+              ledger: activeLedger,
+            });
+          }
+          // Fail-closed IRB Pseudonym Shield egress scrubbing on NotebookLM packets (W2-FA-02)
+          if (typeof this.plugin.scrubCompiledNotebookLMPacketForIrb === "function") {
+            await this.plugin.scrubCompiledNotebookLMPacketForIrb(compiled);
+          }
           this.nlmCompiledPreview = compiled.markdown;
           const file = await this.plugin.saveNotebookLMPacketToVault(compiled);
+          const bundleNote = compiled.bundleCount > 1 ? ` · ${compiled.bundleCount} bundles` : "";
           new Notice(
-            `📦 Saved ${compiled.isDelta ? "Delta" : "Full"} Packet (${compiled.itemCount} source${compiled.itemCount === 1 ? "" : "s"}): ${file.path}. Click "✓ Mark Synced After Upload" once uploaded to NotebookLM.`
+            `📦 Saved ${compiled.isDelta ? "Delta" : "Full"} Packet (${compiled.itemCount} source${compiled.itemCount === 1 ? "" : "s"}${bundleNote}): ${file.path}. Click "✓ Mark Synced After Upload" once uploaded to NotebookLM.`
           );
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (e) {
@@ -7339,21 +8847,41 @@ function createCommandCenterViewClass(deps) {
         cls: "tpt-cc-mini-btn",
         text: "📋 Copy Packet",
       });
+      setObsTip(copyPktBtn, "Copies compiled [p. X | @citekey] NotebookLM packet to clipboard");
       copyPktBtn.addEventListener("click", async () => {
-        const compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
-          taxonomy: this.plugin.resolveActiveTaxonomy(),
-          triageCore: TriageCore,
-          scopeName: scopeCtx.scopeName,
-          notebookLabel: activeLedger.label,
-          mode: this.nlmPacketMode,
-          ledger: activeLedger,
-        });
-        this.nlmCompiledPreview = compiled.markdown;
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(compiled.markdown);
-          new Notice(`📋 Copied ${compiled.itemCount}-source NotebookLM packet to clipboard.`);
+        try {
+          let compiled;
+          if (this.nlmPacketDepth === "fulltext") {
+            const hydrated = typeof this.plugin.hydrateItemsForFullTextNotebookLM === "function"
+              ? await this.plugin.hydrateItemsForFullTextNotebookLM(scopeCtx.items)
+              : scopeCtx.items;
+            compiled = CommandCenterCore.compileFullTextNotebookLMBundles(hydrated, {
+              maxWordsPerBundle: this.plugin.settings.notebooklmMaxWordsPerBundle || 350000,
+              scopeName: scopeCtx.scopeName,
+              notebookLabel: activeLedger.label,
+              mode: this.nlmPacketMode,
+              ledger: activeLedger,
+            });
+          } else {
+            compiled = CommandCenterCore.compileNotebookLMStudioPacket(scopeCtx.items, {
+              taxonomy: this.plugin.resolveActiveTaxonomy(),
+              triageCore: TriageCore,
+              scopeName: scopeCtx.scopeName,
+              notebookLabel: activeLedger.label,
+              mode: this.nlmPacketMode,
+              ledger: activeLedger,
+            });
+          }
+          if (typeof this.plugin.scrubCompiledNotebookLMPacketForIrb === "function") {
+            await this.plugin.scrubCompiledNotebookLMPacketForIrb(compiled);
+          }
+          this.nlmCompiledPreview = compiled.markdown;
+          const ok = await copyCcText(copyPktBtn, compiled.markdown);
+          new Notice(ok ? `📋 Copied ${compiled.itemCount}-source NotebookLM packet to clipboard.` : "Clipboard unavailable.");
+          this.render();
+        } catch (e) {
+          new Notice(`Copy packet blocked: ${e.message}`);
         }
-        this.render();
       });
 
       const markTargetItems = this.nlmPacketMode === "delta" ? delta.deltaItems : scopeCtx.items;
@@ -7400,12 +8928,14 @@ function createCommandCenterViewClass(deps) {
       tplShell.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "PROMPT TEMPLATES (8 LIVE)" });
       const tplPills = tplShell.createDiv({ cls: "tpt-cc-chart-tabs tpt-cc-nlm-tpl-pills", attr: { role: "tablist" } });
       for (const tpl of CommandCenterCore.NOTEBOOKLM_TEMPLATES) {
+        const isTrackB = String(tpl.id || "").startsWith("track_b");
+        const trackPrefix = isTrackB ? "" : "Track A · ";
         const pBtn = tplPills.createEl("button", {
           type: "button",
           cls: `tpt-cc-chart-tab${activeTplId === tpl.id ? " is-active" : ""}`,
           text: tpl.shortLabel,
         });
-        setObsTip(pBtn, tpl.description);
+        setObsTip(pBtn, `${trackPrefix}${tpl.description}`);
         pBtn.addEventListener("click", () => {
           this.nlmActiveTemplateId = tpl.id;
           this.render();
@@ -7451,9 +8981,16 @@ function createCommandCenterViewClass(deps) {
         text: "📋 Copy Prompt",
       });
       copyPrmBtn.addEventListener("click", async () => {
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(livePromptText);
-          new Notice(`📋 Copied "${activeTplMeta.label}" prompt to clipboard.`);
+        try {
+          let outPrompt = livePromptText;
+          if (typeof this.plugin.scrubTextForIrbIfExternal === "function") {
+            const sc = await this.plugin.scrubTextForIrbIfExternal(livePromptText, "notebooklm");
+            if (sc && typeof sc.text === "string") outPrompt = sc.text;
+          }
+          const ok = await copyCcText(copyPrmBtn, outPrompt);
+          new Notice(ok ? `📋 Copied "${activeTplMeta.label}" prompt to clipboard.` : "Clipboard unavailable.");
+        } catch (e) {
+          new Notice(`Copy prompt blocked: ${e.message}`);
         }
       });
 
@@ -7469,7 +9006,7 @@ function createCommandCenterViewClass(deps) {
             templateLabel: activeTplMeta.label,
             scopeName: scopeCtx.scopeName,
           });
-          new Notice(`💾 Saved NotebookLM Prompt to Tab 6 Assets: ${f.path}`);
+          new Notice(`💾 Saved NotebookLM Prompt to Research Assets: ${f.path}`);
           await this.refreshDataAndRender({ rescanVault: true });
         } catch (e) {
           new Notice(`Save prompt failed: ${e.message}`);
@@ -7521,6 +9058,7 @@ function createCommandCenterViewClass(deps) {
       popPrmBtn.addEventListener("click", () => {
         new TextPopoutModal(this.app, {
           title: `NotebookLM Prompt — ${activeTplMeta.label}`,
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
           subtitle: activeTplMeta.description,
           text: livePromptText,
           editable: true,
@@ -7531,7 +9069,7 @@ function createCommandCenterViewClass(deps) {
               templateLabel: activeTplMeta.label,
               scopeName: scopeCtx.scopeName,
             });
-            new Notice(`💾 Saved NotebookLM Prompt to Tab 6 Assets: ${f.path}`);
+            new Notice(`💾 Saved NotebookLM Prompt to Research Assets: ${f.path}`);
             await this.refreshDataAndRender({ rescanVault: true });
           },
         }).open();
@@ -7548,7 +9086,7 @@ function createCommandCenterViewClass(deps) {
       });
       retCard.createDiv({
         cls: "tpt-cc-muted tpt-cc-mb-8",
-        text: "Paste NotebookLM's synthesis below. Every @citekey and [p. X | @citekey] token resolves automatically into clickable [[@citekey]] (p. X) Obsidian links, stamps source_tool: notebooklm YAML metadata, flags unanchored direct quotes, and indexes directly in Tab 6 Assets.",
+        text: "Paste NotebookLM's synthesis below. Every @citekey and [p. X | @citekey] token resolves automatically into clickable [[@citekey]] (p. X) Obsidian links, stamps source_tool: notebooklm YAML metadata, flags unanchored direct quotes, and indexes directly in Research Assets.",
       });
 
       const titleRow = retCard.createDiv({ cls: "tpt-cc-form-row" });
@@ -7571,6 +9109,7 @@ function createCommandCenterViewClass(deps) {
       popSynthBtn.addEventListener("click", () => {
         new TextPopoutModal(this.app, {
           title: "Capture & Verify NotebookLM Synthesis",
+          hostDoc: this.contentEl && this.contentEl.ownerDocument,
           subtitle: "Paste or refine NotebookLM's response with [p. X | @citekey] anchors (changes sync live back to the studio).",
           text: this.nlmSynthesisRaw,
           editable: true,
@@ -7624,23 +9163,56 @@ function createCommandCenterViewClass(deps) {
       });
 
       const lastSaved = this.nlmLastSavedSynthesis;
+      const hasProv = Boolean(this.plugin.getCitationProvenancePlugin());
+      const verBtn = retActs.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-btn tpt-cc-btn-accent",
+        text: "🛡️ Audit Claims & Quotes",
+      });
+      setObsTip(
+        verBtn,
+        hasProv
+          ? "Save/open the current NotebookLM synthesis (or latest saved synthesis asset) and audit every quote & page locator via Citation Provenance Auditor"
+          : "Enable Citation Provenance Auditor for automated claim-to-quote verification"
+      );
+      verBtn.addEventListener("click", async () => {
+        if (lastSaved && lastSaved.file) {
+          await this.plugin.verifyNoteInCitationProvenanceAuditor(lastSaved.file);
+          return;
+        }
+        const raw = String(this.nlmSynthesisRaw || "").trim();
+        if (raw) {
+          try {
+            const effTitle = String(this.nlmSynthesisTitle || "").trim() || `${scopeCtx.scopeName} Synthesis`;
+            const saved = await this.plugin.saveNotebookLMSynthesisToVault(raw, {
+              title: effTitle,
+              notebookLabel: activeLedger.label,
+              templateId: activeTplId,
+              scopeName: scopeCtx.scopeName,
+            });
+            this.nlmLastSavedSynthesis = saved;
+            await this.refreshDataAndRender({ rescanVault: true });
+            await this.plugin.verifyNoteInCitationProvenanceAuditor(saved.file);
+          } catch (e) {
+            new Notice(`Save & audit failed: ${e.message}`);
+          }
+          return;
+        }
+        const latestNlm = (allAssets || [])
+          .filter((a) => a && a.category === "notebooklm" && a.ext === ".md" && a.path)
+          .sort((a, b) => Number(b.mtime || 0) - Number(a.mtime || 0))[0];
+        if (latestNlm) {
+          await this.plugin.verifyNoteInCitationProvenanceAuditor(latestNlm.path);
+          return;
+        }
+        const activeFile = this.app && this.app.workspace && this.app.workspace.getActiveFile ? this.app.workspace.getActiveFile() : null;
+        if (activeFile && activeFile.extension === "md") {
+          await this.plugin.verifyNoteInCitationProvenanceAuditor(activeFile);
+          return;
+        }
+        new Notice("Paste or save a NotebookLM synthesis first, or open a draft note to audit.");
+      });
       if (lastSaved && lastSaved.file) {
-        const hasProv = Boolean(this.plugin.getCitationProvenancePlugin());
-        const verBtn = retActs.createEl("button", {
-          type: "button",
-          cls: "tpt-cc-btn tpt-cc-btn-accent",
-          text: "🛡️ Verify in Citation Provenance Auditor",
-        });
-        setObsTip(
-          verBtn,
-          hasProv
-            ? `Open ${lastSaved.file.path} and audit every quote & page locator in Citation Provenance Auditor`
-            : `Open ${lastSaved.file.path} (enable Citation Provenance Auditor plugin for automated claim-to-quote verification)`
-        );
-        verBtn.addEventListener("click", () => {
-          this.plugin.verifyNoteInCitationProvenanceAuditor(lastSaved.file);
-        });
-
         const openSavedBtn = retActs.createEl("button", {
           type: "button",
           cls: "tpt-cc-btn",
@@ -7665,8 +9237,964 @@ function createCommandCenterViewClass(deps) {
             : "✓ Citation Links Resolved: ",
         });
         resBanner.createSpan({
-          text: `Saved to ${lastSaved.file.path} (indexed in Tab 6 under 📚 NotebookLM) · ${lastSaved.resolved.resolvedLinkCount} citation link(s) across ${lastSaved.resolved.citedKeys.length} unique @citekey(s).`,
+          text: `Saved to ${lastSaved.file.path} (indexed in Research Assets under 📚 NotebookLM) · ${lastSaved.resolved.resolvedLinkCount} citation link(s) across ${lastSaved.resolved.citedKeys.length} unique @citekey(s).`,
         });
+      }
+    }
+
+    renderChronicleTab(body) {
+      const pipeCore = (typeof AporiaPipelineGuideCore !== "undefined" && AporiaPipelineGuideCore) ||
+        (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.pipeCore);
+      if (!pipeCore || typeof AporiaPipelineGuideUI === "undefined" || typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime !== "function") {
+        const card = body.createDiv({ cls: "tpt-cc-card" });
+        card.createEl("h3", { text: "Study Chronicle" });
+        card.createDiv({ cls: "tpt-cc-muted", text: "Study Chronicle runtime is initializing." });
+        return;
+      }
+
+      const appRef = this.app || (this.plugin && this.plugin.app) || null;
+      const hostDoc = (this.contentEl && this.contentEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+      const notifyHere = (msg, ms) => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.showWindowAwareNotice === "function") {
+          return AporiaPipelineGuideUI.showWindowAwareNotice(hostDoc, msg, ms);
+        }
+        return new Notice(msg, ms);
+      };
+      const openChronGuide = (tabId) => {
+        if (typeof Modal === "function") {
+          new StudyChronicleGuideModal(this.app, { initialTab: tabId || "overview", theme: this.getUiThemeMode(), hostDoc }).open();
+        }
+      };
+
+      const rt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(appRef);
+      const store = rt.getStore();
+      const settings = store.settings;
+      const chron = rt.getDisplayedChronicle();
+      const activeChron = rt.getActiveChronicle();
+      const inspecting = rt.isInspecting();
+      const traffic = rt.getTrafficLights(chron);
+      const theme = this.getUiThemeMode();
+
+      body.addClass("tpt-cc-chron-tab-wrap");
+
+      if (inspecting) {
+        const ib = body.createDiv({ cls: "tpt-cc-chron-inspect-banner" });
+        const ibLeft = ib.createDiv();
+        ibLeft.createEl("strong", { text: `👁️ Read-Only Inspect Mode — Viewing "${chron.studyName}"` });
+        ibLeft.createDiv({
+          cls: "tpt-cc-muted",
+          text: `Your live active workspace remains "${activeChron.studyName}". Click "Make Entire Chronicle Active" to switch to this study (with 1-click Undo), or "Return to Active" to turn Inspect Mode off without changes.`,
+        });
+        const ibActs = ib.createDiv({ attr: { style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;" } });
+        const actFullBtn = ibActs.createEl("button", { type: "button", cls: "mod-cta tpt-cc-btn", text: "⚡ Make Entire Chronicle Active" });
+        actFullBtn.addEventListener("click", async () => {
+          await rt.activateStudyOrLevels(chron.studyId, null);
+          notifyHere(`Activated Study Chronicle "${chron.studyName}" across the suite (undo snapshot saved).`);
+          this.render();
+        });
+        const backBtn = ibActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: `↩ Return to Active (${activeChron.studyName})` });
+        backBtn.addEventListener("click", async () => {
+          await rt.selectForInspect(activeChron.studyId);
+          notifyHere(`Exited Inspect Mode — back on Active Study "${activeChron.studyName}".`);
+          this.render();
+        });
+        const inspHelpBtn = ibActs.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+        inspHelpBtn.setAttribute("aria-label", "Learn how Read-Only Inspect Mode & Make Active work");
+        if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+          AporiaPipelineGuideUI.mountGuideQuestionIcon(inspHelpBtn, 13);
+        } else {
+          inspHelpBtn.textContent = "?";
+        }
+        setObsTip(inspHelpBtn, "How to turn Inspect Mode off or activate a loaded study");
+        inspHelpBtn.addEventListener("click", () => openChronGuide("inspect"));
+      }
+
+      const topCard = body.createDiv({ cls: "tpt-cc-card tpt-cc-chron-top-card" });
+      const row1 = topCard.createDiv({ cls: "tpt-cc-chron-top-row tpt-cc-chron-identity-row" });
+      const studyFieldGroup = row1.createDiv({ cls: "tpt-cc-chron-name-field-wrap" });
+      studyFieldGroup.createEl("label", {
+        cls: "tpt-cc-chron-name-label",
+        text: inspecting ? "INSPECTING STUDY (READ-ONLY)" : "ACTIVE RESEARCH STUDY",
+      });
+      const nameControls = studyFieldGroup.createDiv({ cls: "tpt-cc-chron-name-controls" });
+      const nameIn = nameControls.createEl("input", {
+        type: "text",
+        cls: "tpt-cc-chron-name-input",
+        value: chron.studyName,
+        attr: { placeholder: "Name your active research study…" },
+      });
+      if (inspecting) {
+        nameIn.readOnly = true;
+        setObsTip(nameIn, "Read-Only Inspect Mode — click '⚡ Make Entire Chronicle Active' above before renaming this study.");
+      }
+      const doRename = async () => {
+        if (inspecting) return;
+        const trimmed = String(nameIn.value || "").trim();
+        if (!trimmed || trimmed === chron.studyName) {
+          nameIn.focus();
+          nameIn.select();
+          return;
+        }
+        const nextName = await rt.renameStudy(trimmed);
+        notifyHere(`Renamed Active Study Chronicle to "${nextName}" (vault .md updated cleanly).`);
+        this.render();
+      };
+      let editBtn = null;
+      if (!inspecting) {
+        editBtn = nameControls.createEl("button", { type: "button", cls: "tpt-cc-btn tpt-cc-chron-edit-btn", text: "✏️ Rename" });
+        setObsTip(editBtn, "Click to edit your Active Study Chronicle title (or save once edited; renames existing vault .md in place)");
+        nameIn.addEventListener("input", () => {
+          const dirty = String(nameIn.value || "").trim() !== chron.studyName && String(nameIn.value || "").trim().length > 0;
+          editBtn.setText(dirty ? "✓ Save Name" : "✏️ Rename");
+          editBtn.toggleClass("mod-cta", dirty);
+        });
+        nameIn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            void doRename();
+          }
+        });
+        editBtn.addEventListener("click", () => void doRename());
+      }
+      if (this._focusNewChronNameInput && !inspecting) {
+        this._focusNewChronNameInput = false;
+        setTimeout(() => {
+          try {
+            if (nameIn.isConnected) {
+              nameIn.focus();
+              nameIn.select();
+            }
+          } catch (_) {}
+        }, 20);
+      }
+
+      const newStudyBtn = nameControls.createEl("button", { type: "button", cls: "mod-cta tpt-cc-btn tpt-cc-chron-new-btn", text: "➕ New" });
+      setObsTip(newStudyBtn, "Start a brand-new Study Chronicle (safely stores your current study in Chronicle Library and focuses the title field)");
+      newStudyBtn.addEventListener("click", async () => {
+        const baseName = `Study ${Object.keys(store.studies).length + 1}`;
+        await rt.createNewStudy(baseName, true);
+        this._focusNewChronNameInput = true;
+        notifyHere(`Created new active Study Chronicle "${baseName}" — type to give it a study title.`);
+        this.render();
+      });
+
+      const statusWrap = row1.createDiv({ cls: "tpt-cc-chron-status-wrap" });
+      statusWrap.createSpan({
+        cls: inspecting
+          ? "tpt-cc-badge tpt-cc-badge-warn"
+          : traffic.overallStatus === "orange"
+          ? "tpt-cc-badge tpt-cc-badge-warn"
+          : traffic.overallStatus === "green"
+          ? "tpt-cc-badge tpt-cc-badge-ok"
+          : "tpt-cc-badge",
+        text: inspecting
+          ? `👁️ Inspect Only · ${traffic.overallGlyph} ${traffic.completedCount}/${traffic.totalStages}`
+          : `⚡ Active Study · ${traffic.overallGlyph} ${traffic.overallLabel}`,
+      });
+      const syncOwn =
+        this._chronZoteroSyncOwnership && this._chronZoteroSyncOwnership.studyId === chron.studyId
+          ? this._chronZoteroSyncOwnership
+          : null;
+      let syncPillText = "🛡️ Isolated per-study";
+      let syncPillCls = "tpt-cc-badge tpt-cc-chron-sync-pill";
+      let syncPillTip =
+        "Cross-App Zotero sync is OFF — this Study Chronicle stays strictly local and isolated per-study.";
+      if (inspecting) {
+        syncPillText = "🛡️ Isolated per-study";
+        syncPillTip = `Read-Only Inspect Mode ("${chron.studyId}") — external studies never merge into your active Zotero/Obsidian Chronicle.`;
+      } else if (settings.chronicleCrossAppSync) {
+        if (syncOwn && (syncOwn.reason === "study-id-mismatch" || syncOwn.reason === "cross-app-sync-disabled")) {
+          syncPillText = "🛡️ Isolated per-study";
+          syncPillCls = "tpt-cc-badge tpt-cc-badge-warn tpt-cc-chron-sync-pill";
+          syncPillTip =
+            syncOwn.reason === "study-id-mismatch"
+              ? `Strict studyId isolation active — Zotero Desktop is on a different study, so "${chron.studyId}" did not merge across studies.`
+              : `Zotero Desktop has Cross-App Chronicle Sync disabled — "${chron.studyId}" remains isolated locally.`;
+        } else if (syncOwn && !syncOwn.synced) {
+          syncPillText = "🛡️ Isolated per-study";
+          syncPillTip = `Strict studyId sync armed for "${chron.studyId}" — Zotero Desktop :23119 is currently unreachable.`;
+        } else {
+          syncPillText = "🔗 Syncing exact studyId";
+          syncPillCls = syncOwn && syncOwn.synced ? "tpt-cc-badge tpt-cc-badge-ok tpt-cc-chron-sync-pill" : "tpt-cc-badge tpt-cc-chron-sync-pill";
+          syncPillTip = `Strict studyId sync enabled for "${chron.studyId}" — only matching studyId runs merge with Zotero Desktop (:23119); unrelated studies in other vaults stay isolated.`;
+        }
+      }
+      const syncPill = statusWrap.createSpan({
+        cls: syncPillCls,
+        text: syncPillText,
+        attr: { "data-sync-ownership": settings.chronicleCrossAppSync && !inspecting && (!syncOwn || syncOwn.synced) && !(syncOwn && (syncOwn.reason === "study-id-mismatch" || syncOwn.reason === "cross-app-sync-disabled")) ? "exact-study-id" : "isolated" },
+      });
+      setObsTip(syncPill, syncPillTip);
+
+      const actBar = topCard.createDiv({ cls: "tpt-cc-chron-top-row tpt-cc-chron-act-row" });
+      const snapAllBtn = actBar.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-btn tpt-cc-btn-purple-outline",
+        text: "🔄 Snapshot Active Suite (L0–L5)",
+      });
+      snapAllBtn.disabled = inspecting;
+      setObsTip(
+        snapAllBtn,
+        inspecting
+          ? "Disabled in 👁️ Read-Only Inspect Mode — return to your Active Study or click 'Make Entire Chronicle Active' first"
+          : "Collect live telemetry from installed L0–L5 plugins with recorded activity (unrun stages stay Grey Unrun)"
+      );
+      snapAllBtn.addEventListener("click", async () => {
+        if (inspecting) return;
+        const res = await rt.captureAllInstalledLevels({ writeVaultMd: true });
+        const capTxt = Array.isArray(res.capturedCodes) && res.capturedCodes.length ? ` (${res.capturedCodes.join(", ")})` : "";
+        const skipTxt = Array.isArray(res.skippedCodes) && res.skippedCodes.length ? ` · ${res.skippedCodes.length} unrun (${res.skippedCodes.join(", ")})` : "";
+        notifyHere(`Captured ${res.capturedCount} active stage(s)${capTxt} into "${res.chronicle.studyName}"${skipTxt}.`);
+        this.render();
+      });
+
+      const saveMdBtn = actBar.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "📘 Save Overall Chronicle (.md)" });
+      setObsTip(saveMdBtn, "Surgically update the vault Study Chronicle .md file (preserving all custom YAML and manual notes above the machine state divider)");
+      saveMdBtn.addEventListener("click", async () => {
+        const p = await rt.writeOverallMarkdown(chron);
+        if (this.plugin && typeof this.plugin.scanVaultResearchAssets === "function") {
+          this.plugin.scanVaultResearchAssets().then((res) => {
+            const scanned = Array.isArray(res) ? res : res && Array.isArray(res.assets) ? res.assets : null;
+            if (scanned) {
+              this.researchAssets = scanned;
+              this.recomputeTriageAnalytics();
+              this.render();
+            }
+          }).catch(() => {});
+        }
+        notifyHere(`Saved Overall Study Chronicle: ${p}`);
+      });
+
+      const chronInCart = Boolean(this.shareCart?.ingredients?.includeStudyChronicle);
+      const addChronCartBtn = actBar.createEl("button", {
+        type: "button",
+        cls: `tpt-cc-btn${chronInCart ? " tpt-cc-btn-accent" : ""}`,
+        text: chronInCart ? "✓ In Share Kit" : "🎁 + Share Kit",
+      });
+      setObsTip(
+        addChronCartBtn,
+        chronInCart
+          ? "Study Chronicle (.md + Funnel .svg + Appendix) is staged in Share Kit Cart (/06_Study_Chronicle/) — click to remove"
+          : "Stage the Overall Study Chronicle (.md), Executive Funnel (.svg), and Methods Appendix (.md) into your Share Kit Cart (/06_Study_Chronicle/)"
+      );
+      addChronCartBtn.addEventListener("click", () => {
+        const nextVal = !Boolean(this.shareCart?.ingredients?.includeStudyChronicle);
+        this.shareCart = Object.assign({}, this.shareCart, {
+          activeRecipe: "custom_bundle",
+          ingredients: Object.assign({}, this.shareCart.ingredients, { includeStudyChronicle: nextVal }),
+        });
+        notifyHere(
+          nextVal
+            ? `Added "${chron.studyName}" Study Chronicle (.md + Funnel .svg + Appendix) to Share Kit Cart (/06_Study_Chronicle/).`
+            : `Removed Study Chronicle from Share Kit Cart.`
+        );
+        this.render();
+      });
+
+      const syncZotBtn = actBar.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "⇄ Sync Zotero (:23119)" });
+      setObsTip(syncZotBtn, settings.chronicleCrossAppSync
+        ? "Merge newer stage runs with Zotero Desktop over localhost:23119"
+        : "Cross-App Zotero ↔ Obsidian Chronicle Sync is currently turned OFF in Chronicle Controls");
+      syncZotBtn.addEventListener("click", async () => {
+        if (!settings.chronicleCrossAppSync) {
+          notifyHere("Cross-App Chronicle Sync is turned OFF. Enable it in Chronicle & Sentinel to sync with Zotero.");
+          return;
+        }
+        const res = await rt.syncWithZotero();
+        this._chronZoteroSyncOwnership = {
+          studyId: chron.studyId,
+          synced: Boolean(res && res.synced),
+          merged: Boolean(res && res.merged),
+          reason: String((res && res.reason) || ""),
+          at: Date.now(),
+        };
+        const errMsg = res.httpStatus || res.status
+          ? `Zotero Chronicle bridge returned HTTP ${res.httpStatus || res.status}${res.reason ? ` (${res.reason})` : ""}.`
+          : "Zotero Desktop bridge not reachable on :23119 (start Zotero Desktop or enable Local API in Settings → Advanced).";
+        notifyHere(
+          res.synced
+            ? res.reason === "study-id-mismatch"
+              ? `🛡️ Isolated per-study: Zotero is on a different studyId than "${chron.studyId}" — skipped merge.`
+              : res.reason === "cross-app-sync-disabled"
+              ? "🛡️ Isolated per-study: Cross-App Sync is disabled inside Zotero Desktop."
+              : res.merged
+              ? "🔗 Merged newer stage runs for exact studyId from Zotero Desktop."
+              : "🔗 Zotero & Obsidian Chronicles are in sync for this studyId."
+            : errMsg
+        );
+        this.render();
+      });
+
+      const methodsBtn = actBar.createEl("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-with-icon" });
+      const copyIconHost = methodsBtn.createSpan({ cls: "tpt-cc-btn-svg-icon" });
+      if (typeof AporiaPipelineGuideUI.mountCopySheetsIcon === "function") {
+        AporiaPipelineGuideUI.mountCopySheetsIcon(copyIconHost, 14);
+      }
+      methodsBtn.createSpan({ text: "Copy Methods Appendix" });
+      setObsTip(methodsBtn, "Copy $0.00 constructivist-safe Reproducible Workflow & Audit Appendix to clipboard");
+      methodsBtn.addEventListener("click", async () => {
+        const md = pipeCore.buildChronicleMethodsAppendixMD(chron, traffic);
+        try {
+          const ok = await copyCcText(methodsBtn, md);
+          notifyHere(ok ? "Copied $0.00 Reproducible Workflow & Audit Appendix to clipboard." : "Clipboard unavailable.");
+        } catch (_) {
+          notifyHere("Clipboard unavailable.");
+        }
+      });
+
+      if (store.activationUndoStack && store.activationUndoStack.length > 0) {
+        const topUndo = store.activationUndoStack[0];
+        const prevStudy = topUndo && topUndo.previousActiveStudyId && store.studies[topUndo.previousActiveStudyId];
+        const undoBtn = actBar.createEl("button", {
+          type: "button",
+          cls: "tpt-cc-btn",
+          text: `↩ Undo Activation (${store.activationUndoStack.length})`,
+        });
+        setObsTip(
+          undoBtn,
+          `Restore previous active workspace state${prevStudy ? ` ("${prevStudy.studyName}")` : ""}${topUndo?.savedAt ? ` saved at ${topUndo.savedAt.slice(0, 16).replace("T", " ")}` : ""}`
+        );
+        undoBtn.addEventListener("click", async () => {
+          const res = await rt.undoLastActivation();
+          if (res.ok) {
+            notifyHere("Restored previous active Study Chronicle & workspace state.");
+            this.render();
+          }
+        });
+      }
+
+      // Unified Full-Width Executive Funnel + Embedded 8-Stage Traffic Lights (single visual strip)
+      const vizCard = body.createDiv({ cls: "tpt-cc-card" });
+      const funnelBox = vizCard.createDiv({ cls: "tpt-cc-chron-svg-box" });
+      appendSvgNodeSafely(funnelBox, pipeCore.renderChronicleExecutiveFunnelSVG(chron, traffic, theme));
+      const wireSvgFocus = (box) => {
+        box.querySelectorAll("[data-chronicle-level]").forEach((node) => {
+          node.setAttribute("style", "cursor:pointer;");
+          node.setAttribute("tabindex", "0");
+          node.setAttribute("role", "button");
+          const triggerFocus = () => {
+            const lvl = node.getAttribute("data-chronicle-level");
+            if (lvl && this.plugin) {
+              this.plugin._focusChronicleLevel = lvl;
+              this.render();
+            }
+          };
+          node.addEventListener("click", triggerFocus);
+          node.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              triggerFocus();
+            }
+          });
+        });
+      };
+      wireSvgFocus(funnelBox);
+
+      const layout = body.createDiv({ cls: "tpt-cc-chron-layout" });
+      const rail = layout.createDiv({ cls: "tpt-cc-chron-rail" });
+      const main = layout.createDiv({ cls: "tpt-cc-chron-main" });
+
+      const renderChronCardHeader = (card, bentoKind, titleText, helpTabId, helpTip) => {
+        const hdr = card.createDiv({ cls: "tpt-cc-chron-card-head" });
+        const left = hdr.createDiv({ cls: "tpt-cc-chron-card-head-left" });
+        if (typeof pipeCore.renderChronicleRailBentoSVG === "function") {
+          const bHost = left.createDiv({ cls: "tpt-cc-chron-mini-bento" });
+          appendSvgNodeSafely(bHost, pipeCore.renderChronicleRailBentoSVG(bentoKind, theme));
+        }
+        left.createEl("h4", { cls: "tpt-cc-chron-card-h", text: titleText });
+        const qBtn = hdr.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+        qBtn.setAttribute("aria-label", helpTip);
+        if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+          AporiaPipelineGuideUI.mountGuideQuestionIcon(qBtn, 13);
+        } else {
+          qBtn.textContent = "?";
+        }
+        setObsTip(qBtn, helpTip);
+        qBtn.addEventListener("click", () => openChronGuide(helpTabId));
+        return hdr;
+      };
+
+      const libCard = rail.createDiv({ cls: "tpt-cc-card" });
+      const studiesList = Object.values(store.studies);
+      renderChronCardHeader(
+        libCard,
+        "library",
+        `Chronicle Library (${studiesList.length})`,
+        "inspect",
+        "Help: Loading studies, Read-Only Inspect Mode, and switching Active studies"
+      );
+      if (studiesList.length >= 2) {
+        const libSearch = libCard.createEl("input", {
+          type: "search",
+          value: this._chronLibSearch || "",
+          attr: { placeholder: "Filter Chronicles…", style: "width:100%;margin-top:5px;padding:4px 7px;font-size:11px;" },
+        });
+        libSearch.addEventListener("input", () => {
+          this._chronLibSearch = libSearch.value;
+          this.render();
+        });
+      }
+      const libQuery = String(this._chronLibSearch || "").trim().toLowerCase();
+      const filteredStudies = libQuery
+        ? studiesList.filter((s) => s.studyName.toLowerCase().includes(libQuery) || s.studyId.toLowerCase().includes(libQuery))
+        : studiesList;
+      const listWrap = libCard.createDiv({ attr: { style: "display:flex;flex-direction:column;gap:6px;margin-top:6px;" } });
+      if (!filteredStudies.length && libQuery) {
+        const noMatch = listWrap.createDiv({ cls: "tpt-cc-muted", attr: { style: "font-size:10.5px;padding:4px 0;" } });
+        noMatch.createSpan({ text: `No stored Chronicles match "${this._chronLibSearch}". ` });
+        const clrSearch = noMatch.createEl("button", { type: "button", cls: "tpt-cc-link-btn", text: "Clear Search" });
+        clrSearch.addEventListener("click", () => {
+          this._chronLibSearch = "";
+          this.render();
+        });
+      }
+      for (const stItem of filteredStudies) {
+        const stTraffic = rt.getTrafficLights(stItem);
+        const isDisp = stItem.studyId === chron.studyId;
+        const isAct = stItem.studyId === store.activeStudyId;
+        const row = listWrap.createDiv({
+          cls: `tpt-cc-chron-study-row${isDisp ? " is-selected" : ""}`,
+          attr: { role: "button", tabindex: "0" },
+        });
+        const leftInfo = row.createDiv({ attr: { style: "min-width:0;flex:1 1 auto;" } });
+        leftInfo.createDiv({
+          attr: { style: "font-weight:700;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" },
+          text: `${stTraffic.overallGlyph} ${stItem.studyName}`,
+        });
+        leftInfo.createDiv({
+          cls: "tpt-cc-muted",
+          attr: { style: "font-size:10px;" },
+          text: `${isAct ? "⚡ Active" : "👁️ Stored"} · ${stTraffic.completedCount}/${stTraffic.totalStages} stages`,
+        });
+        const selectRow = async () => {
+          await rt.selectForInspect(stItem.studyId);
+          this.render();
+        };
+        leftInfo.addEventListener("click", selectRow);
+        row.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            void selectRow();
+          }
+        });
+        if (!isAct) {
+          const makeActBtn = row.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "⚡", attr: { style: "padding:2px 6px;" } });
+          setObsTip(makeActBtn, `Make "${stItem.studyName}" active for the suite (with 1-click Undo)`);
+          makeActBtn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            await rt.activateStudyOrLevels(stItem.studyId, null);
+            notifyHere(`Activated "${stItem.studyName}" (undo snapshot saved).`);
+            this.render();
+          });
+        }
+      }
+
+      const vaultMdFiles = (appRef && appRef.vault && typeof appRef.vault.getMarkdownFiles === "function" ? appRef.vault.getMarkdownFiles() : []).filter((f) => {
+        if (!f || f.path.toLowerCase().endsWith(".excalidraw.md")) return false;
+        const fm = appRef.metadataCache?.getFileCache?.(f)?.frontmatter || null;
+        if (fm && (fm.aa_chronicle_schema || fm.aa_chronicle_level)) return true;
+        return /-\s*Study Chronicle\.md$|\sL(?:0|1|1\.5|2|3|3\.5|4|5)\.md$/i.test(f.name);
+      });
+      const loadBox = libCard.createDiv({ attr: { style: "margin-top:10px;padding-top:8px;border-top:1px solid var(--background-modifier-border);" } });
+      loadBox.createDiv({ attr: { style: "font-size:10.5px;font-weight:700;margin-bottom:4px;" }, text: "Load Vault Study Chronicle or Level Slice" });
+      let activateOnThisLoad = Boolean(settings.chronicleAutoActivateOnImport);
+      const handleChronImportText = async (raw, sourceName) => {
+        this._chronImportWarn = "";
+        const res = await rt.importMarkdownText(raw, { activate: activateOnThisLoad });
+        if (res.ok) {
+          notifyHere(
+            res.mode === "activated"
+              ? `Loaded & activated ${res.kind === "single-level" ? res.levelCode + " slice" : "Study Chronicle"} ("${res.chronicle.studyName}").`
+              : `Opened "${res.chronicle.studyName}" in 👁️ Read-Only Inspect Mode — click "Make Entire Chronicle Active" or "Return to Active" in the top banner.`
+          );
+        } else {
+          this._chronImportWarn = `${sourceName ? `${sourceName}: ` : ""}${res.error || "Not a Study Chronicle Markdown file."}`;
+          notifyHere(`Could not load Study Chronicle: ${res.error}`, 7000);
+        }
+        this.render();
+      };
+      if (vaultMdFiles.length > 0) {
+        const fileSel = loadBox.createEl("select", { attr: { style: "width:100%;margin-bottom:6px;" } });
+        for (const vf of vaultMdFiles.slice(0, 40)) {
+          fileSel.createEl("option", { value: vf.path, text: vf.name });
+        }
+        const optLbl = loadBox.createEl("label", { attr: { style: "display:flex;align-items:center;gap:6px;font-size:10.5px;margin-bottom:6px;cursor:pointer;" } });
+        const optCb = optLbl.createEl("input", { type: "checkbox" });
+        optCb.checked = activateOnThisLoad;
+        optCb.addEventListener("change", () => { activateOnThisLoad = optCb.checked; });
+        optLbl.createSpan({ text: "⚡ Make Active immediately (off = 👁️ Inspect Only)" });
+
+        const loadVaultBtn = loadBox.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "📂 Load Selected Study", attr: { style: "width:100%;" } });
+        setObsTip(loadVaultBtn, "Load the selected vault Study Chronicle or L0–L5 slice (opens safely in 👁️ Inspect Mode unless Make Active is checked)");
+        loadVaultBtn.addEventListener("click", async () => {
+          const af = appRef && appRef.vault && appRef.vault.getAbstractFileByPath(fileSel.value);
+          if (!af) return;
+          const raw = await appRef.vault.read(af);
+          await handleChronImportText(raw, af.name);
+        });
+      } else {
+        loadBox.createDiv({ cls: "tpt-cc-muted", attr: { style: "font-size:10px;margin-bottom:6px;" }, text: `Saved Chronicle & single-level .md files in "${settings.chronicleVaultFolder}/" appear here automatically.` });
+      }
+      const chronDiskIn = loadBox.createEl("input", { type: "file", cls: "tpt-cc-hidden-file" });
+      chronDiskIn.accept = ".md,.txt,.zip";
+      chronDiskIn.addEventListener("change", async () => {
+        const f = chronDiskIn.files && chronDiskIn.files[0];
+        if (!f) return;
+        try {
+          if (/\.zip$/i.test(f.name) && typeof CommandCenterCore.extractChronicleMarkdownFromZipBytes === "function") {
+            const zipBytes = new Uint8Array(await f.arrayBuffer());
+            const extracted = CommandCenterCore.extractChronicleMarkdownFromZipBytes(zipBytes);
+            if (extracted && extracted.markdown) {
+              await handleChronImportText(extracted.markdown, `${f.name} → ${extracted.entryName}`);
+              return;
+            }
+            this._chronImportWarn = `${f.name} does not contain a /06_Study_Chronicle/ Markdown file. Load Colleague Share Kits without Chronicles in Share & Diff → Co-Author Diff.`;
+            notifyHere(this._chronImportWarn, 7000);
+            this.render();
+            return;
+          }
+          if (/\.(qdpx|docx|pdf)$/i.test(f.name)) {
+            this._chronImportWarn = `${f.name} is a binary ${f.name.split(".").pop().toUpperCase()} file, not a Study Chronicle (.md). Load a Study Chronicle .md or Colleague Share Kit .zip containing /06_Study_Chronicle/.`;
+            notifyHere(this._chronImportWarn, 7000);
+            this.render();
+            return;
+          }
+          const raw = await f.text();
+          await handleChronImportText(raw, f.name);
+        } finally {
+          chronDiskIn.value = "";
+        }
+      });
+      const chronDiskBtn = loadBox.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-btn",
+        text: "💻 Load Chronicle .md / .zip From Disk…",
+        attr: { style: "width:100%;margin-top:5px;" },
+      });
+      setObsTip(chronDiskBtn, "Load an external Study Chronicle (.md), L0–L5 stage slice (.md), or Colleague Share Kit (.zip with /06_Study_Chronicle/) from disk (defaults to 👁️ Read-Only Inspect Mode)");
+      chronDiskBtn.addEventListener("click", () => chronDiskIn.click());
+      if (this._chronImportWarn) {
+        const wBox = loadBox.createDiv({ cls: "tpt-cc-callout", attr: { style: "margin-top:7px;padding:6px 8px;font-size:10.5px;" } });
+        wBox.createDiv({ text: `⚠️ ${this._chronImportWarn}` });
+        const wDis = wBox.createEl("button", { type: "button", cls: "tpt-cc-link-btn", text: "Dismiss", attr: { style: "margin-top:4px;font-size:10px;" } });
+        wDis.addEventListener("click", () => {
+          this._chronImportWarn = "";
+          this.render();
+        });
+      }
+
+      const histCard = rail.createDiv({ cls: "tpt-cc-card" });
+      const pinnedCount = store.runHistory.filter((r) => r && r.pinned).length;
+      renderChronCardHeader(
+        histCard,
+        "history",
+        `Pinnable Run History (${store.runHistory.length}${pinnedCount ? ` · ${pinnedCount} pinned` : ""})`,
+        "history",
+        "Help: 50-run history cap, 📌 Pinning milestones, and Longitudinal Delta comparison"
+      );
+      const histFilter = this._chronHistFilter || "ALL";
+      const filterSel = histCard.createEl("select", { attr: { style: "width:100%;margin:4px 0 6px;" } });
+      filterSel.createEl("option", { value: "ALL", text: "All Stages (L0–L5)" });
+      for (const sp of pipeCore.CHRONICLE_LEVEL_SPECS) {
+        const oEl = filterSel.createEl("option", { value: sp.code, text: `${sp.code} — ${sp.title}` });
+        if (histFilter === sp.code) oEl.selected = true;
+      }
+      filterSel.addEventListener("change", () => {
+        this._chronHistFilter = filterSel.value;
+        this.render();
+      });
+      const pinOnlyLbl = histCard.createEl("label", { attr: { style: "display:flex;align-items:center;gap:6px;font-size:10.5px;margin-bottom:6px;cursor:pointer;" } });
+      const pinOnlyCb = pinOnlyLbl.createEl("input", { type: "checkbox" });
+      pinOnlyCb.checked = Boolean(this._chronHistPinnedOnly);
+      pinOnlyCb.addEventListener("change", () => {
+        this._chronHistPinnedOnly = pinOnlyCb.checked;
+        this.render();
+      });
+      pinOnlyLbl.createSpan({ text: "Show 📌 Pinned milestones only" });
+
+      const matchingRuns = store.runHistory.filter((r) => (histFilter === "ALL" || r.levelCode === histFilter) && (!this._chronHistPinnedOnly || r.pinned));
+      const maxShown = this._chronHistShowAll ? 60 : 12;
+      const runs = matchingRuns.slice(0, maxShown);
+      if (!runs.length) {
+        histCard.createDiv({ cls: "tpt-cc-muted", attr: { style: "font-size:10.5px;" }, text: "No runs recorded for this filter yet. Click Snapshot Active Suite or run any stage." });
+      } else {
+        const rList = histCard.createDiv({ attr: { style: "display:flex;flex-direction:column;gap:5px;" } });
+        for (const r of runs) {
+          const rRow = rList.createDiv({ attr: { style: "display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 7px;border-radius:6px;background:var(--background-primary);border:1px solid var(--background-modifier-border);" } });
+          const rCopy = rRow.createDiv({ attr: { style: "min-width:0;flex:1 1 auto;" } });
+          const studyTag = studiesList.length > 1 && r.studyName ? ` · ${r.studyName}` : "";
+          rCopy.createDiv({ attr: { style: "font-size:10.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" }, text: `${r.levelCode} · ${r.runAt ? r.runAt.slice(0, 16).replace("T", " ") : ""}${studyTag}` });
+          rCopy.createDiv({ cls: "tpt-cc-muted", attr: { style: "font-size:9.8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" }, text: r.headline || r.studyName });
+          const pinBtn = rRow.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-btn",
+            attr: { style: `padding:2px 5px;opacity:${r.pinned ? "1" : "0.55"};` },
+            text: "📌",
+          });
+          setObsTip(pinBtn, r.pinned ? "Pinned milestone (never ages out) — click to unpin" : "Pin this milestone run so it never ages out of auto-save history");
+          pinBtn.addEventListener("click", async () => {
+            await rt.togglePinRun(r.runId);
+            this.render();
+          });
+        }
+        if (matchingRuns.length > 12) {
+          const moreBtn = histCard.createEl("button", {
+            type: "button",
+            cls: "tpt-cc-btn",
+            attr: { style: "width:100%;margin-top:6px;font-size:10.5px;" },
+            text: this._chronHistShowAll ? "Show fewer runs" : `Show all ${matchingRuns.length} matching runs`,
+          });
+          moreBtn.addEventListener("click", () => {
+            this._chronHistShowAll = !this._chronHistShowAll;
+            this.render();
+          });
+        }
+      }
+
+      const cfgCard = rail.createDiv({ cls: "tpt-cc-card" });
+      renderChronCardHeader(
+        cfgCard,
+        "controls",
+        "Chronicle & Sentinel",
+        "lights",
+        "Help: Auto-save, Auto-activate safety, Cross-App Sync, and Library Sentinel Stale Watch"
+      );
+      const mkToggle = (label, checked, tip, onChange) => {
+        const lbl = cfgCard.createEl("label", { attr: { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;margin-top:7px;cursor:pointer;" } });
+        const sp = lbl.createSpan({ text: label });
+        setObsTip(sp, tip);
+        const cb = lbl.createEl("input", { type: "checkbox" });
+        cb.checked = Boolean(checked);
+        cb.addEventListener("change", () => onChange(cb.checked));
+      };
+      mkToggle("Auto-save stage runs internally", settings.chronicleAutoSaveInternal, "Automatically record stage runs to rolling Run History", async (v) => {
+        await rt.updateSettings({ chronicleAutoSaveInternal: v });
+        this.render();
+      });
+      mkToggle("Auto-update vault Chronicle .md", settings.chronicleAutoWriteVaultMd, "Surgically update the Active Study Chronicle .md file (preserving manual prose & custom YAML)", async (v) => {
+        await rt.updateSettings({ chronicleAutoWriteVaultMd: v });
+        this.render();
+      });
+      mkToggle("Auto-activate on .md import", settings.chronicleAutoActivateOnImport, "Default OFF so loaded Chronicles open safely in 👁️ Inspect Mode first", async (v) => {
+        await rt.updateSettings({ chronicleAutoActivateOnImport: v });
+        this.render();
+      });
+      mkToggle("Cross-App Zotero ↔ Obsidian sync", settings.chronicleCrossAppSync, "Sync active Study Chronicle over localhost:23119. Turn OFF to inspect external studies in Zotero while isolating your Obsidian study.", async (v) => {
+        await rt.updateSettings({ chronicleCrossAppSync: v });
+        this.render();
+      });
+
+      const sentWrap = cfgCard.createDiv({ attr: { style: "margin-top:9px;" } });
+      const sentTitle = sentWrap.createDiv({ attr: { style: "font-size:10.5px;font-weight:700;margin-bottom:3px;" }, text: "Library Sentinel Stale Watch" });
+      setObsTip(
+        sentTitle,
+        "Watches 6 upstream hygiene signals across your active cohort: (1) Retracted papers, (2) Upgraded preprints, (3) Missing/broken PDF attachments, (4) Missing DOIs, (5) Unmerged duplicates, and (6) Unverified Citation Provenance quotes."
+      );
+      const sentSel = sentWrap.createEl("select", { attr: { style: "width:100%;" } });
+      for (const [val, txt] of [
+        ["auto", "Auto — Flag Active Study Stale (Default)"],
+        ["on", "On — Flag All Chronicles in Library"],
+        ["off", "Off — Disable Sentinel Stale Alerts"],
+      ]) {
+        const oEl = sentSel.createEl("option", { value: val, text: txt });
+        if (settings.sentinelStaleMode === val) oEl.selected = true;
+      }
+      sentSel.addEventListener("change", async () => {
+        await rt.updateSettings({ sentinelStaleMode: sentSel.value });
+        this.render();
+      });
+
+      const grid = main.createDiv({ cls: "tpt-cc-chron-levels-grid" });
+      for (const spec of pipeCore.CHRONICLE_LEVEL_SPECS) {
+        const lv = chron.levels[spec.code];
+        const st = traffic.byLevel[spec.code];
+        const isFocused = this.plugin && this.plugin._focusChronicleLevel === spec.code;
+        const lCard = grid.createDiv({
+          cls: `tpt-cc-chron-level-card is-${st.light}`,
+          attr: isFocused ? { style: "box-shadow:0 0 0 2px #818cf8;" } : {},
+        });
+        const lHead = lCard.createDiv({ attr: { style: "display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;" } });
+        lHead.createEl("strong", { text: `${st.glyph} ${spec.code} — ${spec.title}` });
+        lHead.createSpan({
+          cls: st.light === "orange" ? "tpt-cc-badge tpt-cc-badge-warn" : st.light === "green" ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge",
+          text: st.statusLabel,
+        });
+
+        lCard.createDiv({
+          cls: lv && lv.hasRun ? "tpt-cc-chron-level-headline" : "tpt-cc-muted tpt-cc-chron-level-headline",
+          text: (lv && lv.hasRun && lv.headline) ? lv.headline : `No run recorded yet (${spec.pluginsLabel}).`,
+        });
+
+        if (st.reasons && st.reasons.length > 0) {
+          lCard.createDiv({
+            cls: "tpt-cc-callout",
+            attr: { style: "padding:5px 8px;font-size:10.5px;" },
+            text: `🟠 ${st.reasons.join(" · ")}`,
+          });
+        }
+
+        const mKeys = lv && lv.metrics ? Object.keys(lv.metrics) : [];
+        if (mKeys.length > 0) {
+          const pills = lCard.createDiv({ attr: { style: "display:flex;flex-wrap:wrap;gap:5px;" } });
+          for (const mk of mKeys.slice(0, 6)) {
+            const labelTxt = typeof pipeCore.humanizeChronicleMetricKey === "function"
+              ? pipeCore.humanizeChronicleMetricKey(mk)
+              : mk;
+            pills.createSpan({
+              cls: "tpt-cc-badge",
+              text: `${labelTxt}: ${lv.metrics[mk]}`,
+            });
+          }
+        }
+
+        // Compact 9-slot chromatic swatch strip on L1 / L2 cards when paletteSlots are captured
+        const pSlots = lv && lv.rehydration && Array.isArray(lv.rehydration.paletteSlots) ? lv.rehydration.paletteSlots : [];
+        if ((spec.code === "L1" || spec.code === "L2") && pSlots.length > 0) {
+          const swRow = lCard.createDiv({ cls: "tpt-cc-chron-slots-ribbon" });
+          for (let si = 0; si < pSlots.length; si++) {
+            const sl = pSlots[si];
+            const nearWhite = CommandCenterCore.isNearWhiteHex(sl.hex || "");
+            const dot = swRow.createSpan({ cls: `tpt-cc-chron-slot-dot${nearWhite ? " is-near-white" : ""}` });
+            dot.style.backgroundColor = sl.hex || "#38bdf8";
+            dot.style.opacity = sl.enabled === false ? "0.25" : "1";
+            const sc = lv.slotCounts && lv.slotCounts[String(sl.num || si + 1)];
+            const semLbl = sl.label ? ` — ${sl.label}` : "";
+            setObsTip(dot, `Slot ${sl.num || si + 1}: ${sl.name}${semLbl} (${sl.hex || ""})${sc != null ? ` · ${sc} coded` : ""}`);
+          }
+        }
+
+        if (lv && lv.hasRun && lv.runAt) {
+          const metaSub = lCard.createDiv({ cls: "tpt-cc-chron-level-meta" });
+          metaSub.createSpan({ text: `Recorded ${lv.runAt.slice(0, 16).replace("T", " ")} UTC` });
+          if (lv.pluginName) metaSub.createSpan({ text: ` · ${lv.pluginName}` });
+          if (Array.isArray(lv.artifacts) && lv.artifacts.length > 0) {
+            metaSub.createSpan({ text: ` · ${lv.artifacts.length} artifact${lv.artifacts.length === 1 ? "" : "s"}` });
+          }
+        } else {
+          lCard.createDiv({
+            cls: "tpt-cc-chron-level-meta",
+            text: `Stage plugins: ${spec.pluginsLabel}`,
+          });
+        }
+
+        const cActs = lCard.createDiv({ cls: "tpt-cc-chron-card-actions" });
+        const recLabel = st.light === "orange" ? `🔄 Re-Record ${spec.code}` : `📸 Record ${spec.code}`;
+        const recBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: recLabel });
+        recBtn.disabled = inspecting;
+        setObsTip(
+          recBtn,
+          inspecting
+            ? "Disabled in 👁️ Read-Only Inspect Mode — switch back to your Active Study to record live runs"
+            : st.light === "orange"
+            ? `Re-capture live ${spec.code} (${spec.title}) telemetry after upstream changes`
+            : `Capture live ${spec.code} (${spec.title}) telemetry from ${spec.pluginsLabel}`
+        );
+        recBtn.addEventListener("click", async () => {
+          if (inspecting) return;
+          const res = await rt.captureAndSaveLevel(spec.code, { writeVaultMd: settings.chronicleAutoWriteVaultMd });
+          if (res && res.unrun) {
+            notifyHere(`${spec.code} (${spec.title}) has no recorded activity yet — open ${spec.pluginsLabel} to run this stage first.`);
+          } else {
+            notifyHere(`Recorded ${spec.code} telemetry (${res?.report?.headline || spec.title}).`);
+          }
+          this.render();
+        });
+
+        const openStageMap = {
+          L0: ["taxonomy-zotero-sync:open-command-center", "Zotero Desk"],
+          L1: ["taxonomy-notetaker:taxonomy-open-floating-palette", "Taxonomy Note-Taker", "taxonomy-notetaker:taxonomy-quick-start-guide"],
+          "L1.5": ["qualitative-studio:open-qualitative-studio", "Qualitative Studio"],
+          L2: ["taxonomy-pdf-triage:batch-analyze-vault-pdfs", "Batch Triage"],
+          L3: ["taxonomy-constellation:open-constellation", "Constellation"],
+          "L3.5": ["evidence-loom:open-evidence-loom", "Evidence Loom"],
+          L4: ["citation-provenance:open-sidebar", "Provenance Auditor"],
+          L5: ["atelier-organon:open-workbench", "Atelier Organon"],
+        };
+        const stageLaunch = openStageMap[spec.code];
+        const stagePrimaryCmd = stageLaunch && appRef?.commands?.commands?.[stageLaunch[0]] ? stageLaunch[0] : null;
+        const stageFallbackCmd = stageLaunch && stageLaunch[2] && appRef?.commands?.commands?.[stageLaunch[2]] ? stageLaunch[2] : null;
+        if (stageLaunch && (stagePrimaryCmd || stageFallbackCmd)) {
+          const openStBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "↗ Open" });
+          setObsTip(openStBtn, `Open ${stageLaunch[1]} (${spec.code})`);
+          openStBtn.addEventListener("click", () => {
+            try {
+              if (spec.code === "L1" && stagePrimaryCmd && stageFallbackCmd) {
+                const tnt = appRef?.plugins?.plugins?.["taxonomy-notetaker"];
+                const hasEd = typeof tnt?.getActiveEditorAnyView === "function" ? Boolean(tnt.getActiveEditorAnyView()) : true;
+                appRef.commands.executeCommandById(hasEd ? stagePrimaryCmd : stageFallbackCmd);
+                return;
+              }
+              appRef.commands.executeCommandById(stagePrimaryCmd || stageFallbackCmd);
+            } catch (_) {}
+          });
+        }
+
+        const saveOneBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: `💾 Save ${spec.code}.md` });
+        setObsTip(saveOneBtn, `Export standalone level slice "${chron.studyName} ${spec.fileToken}.md"`);
+        saveOneBtn.addEventListener("click", async () => {
+          const p = await rt.exportSingleLevelMarkdown(spec.code, chron);
+          if (this.plugin && typeof this.plugin.scanVaultResearchAssets === "function") {
+            this.plugin.scanVaultResearchAssets().then((res) => {
+              const scanned = Array.isArray(res) ? res : res && Array.isArray(res.assets) ? res.assets : null;
+              if (scanned) {
+                this.researchAssets = scanned;
+                this.recomputeTriageAnalytics();
+                this.render();
+              }
+            }).catch(() => {});
+          }
+          notifyHere(`Saved standalone level report: ${p}`);
+        });
+
+        const allSlicesInCart = Boolean(this.shareCart?.ingredients?.includeChronicleSlices);
+        const sliceLevelsArr = Array.isArray(this.shareCart?.chronicleSliceLevels) ? this.shareCart.chronicleSliceLevels : [];
+        const sliceInCart = (allSlicesInCart && Boolean(lv && lv.hasRun)) || sliceLevelsArr.includes(spec.code);
+        const kitSliceBtn = cActs.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-btn${sliceInCart ? " tpt-cc-btn-accent" : ""}`,
+          text: sliceInCart ? "✓ In Kit" : "🎁 + Kit",
+        });
+        setObsTip(
+          kitSliceBtn,
+          sliceInCart
+            ? `${spec.code} slice is staged in Share Kit Cart (/06_Study_Chronicle/Stage_Slices/) — click to remove`
+            : `Stage standalone ${spec.code} (${spec.title}) slice into Share Kit Cart (/06_Study_Chronicle/Stage_Slices/)`
+        );
+        kitSliceBtn.addEventListener("click", () => {
+          const recordedCodes = pipeCore.CHRONICLE_LEVEL_SPECS
+            .filter((sp) => chron.levels && chron.levels[sp.code] && chron.levels[sp.code].hasRun)
+            .map((sp) => sp.code);
+          if (allSlicesInCart && lv && lv.hasRun) {
+            const otherRecorded = recordedCodes.filter((c) => c !== spec.code);
+            this.shareCart = Object.assign({}, this.shareCart, {
+              activeRecipe: "custom_bundle",
+              chronicleSliceLevels: otherRecorded,
+              ingredients: Object.assign({}, this.shareCart.ingredients, { includeChronicleSlices: false }),
+            });
+            notifyHere(`Removed ${spec.code} slice from Share Kit Cart.`);
+          } else if (allSlicesInCart && !(lv && lv.hasRun) && !sliceLevelsArr.includes(spec.code)) {
+            const expanded = [...new Set([...recordedCodes, ...sliceLevelsArr, spec.code])];
+            this.shareCart = Object.assign({}, this.shareCart, {
+              activeRecipe: "custom_bundle",
+              chronicleSliceLevels: expanded,
+              ingredients: Object.assign({}, this.shareCart.ingredients, { includeChronicleSlices: false }),
+            });
+            notifyHere(`Staged ${spec.code} slice into Share Kit Cart (/06_Study_Chronicle/Stage_Slices/).`);
+          } else {
+            const wasIn = sliceLevelsArr.includes(spec.code);
+            this.shareCart = CommandCenterCore.toggleChronicleSliceInCart(this.shareCart, spec.code);
+            notifyHere(
+              wasIn
+                ? `Removed ${spec.code} slice from Share Kit Cart.`
+                : `Staged ${spec.code} slice into Share Kit Cart (/06_Study_Chronicle/Stage_Slices/).`
+            );
+          }
+          this.render();
+        });
+
+        if (inspecting && lv && lv.hasRun) {
+          const actOneBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: `⚡ Activate ${spec.code}` });
+          setObsTip(actOneBtn, `Apply only ${spec.code}'s cohort/palette/objectives into your live workspace (with 1-click Undo snapshot)`);
+          actOneBtn.addEventListener("click", async () => {
+            await rt.activateStudyOrLevels(chron.studyId, [spec.code]);
+            const whatChanged = spec.code === "L1" || spec.code === "L2" ? "palette, objectives & cohort" : "stage cohort & scope";
+            notifyHere(`Applied ${spec.code} (${whatChanged}) from "${chron.studyName}" into your live workspace (click ↩ Undo Activation to revert).`);
+            this.render();
+          });
+        }
+        if (isFocused) {
+          setTimeout(() => {
+            try {
+              hostDoc?.defaultView?.focus?.();
+              if (lCard.isConnected && typeof lCard.scrollIntoView === "function") {
+                lCard.scrollIntoView({ behavior: "smooth", block: "center" });
+              }
+            } catch (_) {}
+          }, 25);
+        }
+      }
+      if (this.plugin && this.plugin._focusChronicleLevel) {
+        this.plugin._focusChronicleLevel = "";
+      }
+
+      const diffCard = main.createDiv({ cls: "tpt-cc-card" });
+      renderChronCardHeader(
+        diffCard,
+        "delta",
+        "Longitudinal Chronicle Delta View (Compare A ↔ B)",
+        "history",
+        "Help: Comparing two Study Chronicles side by side"
+      );
+      if (studiesList.length < 2) {
+        diffCard.createDiv({
+          cls: "tpt-cc-muted",
+          attr: { style: "font-size:11px;margin-top:4px;" },
+          text: "Create a second study (➕ New) or load an external Chronicle (.md / .zip) in Chronicle Library to compare stage metrics and @citekey cohorts side by side.",
+        });
+      } else {
+        const selRow = diffCard.createDiv({ attr: { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;" } });
+        const idA = this._chronDiffA && store.studies[this._chronDiffA] ? this._chronDiffA : studiesList[0].studyId;
+        const idB = this._chronDiffB && store.studies[this._chronDiffB] ? this._chronDiffB : studiesList[Math.min(1, studiesList.length - 1)].studyId;
+        const selA = selRow.createEl("select");
+        const selB = selRow.createEl("select");
+        for (const s of studiesList) {
+          const oa = selA.createEl("option", { value: s.studyId, text: `Baseline A: ${s.studyName}` });
+          if (s.studyId === idA) oa.selected = true;
+          const ob = selB.createEl("option", { value: s.studyId, text: `Comparison B: ${s.studyName}` });
+          if (s.studyId === idB) ob.selected = true;
+        }
+        selA.addEventListener("change", () => { this._chronDiffA = selA.value; this.render(); });
+        selB.addEventListener("change", () => { this._chronDiffB = selB.value; this.render(); });
+
+        const cmp = pipeCore.compareStudyChronicles(store.studies[idA], store.studies[idB]);
+        const copyDeltaBtn = selRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "📋 Copy Delta Table (.md)" });
+        copyDeltaBtn.addEventListener("click", async () => {
+          const mdLines = [
+            `### Longitudinal Study Chronicle Comparison: ${cmp.studyAName} → ${cmp.studyBName}`,
+            `- Changed stages: ${cmp.changedLevelCount} · Added @citekeys: +${cmp.addedCitekeys.length} · Removed @citekeys: -${cmp.removedCitekeys.length}`,
+            "",
+            "| Stage | Baseline A | Comparison B | Metric Deltas |",
+            "| :--- | :--- | :--- | :--- |",
+          ];
+          for (const ld of cmp.levelDeltas) {
+            if (!ld.changed && !ld.fromHasRun && !ld.toHasRun) continue;
+            const mTxt = ld.metricDiffs
+              .map((m) => `${pipeCore.humanizeChronicleMetricKey(m.key)}: ${m.delta}`)
+              .join("; ") || (ld.changed ? "Status/headline updated" : "Unchanged");
+            mdLines.push(`| ${ld.levelCode} (${ld.title}) | ${ld.fromHeadline || "Unrun"} | ${ld.toHeadline || "Unrun"} | ${mTxt} |`);
+          }
+          try {
+            const ok = await copyCcText(copyDeltaBtn, mdLines.join("\n"));
+            notifyHere(ok ? "Copied Longitudinal Chronicle Delta Table (.md) to clipboard." : "Clipboard unavailable.");
+          } catch (_) {
+            notifyHere("Clipboard unavailable.");
+          }
+        });
+
+        diffCard.createDiv({
+          cls: "tpt-cc-muted",
+          text: `${cmp.changedLevelCount} stage(s) differ · +${cmp.addedCitekeys.length} added @citekeys · -${cmp.removedCitekeys.length} removed @citekeys`,
+        });
+        const visibleDeltas = cmp.levelDeltas.filter((ld) => ld.changed || ld.fromHasRun || ld.toHasRun);
+        if (visibleDeltas.length > 0) {
+          const tbl = diffCard.createEl("table", { cls: "tpt-cc-chron-delta-table" });
+          const thr = tbl.createEl("thead").createEl("tr");
+          thr.createEl("th", { text: "Stage" });
+          thr.createEl("th", { text: `Baseline A (${cmp.studyAName})` });
+          thr.createEl("th", { text: `Comparison B (${cmp.studyBName})` });
+          thr.createEl("th", { text: "Delta (B − A)" });
+          const tb = tbl.createEl("tbody");
+          for (const ld of visibleDeltas) {
+            const r = tb.createEl("tr");
+            r.createEl("td").createEl("strong", { text: `${ld.levelCode}` });
+            r.createEl("td", { cls: "tpt-cc-muted", text: ld.fromHeadline || "Unrun" });
+            r.createEl("td", { text: ld.toHeadline || "Unrun" });
+            const mTxt = ld.metricDiffs
+              .map((m) => `${pipeCore.humanizeChronicleMetricKey(m.key)}: ${m.delta}`)
+              .join(" · ");
+            r.createEl("td", { text: mTxt || (ld.changed ? "Updated" : "Identical") });
+          }
+        }
       }
     }
   }

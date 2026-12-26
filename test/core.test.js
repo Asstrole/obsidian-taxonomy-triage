@@ -1447,8 +1447,25 @@ describe("triage-core", () => {
     assert.ok(sampleMd.includes("Alt+Shift+E"));
     assert.ok(sampleMd.includes("background-color:"));
     const sampleHtml = core.buildPlaygroundSampleZoteroHTML();
-    assert.ok(sampleHtml.includes("60-Second Researcher Suite Playground"));
+    assert.ok(sampleHtml.includes("60-Second Aporia Atelier Playground"));
+    assert.equal(sampleHtml.includes("Researcher Suite"), false);
+    assert.equal(sampleMd.includes("Researcher Suite"), false);
     assert.ok(sampleHtml.includes("background-color:"));
+
+    // B2-W1-TT-05, B2-W1-TT-11 & B2-W1-TT-12: $0.00 offline provider preflight, wantVisuals Pass-2 accuracy, and Visual Guide SVG hygiene
+    const offPf = core.estimateBatchPreflight({ itemCount: 4, pdfCount: 3, noteCount: 1, provider: "offline", activeProfileCount: 2 });
+    assert.equal(offPf.estTotalTokens, 0);
+    assert.ok(offPf.costLabel.includes("$0.00") && offPf.summaryText.includes("0 API calls"));
+    const noVisPf = core.estimateBatchPreflight({ itemCount: 2, pdfCount: 2, provider: "gemini", mode: "summary+visuals", activeProfileCount: 0, wantVisuals: false });
+    const withVisPf = core.estimateBatchPreflight({ itemCount: 2, pdfCount: 2, provider: "gemini", mode: "summary+visuals", activeProfileCount: 0, wantVisuals: true });
+    assert.ok(withVisPf.estTotalTokens > noVisPf.estTotalTokens, "wantVisuals=true accounts for Pass-2 visual synthesis even with 0 objectives");
+    const bridgeSvg = core.renderObjectivesBridgeSVG("light");
+    assert.ok(bridgeSvg.includes('viewBox="0 0 760 180"') && !bridgeSvg.includes("-&gt;"));
+    assert.equal(core.RESEARCH_OBJECTIVES_GUIDE_TABS[0].kicker.includes("->"), false);
+    const orthLightSvg = core.renderTriageStudioGuideSVG("orthogonal", "light");
+    assert.ok(orthLightSvg.includes('stroke="#64748b"'));
+    const modesDarkSvg = core.renderTriageStudioGuideSVG("modes", "dark");
+    assert.ok(modesDarkSvg.includes("1-CLICK PRESET:") && modesDarkSvg.includes("Full &amp; CAQDAS"));
   });
 
   it("v1.11.0 Wave 4A: renderAdvisorBriefHTML renders offline OLED dark single & batch briefs with SVG, zero CDNs, zero flowers & strict escaping", () => {
@@ -1465,7 +1482,7 @@ describe("triage-core", () => {
       },
     ]);
 
-    const xssTitle = 'Study <script>alert("xss")</script> & "Quotes" 🌸';
+    const xssTitle = 'Study <script>alert("xss")</script> & "Quotes" \u{1F338}';
     const planA = {
       pagesScanned: 18,
       bodyPages: 16,
@@ -1503,7 +1520,7 @@ describe("triage-core", () => {
           pageIndex: 14,
           pageLabel: "15",
           text: "Longitudinal durability across turnover cycles remains unexamined in field deployments.",
-          reason: "Open gap for future study 🌸",
+          reason: "Open gap for future study \u{1F338}",
           linkUrl: "javascript:alert(99)",
         },
       ],
@@ -1566,7 +1583,7 @@ describe("triage-core", () => {
       .replace(/xmlns(?::xlink)?="http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)"/gi, "");
     assert.ok(!/https?:\/\//i.test(singleWithoutXmlns), "Must contain zero external CDN / http(s) URLs outside standard SVG xmlns");
     assert.ok(!/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=/i.test(singleHtml), "Must contain zero external script/stylesheet/image tags");
-    assert.ok(!singleHtml.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+    assert.ok(!singleHtml.includes("\u{1F338}"), "Must contain zero flower glyphs");
     assert.ok(singleHtml.includes("<svg ") && singleHtml.includes("</svg>"), "Must embed pure-vector SVG Visual Book");
     assert.ok(singleHtml.includes("tpt-slot-pill") && singleHtml.includes('id="tpt-search"') && singleHtml.includes("<details class=\"tpt-drawer\""), "Must include clickable slot pills, search, and collapsible quote drawers");
     assert.ok(singleHtml.includes("zotero://open-pdf/library/items/ATT00001?page=3&amp;annotation=ANN001"), "Must preserve safe zotero:// links");
@@ -1697,7 +1714,7 @@ describe("triage-core", () => {
           pageIndex: 14,
           pageLabel: "15",
           text: "Longitudinal durability across administrative turnover remains unexamined.",
-          reason: "Open longitudinal gap 🌸",
+          reason: "Open longitudinal gap \u{1F338}",
         },
         {
           id: "h_nopage",
@@ -1834,7 +1851,7 @@ describe("triage-core", () => {
     assert.ok(md.includes("zotero://open-pdf/library/items/ATT00001?page=3&annotation=ANN001"), "Must preserve clickable zotero:// back-links");
     assert.ok(md.includes("[[Papers/Alpha2026.pdf#page="), "Must emit [[PDF#page=X]] back-links when no Zotero URI exists");
     assert.ok(md.includes('<span style="color: #'), "Must use true-color circular dots");
-    assert.ok(!md.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+    assert.ok(!md.includes("\u{1F338}"), "Must contain zero flower glyphs");
 
     // 6. Anki Importable .tsv formatting & tab/newline escaping
     const tsv = core.formatDefenseQAAnkiTSV(validated, tax);
@@ -1852,7 +1869,7 @@ describe("triage-core", () => {
     assert.ok(cols[2].includes("@alpha2026") && cols[2].includes("[p. 3]"));
     assert.ok(cols[3].includes("triage::slot-5-") && cols[3].includes("triage::operationalization"));
     assert.ok(cols[4].includes('<span style="color:#2EA8E5;">●</span>'));
-    assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero 🌸 flower glyphs");
+    assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero flower glyphs");
   });
 
   it("v1.11.1 post-audit hardening: eliminates double-period offline Q&A artifacts and uses theme-aware KPI gold contrast", () => {
@@ -2308,5 +2325,643 @@ describe("triage-core", () => {
     // TSV & UTF-8 BOM option check
     const tsv = core.formatCodedExcerptsCSV(data, { taxonomy: tax, delimiter: "\t", includeBom: true });
     assert.ok(tsv.startsWith("\uFEFFSource_Title\tCitekey\tYear\t"));
+  });
+
+  it("Sprint 3: EPUB, HTML snapshot, VTT/SRT/Whisper transcripts run verbatim through runTriage()", async () => {
+    // 1. Synthetic EPUB archive built with pure-JS buildZipBytes
+    const epubBytes = core.buildZipBytes([
+      {
+        name: "META-INF/container.xml",
+        data: '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
+      },
+      {
+        name: "OEBPS/content.opf",
+        data: '<package><metadata><dc:title>Test Monograph</dc:title><dc:creator>A. Scholar</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>',
+      },
+      {
+        name: "OEBPS/ch1.xhtml",
+        data: '<html><body><h1>Introduction</h1><p>Empirical authenticity judgments depend on perceived causal history and clear provenance chains.</p></body></html>',
+      },
+      {
+        name: "OEBPS/ch2.xhtml",
+        data: '<html><body><h2>Findings</h2><p>Viewers consistently valued original physical works higher than identical digital reproductions.</p></body></html>',
+      },
+    ]);
+    const epub = core.extractPagesFromEpubBytes(epubBytes);
+    assert.equal(epub.modality, "epub");
+    assert.equal(epub.title, "Test Monograph");
+    assert.equal(epub.author, "A. Scholar");
+    assert.equal(epub.chapterCount, 2);
+    assert.match(epub.pages[0].label, /Ch\. 1: Introduction/);
+
+    const tax = { slots: core.DEFAULT_SLOTS.slice(0, 5) };
+    const epubPlan = await core.runTriage({
+      pages: epub.pages,
+      taxonomy: tax,
+      llm: async () => JSON.stringify({
+        highlights: [{ id: "h1", page: 1, slot: "4", quote: "Empirical authenticity judgments depend on perceived causal history and clear provenance chains.", reason: "Core claim" }],
+        takeaways: [],
+      }),
+    });
+    assert.equal(epubPlan.highlights.length, 1);
+    assert.match(epubPlan.highlights[0].pageLabel, /Ch\. 1/);
+
+    // 2. HTML Web Snapshot stripping scripts/nav/chrome
+    const snap = core.extractPagesFromHtmlSnapshot(
+      '<html lang="en"><head><title>Archive Article</title><style>.x{}</style></head><body><nav>Menu links</nav><script>alert(1)</script><article><h1>Provenance Study</h1><p>' +
+        'Scholars examining digital archives observe that metadata fragility undermines long-term verification and institutional trust across museum collections. '.repeat(2) +
+        '</p><h2>Open Problems</h2><p>Future work should compare archival stability across distributed ledgers and traditional registries.</p></article></body></html>'
+    );
+    assert.equal(snap.modality, "html-snapshot");
+    assert.equal(snap.language, "en");
+    assert.ok(snap.sectionCount >= 2);
+    assert.ok(!snap.pages.map((p) => p.items.map((i) => i.str).join("")).join(" ").includes("alert(1)"));
+
+    // 3. VTT, SRT, and Whisper JSON transcripts
+    const vtt = core.extractPagesFromTranscript(
+      "WEBVTT\n\nNOTE ignore me\n\n00:00:05.000 --> 00:00:12.000\n<v Interviewer>How do collectors judge authenticity online?</v>\n\n00:02:15.000 --> 00:02:30.000\n<v Curator>Collectors look closely at provenance documentation and artist statements.</v>"
+    );
+    assert.equal(vtt.format, "vtt");
+    assert.equal(vtt.cueCount, 2);
+    assert.equal(vtt.pages.length, 2);
+    assert.match(vtt.pages[0].label, /^00:05–00:12$/);
+    assert.ok(vtt.speakers.includes("Curator"));
+
+    const srt = core.parseTranscriptCues("1\n00:00:01,500 --> 00:00:04,000\nAlice: Trust relies on transparent history.\n");
+    assert.equal(srt.format, "srt");
+    assert.equal(srt.cues[0].speaker, "Alice");
+
+    const wSegs = core.parseTranscriptCues(JSON.stringify({ segments: [{ start: 0, end: 8, text: "First spoken claim.", speaker: "S1" }] }));
+    assert.equal(wSegs.format, "whisper-json");
+    assert.equal(wSegs.cues.length, 1);
+
+    const wChunks = core.parseTranscriptCues(JSON.stringify({ chunks: [{ timestamp: [10, 18], text: "Second spoken chunk." }] }));
+    assert.equal(wChunks.cues[0].start, 10);
+  });
+
+  it("Sprint 3: scanned-PDF detection, Vision multimodal requests, ocrmypdf args & Cross-Lingual mode", async () => {
+    const emptyPages = [{ pageIndex: 0, label: "1", view: [0, 0, 612, 792], items: [] }];
+    const scan = core.detectScannedPdfPages(emptyPages);
+    assert.equal(scan.isScannedDoc, true);
+    assert.deepEqual(scan.lowTextPages, [0]);
+
+    const tax = { slots: core.DEFAULT_SLOTS.slice(0, 5) };
+    const noImgPrompt = { system: "sys", user: "usr", schema: { type: "OBJECT" } };
+    const gemPlain = JSON.parse(core.buildGeminiRequest({ apiKey: "k", model: "gemini-3.8-flash" }, noImgPrompt).body);
+    assert.equal(gemPlain.contents[0].parts.length, 1);
+
+    const ocrPrompt = core.buildVisionOcrPrompt([{ pageIndex: 0, pageNumber: 1, dataUrl: "data:image/jpeg;base64,AAAA" }], { sourceLanguage: "por" });
+    const gemVis = JSON.parse(core.buildGeminiRequest({ apiKey: "k", model: "gemini-3.8-flash" }, ocrPrompt).body);
+    assert.equal(gemVis.contents[0].parts[1].inlineData.mimeType, "image/jpeg");
+    const antVis = JSON.parse(core.buildAnthropicRequest({ apiKey: "k", model: "claude-sonnet-5-5" }, ocrPrompt).body);
+    assert.equal(antVis.messages[0].content[0].type, "image");
+    const oaiVis = JSON.parse(core.buildOpenAIRequest({ apiKey: "k", model: "gpt-4o" }, ocrPrompt).body);
+    assert.equal(oaiVis.messages[1].content[1].type, "image_url");
+
+    const parsedOcr = core.parseVisionOcrResponse('```json\n{"pages":[{"page":1,"text":"Scanned OCR paragraph recovered successfully from the image."}]}\n```');
+    assert.equal(parsedOcr.length, 1);
+    assert.equal(parsedOcr[0].modality, "pdf-vision-ocr");
+
+    const args = core.buildOcrMyPdfArgs("/tmp/in.pdf", "/tmp/out.pdf", { language: "eng+por" });
+    assert.deepEqual(args, ["--skip-text", "--deskew", "-l", "eng+por", "/tmp/in.pdf", "/tmp/out.pdf"]);
+    const sidecarArgs = core.buildOcrMyPdfArgs("a.pdf", "b.pdf", { language: "eng", sidecarPath: "b.txt" });
+    assert.deepEqual(sidecarArgs, ["--skip-text", "--deskew", "--sidecar", "b.txt", "-l", "eng", "a.pdf", "b.pdf"]);
+
+    // Cross-Lingual mode preserves verbatim source quote + [Gloss]
+    const ptPages = core.buildSyntheticPagesFromBlocks([{
+      label: "7",
+      text: "A autenticidade percebida em obras digitais depende fortemente da proveniencia verificavel e do contexto institucional.",
+    }]);
+    const xlPrompt = core.buildPrompt({ pages: ptPages }, tax, { outputLanguage: "English", includeGloss: true });
+    assert.match(xlPrompt.system, /Cross-Lingual Triage Directive/);
+    assert.ok(xlPrompt.schema.properties.highlights.items.properties.gloss);
+    const synPrompt = core.buildSynthesisPrompt({ title: "Obra", highlights: [], taxonomy: tax, outputLanguage: "English" });
+    assert.match(synPrompt.system, /English/);
+    const mdPrompt = core.buildMarkdownCodingPrompt("texto fonte", tax, { outputLanguage: "English" });
+    assert.match(mdPrompt.system, /CROSS-LINGUAL RULE/);
+
+    const xlPlan = await core.runTriage({
+      pages: ptPages,
+      taxonomy: tax,
+      opts: { outputLanguage: "English", includeGloss: true },
+      llm: async () => JSON.stringify({
+        highlights: [{
+          id: "h1",
+          page: 1,
+          slot: "4",
+          quote: "A autenticidade percebida em obras digitais depende fortemente da proveniencia verificavel e do contexto institucional.",
+          reason: "Identifies provenance and institutional context as anchors of perceived authenticity.",
+          gloss: "Perceived authenticity in digital works depends strongly on verifiable provenance and institutional context.",
+        }],
+        takeaways: [],
+      }),
+    });
+    assert.equal(xlPlan.highlights.length, 1);
+    assert.match(xlPlan.highlights[0].gloss, /Perceived authenticity/);
+    const zHtml = core.formatZoteroSummaryHTML(xlPlan, tax, { pdfAttachmentKey: "ATT1" });
+    assert.match(zHtml, /\[Gloss\]/);
+    const mdBlock = core.formatObsidianSummary(xlPlan, tax, { pdfFileName: "test.pdf" });
+    assert.match(mdBlock, /\*\[Gloss\] Perceived authenticity/);
+  });
+
+  it("Sprint 4: FSRS-4.5 scheduler, Obsidian SR Markdown, Anki TSV directives & SQLite 3 .apkg integrity", () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { execFileSync } = require("node:child_process");
+
+    // 1. FSRS-4.5 monotonicity & clamping
+    const sAgain = core.computeFsrsInitialState({ rating: 1, desiredRetention: 0.9, dateISO: "2026-12-21" });
+    const sHard = core.computeFsrsInitialState({ rating: 2, desiredRetention: 0.9, dateISO: "2026-12-21" });
+    const sGood = core.computeFsrsInitialState({ rating: 3, desiredRetention: 0.9, dateISO: "2026-12-21" });
+    const sEasy = core.computeFsrsInitialState({ rating: 4, desiredRetention: 0.9, dateISO: "2026-12-21" });
+    assert.ok(sAgain.stability < sHard.stability && sHard.stability < sGood.stability && sGood.stability < sEasy.stability);
+    assert.ok(sGood.intervalDays >= 1 && sEasy.intervalDays >= sGood.intervalDays);
+    const nextGood = core.projectFsrsNextReview(sGood, 3, sGood.intervalDays, { desiredRetention: 0.9 });
+    const nextAgain = core.projectFsrsNextReview(sGood, 1, sGood.intervalDays, { desiredRetention: 0.9 });
+    assert.ok(nextGood.stability > sGood.stability, "Good review grows stability");
+    assert.ok(nextAgain.stability < nextGood.stability, "Again review lowers stability relative to Good");
+
+    const mkCard = (i, qLen = 90) => ({
+      slot: String((i % 7) + 1),
+      slotHex: "#2EA8E5",
+      slotName: "Theory & Framework",
+      archetype: "claim",
+      archetypeLabel: "Core Claim",
+      question: `Question ${i}: How does provenance frame authenticity?`,
+      answer: `Answer ${i}: Through verifiable adjuvant cues.`,
+      quotes: [{ text: `Quote ${i} ` + "verisimilitude ".repeat(Math.ceil(qLen / 15)), pageLabel: String(i + 1), backlink: `zotero://open-pdf/library/items/ABCDEFGH?page=${i + 1}` }],
+      pageLabels: [String(i + 1)],
+      citekey: `smith${2020 + (i % 6)}`,
+      authorYear: `Smith ${2020 + (i % 6)}`,
+      sourceTitle: `Authenticity Study ${i}`,
+      year: 2020 + (i % 6),
+      highlightIds: [`h${i}`],
+      committeeProbe: `Probe ${i}?`,
+    });
+
+    // 2. FSRS-ready Obsidian SR Markdown & Anki TSV directives
+    const md = core.formatDefenseQAMarkdown({ cards: [mkCard(1)] }, null, {
+      scopeName: "Defense Test",
+      dateISO: "2026-12-21",
+      includeFsrsMetadata: true,
+      desiredRetention: 0.92,
+      includeClozeCards: true,
+    });
+    assert.match(md, /fsrs_scheduler: "FSRS-4\.5"/);
+    assert.match(md, /fsrs_desired_retention: 0\.92/);
+    assert.match(md, /<!--SR:!\d{4}-\d{2}-\d{2},\d+,250-->/);
+    assert.match(md, /#flashcards\/triage\/slot-2/);
+    assert.match(md, /==[A-Za-z-]+(?:\s+[A-Za-z-]+)?==/);
+
+    const tsv = core.formatDefenseQAAnkiTSV({ cards: [mkCard(1)] }, null, { deckName: "Aporia Atelier::Quals" });
+    assert.match(tsv, /^#separator:tab/m);
+    assert.match(tsv, /^#deck:Aporia Atelier::Quals/m);
+    assert.match(tsv, /^#notetype:Basic/m);
+    assert.match(tsv, /triage::fsrs-ready/);
+
+    // 3. Real Python sqlite3 PRAGMA integrity_check across empty, small, overflow, and 150-card multi-page B-tree
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tpt-apkg-"));
+    try {
+      const cases = [
+        ["empty", [], 0],
+        ["small", [mkCard(1), mkCard(2), mkCard(3), mkCard(4)], 4],
+        ["overflow", [mkCard(1, 6500), mkCard(2, 5200)], 2],
+        ["big150", Array.from({ length: 150 }, (_, i) => mkCard(i, 220)), 150],
+      ];
+      for (const [name, cards, want] of cases) {
+        const pkg = core.exportDefenseQAAnkiAPKG({ cards }, null, { scopeName: name, dateISO: "2026-12-21" });
+        const outPath = path.join(tmpDir, `${name}.apkg`);
+        fs.writeFileSync(outPath, pkg.bytes);
+        const pyOut = execFileSync("python3", [
+          "-c",
+          `import sqlite3, zipfile, json, hashlib, sys, tempfile, os
+p = sys.argv[1]; want = int(sys.argv[2])
+with zipfile.ZipFile(p, "r") as z:
+    assert z.testzip() is None
+    assert set(z.namelist()) == {"collection.anki2", "media"}
+    db = z.read("collection.anki2")
+fd, dbp = tempfile.mkstemp(suffix=".anki2")
+os.write(fd, db); os.close(fd)
+try:
+    con = sqlite3.connect(dbp)
+    cur = con.cursor()
+    chk = cur.execute("PRAGMA integrity_check").fetchall()
+    assert chk == [("ok",)], chk
+    ver, models, decks, dconf = cur.execute("SELECT ver, models, decks, dconf FROM col").fetchone()
+    assert ver == 11 and "Asstrole" not in models and "Asstrole" not in decks
+    assert "fsrs" in json.loads(dconf)["1"]
+    assert cur.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == want
+    assert cur.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == want
+    if want > 0:
+        sfld, csum, flds = cur.execute("SELECT sfld, csum, flds FROM notes LIMIT 1").fetchone()
+        assert csum == int(hashlib.sha1(sfld.encode("utf-8")).hexdigest()[:8], 16)
+        assert len(flds.split("\\x1f")) == 4
+    con.close()
+finally:
+    os.remove(dbp)
+print("OK")`,
+          outPath,
+          String(want),
+        ], { encoding: "utf8" }).trim();
+        assert.equal(pyOut, "OK", `${name} .apkg failed SQLite check`);
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("infers printed journal page labels (e.g. 6727..6731) while rejecting constant years and scales cloud chunking adaptively", () => {
+    const journalPages = [
+      { pageIndex: 0, label: "1", text: "Salas-Espasa et al. (2025)\n6727\nIntroduction to semi-aura in generative art." },
+      { pageIndex: 1, label: "2", text: "Salas-Espasa et al. (2025)\n6728\nMethodology and systematic review protocol." },
+      { pageIndex: 2, label: "3", text: "Salas-Espasa et al. (2025)\n6729\nResults across 78 reviewed studies." },
+      { pageIndex: 3, label: "4", text: "Salas-Espasa et al. (2025)\n6730\nDiscussion of algorithmic authenticity." },
+    ];
+    const inferred = core.inferPrintedPageLabels(journalPages);
+    assert.deepEqual(inferred, ["6727", "6728", "6729", "6730"]);
+    const labeled = core.applyInferredPrintedPageLabels(journalPages);
+    assert.equal(labeled[3].label, "6730");
+    assert.equal(labeled[3].labelSource, "inferred");
+
+    // Explicit non-trivial PDF /PageLabels (e.g. roman numerals) must be preserved
+    const explicitPages = [
+      { pageIndex: 0, label: "iv", text: "Preface 101" },
+      { pageIndex: 1, label: "v", text: "Preface 102" },
+    ];
+    assert.equal(core.applyInferredPrintedPageLabels(explicitPages)[0].label, "iv");
+
+    // Adaptive cloud chunking: default ppc=3/4 scales to 7 & 28000 for cloud, stays <=3 & <=10000 for local
+    const cloudAuto = core.effectiveChunkOpts({ provider: "gemini" }, { pagesPerChunk: 3, maxCharsPerChunk: 12000 });
+    assert.equal(cloudAuto.pagesPerChunk, 7);
+    assert.equal(cloudAuto.maxCharsPerChunk, 28000);
+    assert.equal(cloudAuto.adaptiveCloudScaled, true);
+
+    const cloudOptOut = core.effectiveChunkOpts(
+      { provider: "gemini" },
+      { pagesPerChunk: 3, maxCharsPerChunk: 12000, adaptiveCloudChunking: false }
+    );
+    assert.equal(cloudOptOut.pagesPerChunk, 3);
+    assert.equal(cloudOptOut.adaptiveCloudScaled, false);
+
+    const localCap = core.effectiveChunkOpts(
+      { provider: "ollama", baseURL: "http://127.0.0.1:11434/v1" },
+      { pagesPerChunk: 6, maxCharsPerChunk: 24000 }
+    );
+    assert.equal(localCap.pagesPerChunk, 3);
+    assert.equal(localCap.maxCharsPerChunk, 10000);
+    assert.equal(localCap.adaptiveCloudScaled, false);
+  });
+});
+
+describe("Wave 2 Hardening Sprint (W2-FA-09/11/18/26/50/53/80)", () => {
+  it("W2-FA-09: sanitizeInlineSvg strips XSS vectors, dangerous tags, entity-encoded/unquoted hrefs & trailing HTML while keeping safe anchors", () => {
+    const vectors = [
+      "<svg/onload=alert(1)><rect width='10' height='10'/></svg>",
+      '<svg><a href="&#x6a;avascript:alert(2)">x</a></svg>',
+      '<svg><a xlink:href="&#106;&#97;vascript:alert(2)">x</a></svg>',
+      '<svg><a href="java&#x09;script:alert(2)">x</a></svg>',
+      "<svg><a href=javascript:alert(1)>x</a></svg>",
+      "<svg><a/href=javascript:alert(1)>x</a></svg>",
+      '<svg><a href="vbscript:msgbox(1)">x</a></svg>',
+      '<svg><a href="data:text/html,<script>alert(1)</script>">x</a></svg>',
+      '<svg><a href="https://evil.example/exfil">x</a></svg>',
+      "<svg><foreignObject><div>xss</div></foreignObject><rect/></svg>",
+      "<svg><iframe src='https://evil.example'></iframe><object data='x'></object><embed src='y'/><rect/></svg>",
+      "<svg><style>body{background:url(javascript:alert(1))}</style><animate attributeName='href' to='javascript:alert(1)'/><set attributeName='onmouseover' to='alert(1)'/><handler>alert(1)</handler><rect/></svg>",
+      "<svg><scr<script></script>ipt>alert(1)</script><rect/></svg>",
+      "<svg><script>alert(1)</script ><rect/></svg>",
+      "<svg><rect/></svg><img/src=x/onerror=alert(3)>",
+    ];
+    for (const v of vectors) {
+      const clean = core.sanitizeInlineSvg(v);
+      assert.ok(clean.startsWith("<svg") && clean.endsWith("</svg>"), `valid svg slice for ${v}`);
+      assert.equal(/onload|onerror|onmouseover|javascript:|vbscript:|data:text|<script|<foreignObject|<iframe|<object|<embed|<style|<animate|<set|<handler|<img|alert\(1\)|evil\.example/i.test(clean), false, `leaked payload in: ${clean}`);
+    }
+
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><a href="zotero://open-pdf/library/items/ATT00001?page=3&amp;annotation=ANN1" xlink:href="#clip_1"><rect/></a></svg>';
+    const preserved = core.sanitizeInlineSvg(safeSvg);
+    assert.ok(preserved.includes('href="zotero://open-pdf/library/items/ATT00001?page=3&amp;annotation=ANN1"'));
+    assert.ok(preserved.includes('xlink:href="#clip_1"'));
+  });
+
+  it("W2-FA-11: Anki .apkg and TSV exports HTML-escape the Source field against injection and < / & corruption", () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { execFileSync } = require("node:child_process");
+
+    const hostileCard = {
+      id: "qa1",
+      slot: 4,
+      slotName: "Empirical Findings",
+      slotHex: "#5FB236",
+      archetype: "claim",
+      archetypeLabel: "Core Claim",
+      question: "What statistical threshold was demonstrated across trials?",
+      answer: "A robust longitudinal effect was observed at p < .05.",
+      sourceTitle: 'Effects of p < .05 & <img src=x onerror=alert(1)>',
+      citekey: 'evil<script>2026',
+      authorYear: "Author 2026",
+      year: 2026,
+      pageLabels: ["12"],
+      highlightIds: ["h1"],
+      quotes: [{ text: "Exact verbatim empirical evidence from the longitudinal trial cohort.", pageLabel: "12" }],
+    };
+
+    const tsv = core.formatDefenseQAAnkiTSV({ cards: [hostileCard] });
+    assert.equal(tsv.includes("<img src=x"), false, "TSV Source field must escape HTML");
+    assert.equal(tsv.includes("<script>"), false, "TSV citekey must escape HTML");
+    assert.ok(tsv.includes("&lt;img src=x onerror=alert(1)&gt;"));
+
+    const pkg = core.exportDefenseQAAnkiAPKG({ cards: [hostileCard] }, null, { scopeName: "XSSCheck", dateISO: "2026-12-24" });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tpt-w2fa11-"));
+    try {
+      const apkgPath = path.join(tmpDir, "check.apkg");
+      fs.writeFileSync(apkgPath, pkg.bytes);
+      const srcField = execFileSync("python3", [
+        "-c",
+        `import sqlite3, zipfile, sys, tempfile, os
+with zipfile.ZipFile(sys.argv[1], "r") as z:
+    db = z.read("collection.anki2")
+fd, p = tempfile.mkstemp(suffix=".anki2")
+os.write(fd, db); os.close(fd)
+try:
+    con = sqlite3.connect(p)
+    flds = con.execute("SELECT flds FROM notes LIMIT 1").fetchone()[0]
+    con.close()
+    print(flds.split("\\x1f")[2])
+finally:
+    os.remove(p)`,
+        apkgPath,
+      ], { encoding: "utf8" }).trim();
+      assert.equal(srcField.includes("<img"), false, ".apkg Source field must not contain raw <img");
+      assert.equal(srcField.includes("<script>"), false, ".apkg Source field must not contain raw <script>");
+      assert.ok(srcField.includes("p &lt; .05 &amp; &lt;img src=x onerror=alert(1)&gt;"));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("W2-FA-18: callLLM retry backoff works inside a non-window sandbox lacking setTimeout (Zotero Cu.Sandbox)", async () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const vm = require("node:vm");
+    const src = fs.readFileSync(path.join(__dirname, "../src/core/triage-core.js"), "utf8");
+    const sandbox = {
+      module: { exports: {} },
+      exports: {},
+      console,
+      Date,
+      Math,
+      JSON,
+      Promise,
+      Array,
+      Object,
+      Map,
+      Set,
+      RegExp,
+      Error,
+      TypeError,
+      Number,
+      String,
+      Boolean,
+      Uint8Array,
+      Int32Array,
+      ArrayBuffer,
+      DataView,
+      BigInt,
+      TextEncoder,
+      TextDecoder,
+      encodeURIComponent,
+      decodeURIComponent,
+      parseInt,
+      parseFloat,
+      isNaN,
+      isFinite,
+      setTimeout: undefined,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(src, sandbox);
+    const sandboxCore = sandbox.module.exports;
+
+    let attempts = 0;
+    const res = await sandboxCore.callLLM(
+      {
+        provider: "openai",
+        apiKey: "sk-test-" + "a".repeat(24),
+        model: "gpt-4o-mini",
+      },
+      { system: "Reply briefly.", user: "ping" },
+      async () => {
+        attempts++;
+        if (attempts === 1) {
+          return { status: 429, headers: { "retry-after": "1" }, text: JSON.stringify({ error: { message: "rate limited" } }) };
+        }
+        return {
+          status: 200,
+          headers: {},
+          text: JSON.stringify({ choices: [{ message: { content: "pong" } }] }),
+        };
+      },
+      { maxRetries: 2, baseDelayMs: 5 }
+    );
+    assert.equal(attempts, 2);
+    assert.equal(res, "pong");
+  });
+
+  it("W2-FA-26: pure-JS ZIP/DEFLATE reader rejects ZIP-Slip paths, overlapping ZIP bombs, entry-count overflow & expansion-ratio bombs", () => {
+    const zlib = require("node:zlib");
+
+    // 1. ZIP-Slip path traversal / absolute path / NUL byte rejection
+    for (const badName of ["../evil.txt", "sub/../../evil.txt", "C:\\evil.txt", "ok.txt\0.jpg"]) {
+      const z = core.buildZipBytes([{ name: badName, data: new TextEncoder().encode("x") }]);
+      assert.throws(() => core.readZipEntries(z), /Unsafe ZIP entry path/i, `must reject ${JSON.stringify(badName)}`);
+    }
+    // Patch a raw leading '/' into a ZIP archive to verify absolute-path rejection independent of buildZipBytes
+    const absZip = new Uint8Array(core.buildZipBytes([{ name: "Xetc/passwd", data: new TextEncoder().encode("x") }]));
+    for (let i = 0; i < absZip.length - 10; i++) {
+      if (absZip[i] === 0x58 && absZip[i + 1] === 0x65 && absZip[i + 2] === 0x74 && absZip[i + 3] === 0x63) {
+        absZip[i] = 0x2f; // 'X' -> '/'
+      }
+    }
+    assert.throws(() => core.readZipEntries(absZip), /Unsafe ZIP entry path/i, 'must reject "/etc/passwd"');
+
+    // 2. Overlapping localOff ZIP bomb (2 CD entries pointing to same localOff)
+    const validZip = core.buildZipBytes([
+      { name: "a.txt", data: new TextEncoder().encode("hello world") },
+      { name: "b.txt", data: new TextEncoder().encode("second file") },
+    ]);
+    const overlapZip = new Uint8Array(validZip);
+    // Locate EOCD and patch 2nd CD entry's localOff (offset +42) to 0 (overlapping 1st entry)
+    let eocdOff = -1;
+    for (let i = overlapZip.length - 22; i >= 0; i--) {
+      if (overlapZip[i] === 0x50 && overlapZip[i + 1] === 0x4b && overlapZip[i + 2] === 0x05 && overlapZip[i + 3] === 0x06) {
+        eocdOff = i;
+        break;
+      }
+    }
+    const dv = new DataView(overlapZip.buffer, overlapZip.byteOffset, overlapZip.byteLength);
+    const cdOff = dv.getUint32(eocdOff + 16, true);
+    const firstNameLen = dv.getUint16(cdOff + 28, true);
+    const firstExtraLen = dv.getUint16(cdOff + 30, true);
+    const firstCommentLen = dv.getUint16(cdOff + 32, true);
+    const secondCdOff = cdOff + 46 + firstNameLen + firstExtraLen + firstCommentLen;
+    dv.setUint32(secondCdOff + 42, 0, true);
+    assert.throws(() => core.readZipEntries(overlapZip), /Overlapping ZIP entry/i);
+
+    // 3. Entry count limit enforcement
+    const smallMulti = core.buildZipBytes([
+      { name: "1.txt", data: new Uint8Array([65]) },
+      { name: "2.txt", data: new Uint8Array([66]) },
+      { name: "3.txt", data: new Uint8Array([67]) },
+    ]);
+    assert.throws(() => core.readZipEntries(smallMulti, { maxEntries: 2 }), /maximum entry count/i);
+
+    // 4. Expansion ratio bomb (>1 MiB inflated at >100x compression ratio) & stored-block size cap
+    const bigZeros = Buffer.alloc(1.5 * 1024 * 1024, 0x41);
+    const compressedBomb = zlib.deflateRawSync(bigZeros, { level: 9 });
+    assert.throws(() => core.inflateRawBytes(compressedBomb), /expansion ratio/i);
+
+    // Stored DEFLATE block (btype=0) exceeding maxBytes must fail
+    const storedHeader = new Uint8Array([0x01, 0x10, 0x00, 0xef, 0xff, ...new Array(16).fill(65)]);
+    assert.throws(() => core.inflateRawBytes(storedHeader, { maxBytes: 8 }), /safety limit/i);
+  });
+
+  it("W2-FA-50: offline triage sentence splitter anchors abbrRe, handles U.S.A., caps unclosed parenDepth, and splits CJK punctuation", () => {
+    const academicPara = [
+      "Our qualitative methodology combined longitudinal fieldwork with archival triangulation across comparative research.",
+      "Empirical findings demonstrate statistically significant gains across distributed municipal climate monitoring systems.",
+      "This theoretical framework extends institutional polycentricity through an interpretive participatory governance approach.",
+      "However, several methodological limitations challenge prior validity assumptions and competing authenticity claims.",
+      "Future studies should address unresolved longitudinal gaps surrounding cross-agency accountability themes.",
+      "Quantitative dataset measurements confirm a durable positive correlation characterizing the stewardship relationship.",
+    ].join(" ");
+    const parts = core.splitParagraphIntoSentencesSafe(academicPara);
+    assert.equal(parts.length, 6, `expected 6 split sentences, got ${parts.length}`);
+
+    const offlineRes = core.runDeterministicOfflineTriage(
+      [{ pageIndex: 0, label: "1", text: academicPara }],
+      core.resolveTaxonomy(),
+      { maxPerPage: 6 }
+    );
+    assert.ok(offlineRes.highlights.length >= 4, `expected >= 4 offline highlights, got ${offlineRes.highlights.length}`);
+
+    // Abbreviations & U.S.A. must not split prematurely
+    const abbrParts = core.splitParagraphIntoSentencesSafe(
+      "As shown by Smith et al. in Fig. 2, Dr. Patel studied U.S.A. municipal budgets (e.g. transit). Next sentence begins here."
+    );
+    assert.equal(abbrParts.length, 2);
+    assert.ok(abbrParts[0].includes("U.S.A. municipal budgets"));
+
+    // Unclosed '(' stops suppressing after ~250 chars
+    const longUnclosed = "(Introductory note with unclosed paren " + "context ".repeat(35) + "ended first. Second clean sentence follows here.";
+    const unclosedParts = core.splitParagraphIntoSentencesSafe(longUnclosed);
+    assert.equal(unclosedParts.length, 2);
+    assert.equal(unclosedParts[1], "Second clean sentence follows here.");
+
+    // CJK 。！？ splits without ASCII whitespace
+    const cjkParts = core.splitParagraphIntoSentencesSafe(
+      "本研究通过长期田野调查探讨了城市微气候传感器网络的治理机制。第二项实证发现证明社区协同维护显著提升了数据连续性！第三部分讨论了未来研究空白？"
+    );
+    assert.equal(cjkParts.length, 3);
+  });
+
+  it("W2-FA-53 & W2-FA-80: UTF-8 BOM frontmatter preservation/protection offsets & removal of stale pluginVersion", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+
+    const bomDoc = "\uFEFF---\ntitle: \"BOM Test\"\n---\n\nFirst body paragraph with verifiable empirical evidence.\n";
+    const upserted = core.upsertFrontmatterProperties(bomDoc, { tpt_reading_tier: "Tier 1" });
+    assert.equal(upserted.startsWith("\uFEFF---\n"), true, "preserves leading BOM");
+    assert.equal((upserted.match(/^\uFEFF?---$/gm) || []).length, 2, "must not prepend duplicate YAML frontmatter block");
+    assert.ok(upserted.includes('tpt_reading_tier: "Tier 1"'));
+
+    const protectedRanges = core.scanProtectedMarkdownRanges(bomDoc);
+    const fmEnd = bomDoc.indexOf("\n---\n") + 5;
+    assert.ok(protectedRanges.length >= 1 && protectedRanges[0][0] === 0 && protectedRanges[0][1] === fmEnd, "exact BOM frontmatter protection offset");
+
+    const chunks = core.chunkMarkdownForTriage(bomDoc);
+    assert.equal(chunks.length, 1);
+    assert.equal(chunks[0].text.includes("title:"), false, "frontmatter skipped cleanly past BOM");
+    assert.ok(chunks[0].text.includes("First body paragraph"));
+
+    const bannered = core.upsertVisualBookLinkBanner(bomDoc, "> Visual Book Link");
+    assert.equal(bannered.startsWith("\uFEFF---\n"), true);
+    assert.ok(bannered.indexOf("TNT_VISUAL_BOOK_LINK_START") > bannered.indexOf("\n---\n"));
+
+    // W2-FA-80: stale hardcoded pluginVersion: "1.11.0" removed from triage-core.js
+    const coreSrc = fs.readFileSync(path.join(__dirname, "../src/core/triage-core.js"), "utf8");
+    assert.equal(coreSrc.includes('pluginVersion: "1.11.0"'), false);
+    const packMd = core.buildDisciplinePackMarkdown(core.getBuiltinDisciplinePacks()[0].id);
+    assert.ok(packMd.includes("Methodology Pack"));
+  });
+
+  it("Visual Studio Guide SVGs, Objectives Bridge SVG, and Smart Black-out scanner produce deterministic valid regions", () => {
+    const path = require("node:path");
+    const pipeCore = require(path.join(__dirname, "../src/core/pipeline-guide-core.js"));
+
+    assert.ok(Array.isArray(core.TRIAGE_STUDIO_GUIDE_TABS) && core.TRIAGE_STUDIO_GUIDE_TABS.length === 5);
+    for (const tab of core.TRIAGE_STUDIO_GUIDE_TABS) {
+      for (const theme of ["dark", "light"]) {
+        const svg = core.renderTriageStudioGuideSVG(tab.id, theme);
+        assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"), `valid svg for ${tab.id} (${theme})`);
+      }
+    }
+    assert.ok(Array.isArray(core.RESEARCH_OBJECTIVES_GUIDE_TABS) && core.RESEARCH_OBJECTIVES_GUIDE_TABS.length === 4);
+    for (const tab of core.RESEARCH_OBJECTIVES_GUIDE_TABS) {
+      for (const theme of ["dark", "light"]) {
+        const oSvg = core.renderObjectivesGuideTabSVG(tab.id, theme);
+        assert.ok(oSvg.startsWith("<svg ") && oSvg.endsWith("</svg>"), `valid objectives svg for ${tab.id} (${theme})`);
+      }
+    }
+    for (const theme of ["dark", "light"]) {
+      const bridgeSvg = core.renderObjectivesBridgeSVG(theme);
+      assert.ok(bridgeSvg.startsWith("<svg ") && bridgeSvg.endsWith("</svg>"));
+    }
+    assert.ok(core.RESEARCH_OBJECTIVES_VISUAL_SPEC && core.RESEARCH_OBJECTIVES_VISUAL_SPEC.workedExample);
+
+    // Synthetic 200x120 screenshot: dark background (#141821) with two bright simulated glyph lines at y=[24..34] and y=[72..82]
+    const w = 200;
+    const h = 120;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      rgba[i * 4] = 20;
+      rgba[i * 4 + 1] = 24;
+      rgba[i * 4 + 2] = 33;
+      rgba[i * 4 + 3] = 255;
+    }
+    const paintGlyphLine = (x0, x1, y0, y1) => {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          // Alternating bright/dark strokes simulating rendered characters
+          const on = ((x - x0) % 4 < 2) && ((y - y0) % 3 !== 1 || (x % 5 === 0));
+          if (on) {
+            const pi = (y * w + x) * 4;
+            rgba[pi] = 235;
+            rgba[pi + 1] = 240;
+            rgba[pi + 2] = 248;
+          }
+        }
+      }
+    };
+    paintGlyphLine(24, 152, 24, 34);
+    paintGlyphLine(24, 168, 72, 84);
+
+    const detected = pipeCore.detectSmartBlackoutRegions(rgba, w, h, {
+      domHintRects: [{ x: 0.1, y: 0.85, w: 0.35, h: 0.06, kind: "dom-data" }],
+    });
+    assert.ok(detected.length >= 3, `expected >= 3 smart blackout regions, got ${detected.length}`);
+    for (const r of detected) {
+      assert.ok(r.x >= 0 && r.y >= 0 && r.w > 0.02 && r.h > 0.01 && r.x + r.w <= 1.0001 && r.y + r.h <= 1.0001);
+      assert.equal(r.smart, true);
+    }
+
+    // Re-running with existingRects covering all detected bars yields 0 duplicate suggestions
+    const secondPass = pipeCore.detectSmartBlackoutRegions(rgba, w, h, {
+      domHintRects: [{ x: 0.1, y: 0.85, w: 0.35, h: 0.06, kind: "dom-data" }],
+      existingRects: detected,
+    });
+    assert.equal(secondPass.length, 0);
   });
 });
