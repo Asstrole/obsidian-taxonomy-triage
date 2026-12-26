@@ -672,7 +672,7 @@ class MultiSelectContextSourceModal extends Modal {
     if (this.objectiveName) {
       const objBadge = head.createSpan({ cls: "tpt-picker-obj-badge", text: `Objective: ${this.objectiveName}` });
       const aaAnchor = head.querySelector(".tpt-cc-modal-head-right, .tpt-aa-corner-seal, .tpt-aa-mark");
-      if (aaAnchor) head.insertBefore(objBadge, aaAnchor);
+      if (aaAnchor && aaAnchor.parentNode) aaAnchor.parentNode.insertBefore(objBadge, aaAnchor);
     }
     contentEl.createDiv({
       cls: "tpt-picker-sub",
@@ -2054,7 +2054,7 @@ class TriagePreviewModal extends Modal {
         this.onOpenCommandCenter();
       });
       const aaAnchor = prevHead.querySelector(".tpt-cc-modal-head-right, .tpt-aa-corner-seal, .tpt-aa-mark");
-      if (aaAnchor) prevHead.insertBefore(ccBtn, aaAnchor);
+      if (aaAnchor && aaAnchor.parentNode) aaAnchor.parentNode.insertBefore(ccBtn, aaAnchor);
     }
 
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
@@ -15278,9 +15278,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       plugins["zotflow"] ||
       null;
     const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const qualPlugin = plugins["qualitative-studio"] || null;
     const constPlugin = plugins["taxonomy-constellation"] || null;
     const loomPlugin = plugins["evidence-loom"] || null;
     const provPlugin = plugins["citation-provenance"] || null;
+    const orgPlugin = plugins["atelier-organon"] || null;
     const fleetPlugin = plugins["vault-fleet-sync"] || null;
 
     const companions = [
@@ -15303,6 +15305,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         tooltip: ntPlugin
           ? "Taxonomy Note-Taker active (floating 9-slot semantic palette & Summary Cards)"
           : "Optional: install Taxonomy Note-Taker for Alt+1..9 live manual coding & below-selection ✨ Zing bar",
+      },
+      {
+        id: "qualitative-studio",
+        label: "Qualitative Studio",
+        active: Boolean(qualPlugin),
+        version: qualPlugin?.manifest?.version || "",
+        tooltip: qualPlugin
+          ? "Qualitative Studio Layer 1.5 active (interview transcript coding, IRR κ/α & IRB anonymizer)"
+          : "Optional: install Qualitative Studio for interview transcript coding, IRR κ/α & REFI-QDA exchange",
       },
       {
         id: "triage",
@@ -15337,6 +15348,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         tooltip: provPlugin
           ? "Citation Provenance Auditor Layer 4 active (verbatim quote verification & retraction shield)"
           : "Optional: install Citation Provenance Auditor for draft quote checking & retraction watch",
+      },
+      {
+        id: "atelier-organon",
+        label: "Atelier Organon",
+        active: Boolean(orgPlugin),
+        version: orgPlugin?.manifest?.version || "",
+        tooltip: orgPlugin
+          ? "Atelier Organon Layer 5 active (multi-model AI workbench, Blueprint Studio & Suite Doctor)"
+          : "Optional: install Atelier Organon for source-grounded multi-model AI synthesis & Blueprint Studio",
       },
       {
         id: "vault-fleet-sync",

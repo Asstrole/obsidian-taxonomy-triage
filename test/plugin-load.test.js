@@ -439,7 +439,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(plugin.resolveEffectiveVisualBookTheme("synthwave"), "synthwave");
 
       const suiteStatus = plugin.getSuiteHealthStatus();
-      assert.equal(suiteStatus.companions.length, 7);
+      assert.equal(suiteStatus.companions.length, 9);
       assert.equal(suiteStatus.companions.find((c) => c.id === "triage").active, true);
 
       const msHit = await plugin.recordTriagedPapersAndCheckMilestone(10, { showNotice: false });

@@ -2786,8 +2786,15 @@ function createCommandCenterViewClass(deps) {
       }
     }
 
+    getZoteroPort() {
+      return this.plugin && typeof this.plugin.getZoteroLocalPort === "function"
+        ? this.plugin.getZoteroLocalPort()
+        : 23119;
+    }
+
     async runZoteroPing() {
-      this.zoteroPing = { status: "checking", label: "Pinging localhost:23119…", itemCount: 0 };
+      const zPort = this.getZoteroPort();
+      this.zoteroPing = { status: "checking", label: `Pinging localhost:${zPort}…`, itemCount: 0 };
       if (this.activeTab === "cockpit") this.render();
       const res = await this.plugin.pingZoteroLocalApi();
       this.zoteroPing = res;
@@ -2887,8 +2894,8 @@ function createCommandCenterViewClass(deps) {
           stageId: "l2",
           selfTarget: "command-center",
           bentoSvg: renderTriageLogoBentoSVG(tptUiTheme),
-          title: "Aporia Atelier Command",
-          titleTip: "Aporia Atelier Command — Scholarly Research Suite Cockpit, Palettes, Objectives & Assets",
+          title: "Aporia Atelier Command Center",
+          titleTip: "Aporia Atelier Command Center — Scholarly Research Suite Cockpit, Palettes, Objectives & Assets",
           navView: this,
           navOpts: {
             getCurrentState: () => this.activeTab || "cockpit",
@@ -2902,7 +2909,7 @@ function createCommandCenterViewClass(deps) {
         topOrbWrap = uhead.rightEl;
       } else {
         const titleTop = titleBlock.createDiv({ cls: "tpt-cc-title-top" });
-        titleTop.createEl("h2", { cls: "aa-ws-title", text: "Aporia Atelier Command" });
+        titleTop.createEl("h2", { cls: "aa-ws-title", text: "Aporia Atelier Command Center" });
         topOrbWrap = titleTop.createDiv({ cls: "tpt-cc-brand-right" });
       }
       if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
@@ -6932,9 +6939,10 @@ function createCommandCenterViewClass(deps) {
       }
 
       // Zotero Desktop Live Bridge Status Callout
+      const zPort = this.getZoteroPort();
       const zBar = container.createDiv({ cls: "tpt-cc-callout tpt-cc-cockpit-top" });
       const zLeft = zBar.createDiv({ cls: "tpt-cc-title-line" });
-      zLeft.createSpan({ cls: "tpt-cc-item-name", text: "Zotero Desktop Local API (http://localhost:23119)" });
+      zLeft.createSpan({ cls: "tpt-cc-item-name", text: `Zotero Desktop Local API (http://localhost:${zPort})` });
       const zCls =
         this.zoteroPing.status === "online"
           ? "tpt-cc-badge tpt-cc-badge-ok"
@@ -6945,7 +6953,7 @@ function createCommandCenterViewClass(deps) {
       if (this.zoteroPing.status === "limited") {
         setObsTip(
           zBadge,
-          "Zotero Desktop IS running on port 23119! To unlock live item search, enable 'Allow other applications on this computer to communicate with Zotero' under Zotero → Settings → Advanced."
+          `Zotero Desktop IS running on port ${zPort}! To unlock live item search, enable 'Allow other applications on this computer to communicate with Zotero' under Zotero → Settings → Advanced.`
         );
       }
       const pingBtn = zBar.createEl("button", { cls: "tpt-cc-mini-btn", text: "↻ Re-Ping" });
@@ -9412,11 +9420,11 @@ function createCommandCenterViewClass(deps) {
               : `Zotero Desktop has Cross-App Chronicle Sync disabled — "${chron.studyId}" remains isolated locally.`;
         } else if (syncOwn && !syncOwn.synced) {
           syncPillText = "🛡️ Isolated per-study";
-          syncPillTip = `Strict studyId sync armed for "${chron.studyId}" — Zotero Desktop :23119 is currently unreachable.`;
+          syncPillTip = `Strict studyId sync armed for "${chron.studyId}" — Zotero Desktop :${this.getZoteroPort()} is currently unreachable.`;
         } else {
           syncPillText = "🔗 Syncing exact studyId";
           syncPillCls = syncOwn && syncOwn.synced ? "tpt-cc-badge tpt-cc-badge-ok tpt-cc-chron-sync-pill" : "tpt-cc-badge tpt-cc-chron-sync-pill";
-          syncPillTip = `Strict studyId sync enabled for "${chron.studyId}" — only matching studyId runs merge with Zotero Desktop (:23119); unrelated studies in other vaults stay isolated.`;
+          syncPillTip = `Strict studyId sync enabled for "${chron.studyId}" — only matching studyId runs merge with Zotero Desktop (:${this.getZoteroPort()}); unrelated studies in other vaults stay isolated.`;
         }
       }
       const syncPill = statusWrap.createSpan({
@@ -9491,9 +9499,10 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
-      const syncZotBtn = actBar.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "⇄ Sync Zotero (:23119)" });
+      const zChronPort = this.getZoteroPort();
+      const syncZotBtn = actBar.createEl("button", { type: "button", cls: "tpt-cc-btn", text: `⇄ Sync Zotero (:${zChronPort})` });
       setObsTip(syncZotBtn, settings.chronicleCrossAppSync
-        ? "Merge newer stage runs with Zotero Desktop over localhost:23119"
+        ? `Merge newer stage runs with Zotero Desktop over localhost:${zChronPort}`
         : "Cross-App Zotero ↔ Obsidian Chronicle Sync is currently turned OFF in Chronicle Controls");
       syncZotBtn.addEventListener("click", async () => {
         if (!settings.chronicleCrossAppSync) {
@@ -9510,7 +9519,7 @@ function createCommandCenterViewClass(deps) {
         };
         const errMsg = res.httpStatus || res.status
           ? `Zotero Chronicle bridge returned HTTP ${res.httpStatus || res.status}${res.reason ? ` (${res.reason})` : ""}.`
-          : "Zotero Desktop bridge not reachable on :23119 (start Zotero Desktop or enable Local API in Settings → Advanced).";
+          : `Zotero Desktop bridge not reachable on :${zChronPort} (start Zotero Desktop or enable Local API in Settings → Advanced).`;
         notifyHere(
           res.synced
             ? res.reason === "study-id-mismatch"
