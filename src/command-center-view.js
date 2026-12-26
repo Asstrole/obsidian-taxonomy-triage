@@ -2883,6 +2883,29 @@ function createCommandCenterViewClass(deps) {
       const titleBlock = header.createDiv({ cls: "tpt-cc-title-block" });
       const tptUiTheme = this.getUiThemeMode();
       let topOrbWrap;
+      let ccPathSpec = null;
+      try {
+        const sRef = (this.plugin && this.plugin.settings) || {};
+        if (this.activeTab === "chronicle" && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+          const rtRef = AporiaPipelineGuideUI.getObsidianChronicleRuntime(this.app);
+          const dispChron = rtRef && typeof rtRef.getDisplayedChronicle === "function" ? rtRef.getDisplayedChronicle() : null;
+          const chronPath = (dispChron && (dispChron.vaultPath || dispChron.filePath)) || "_Study_Chronicles";
+          ccPathSpec = {
+            path: chronPath,
+            label: chronPath.endsWith(".md") ? chronPath : chronPath.replace(/\/+$/, "") + "/",
+            icon: chronPath.endsWith(".md") ? "file-text" : "folder",
+          };
+        } else {
+          const rawFolder =
+            this.activeTab === "objectives"
+              ? sRef.objectivesFolder || "_Research_Objectives"
+              : this.activeTab === "visualbooks" || this.activeTab === "visual-books"
+              ? sRef.visualBookFolder || "Visual Summaries"
+              : sRef.triageReportsFolder || "_Triage_Reports";
+          const cleanFolder = String(rawFolder || "_Triage_Reports").replace(/^\/+|\/+$/g, "");
+          ccPathSpec = { path: cleanFolder, label: cleanFolder + "/", icon: "folder" };
+        }
+      } catch (_) {}
       if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.renderUnifiedHeader === "function") {
         const uhead = AporiaPipelineGuideUI.renderUnifiedHeader(titleBlock, this.app, {
           variant: "workspace",
@@ -2896,6 +2919,7 @@ function createCommandCenterViewClass(deps) {
           bentoSvg: renderTriageLogoBentoSVG(tptUiTheme),
           title: "Aporia Atelier Command Center",
           titleTip: "Aporia Atelier Command Center — Scholarly Research Suite Cockpit, Palettes, Objectives & Assets",
+          pathChip: ccPathSpec,
           navView: this,
           navOpts: {
             getCurrentState: () => this.activeTab || "cockpit",
