@@ -15636,7 +15636,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       this.refreshStatusBarStudySwitcher();
       try {
-        const rt = typeof getChronicleRuntime === "function" ? getChronicleRuntime(this.app) : null;
+        const rt =
+          typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getChronicleRuntime === "function"
+            ? AporiaPipelineGuideUI.getChronicleRuntime(this.app)
+            : null;
         if (rt && typeof rt.subscribe === "function") {
           const unsub = rt.subscribe(() => this.refreshStatusBarStudySwitcher());
           if (typeof this.register === "function" && typeof unsub === "function") {
@@ -15708,7 +15711,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const meta = this.getActiveStudySummaryMeta();
       let studyName = "";
       try {
-        const rt = typeof getChronicleRuntime === "function" ? getChronicleRuntime(this.app) : null;
+        const rt =
+          typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getChronicleRuntime === "function"
+            ? AporiaPipelineGuideUI.getChronicleRuntime(this.app)
+            : null;
         const activeChron = rt && typeof rt.getActiveChronicle === "function" ? rt.getActiveChronicle() : null;
         if (activeChron && activeChron.studyName) studyName = String(activeChron.studyName).trim();
       } catch (_) {}
