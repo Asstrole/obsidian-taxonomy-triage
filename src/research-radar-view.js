@@ -1068,6 +1068,10 @@ function createResearchRadarViewClass({
 
     async refresh({ force = false, explicitFile = null } = {}) {
       const seq = ++this._renderSeq;
+      if (this.isPinned && this.activeZoteroItem && !explicitFile) {
+        this.render();
+        return;
+      }
       const file = this.resolveTargetDocumentFile(explicitFile);
       const prevPath = this.activeFile ? this.activeFile.path : "";
       const nextPath = file ? file.path : "";
@@ -1128,9 +1132,6 @@ function createResearchRadarViewClass({
     }
 
     buildHeaderSubtitle() {
-      if (this.isPinned && this.snapshot) {
-        return `Pinned · ${this.snapshot.displayLabel || this.activeFile?.basename || "Active Paper"}`;
-      }
       try {
         if (typeof this.plugin?.getActiveStudySummaryMeta === "function") {
           const meta = this.plugin.getActiveStudySummaryMeta();
@@ -1140,6 +1141,9 @@ function createResearchRadarViewClass({
           }
         }
       } catch (_) {}
+      if (this.isPinned && this.snapshot) {
+        return `Pinned · ${this.snapshot.displayLabel || this.activeFile?.basename || "Active Paper"}`;
+      }
       return "Ambient Paper Intelligence";
     }
 
@@ -1182,34 +1186,29 @@ function createResearchRadarViewClass({
         this.renderSuiteStrip(titles);
         titles.createDiv({ cls: "tpt-radar-subtitle", text: this.buildHeaderSubtitle() });
       }
-      const toolsHost = subrowEl || logoCol;
-      const bentoTools = toolsHost.createDiv({
-        cls: subrowEl ? "tpt-radar-bento-tools is-subrow-tools" : "tpt-radar-bento-tools",
-      });
-      if (subrowEl && typeof subrowEl.querySelector === "function" && typeof subrowEl.insertBefore === "function") {
-        const appsCue = subrowEl.querySelector(".aa-uhead-stack-btn, .aa-uhead-apps-cue");
-        if (appsCue) subrowEl.insertBefore(bentoTools, appsCue);
+      const subByline = (subrowEl || head)?.querySelector?.(".tpt-radar-subtitle");
+      if (subByline) {
+        let packTip = "Active Study Pack & armed Research Objectives — Click to open Aporia Atelier Command Center";
+        try {
+          const meta = typeof this.plugin?.getActiveStudySummaryMeta === "function" ? this.plugin.getActiveStudySummaryMeta() : null;
+          if (meta) {
+            packTip = `Active Study Pack: ${meta.packName || "Custom"} · ${meta.objectiveCount || 0} Research Objective(s) armed — Click to manage in Command Center`;
+          }
+        } catch (_) {}
+        subByline.classList?.add?.("is-clickable");
+        setObsTip(subByline, packTip);
+        subByline.addEventListener?.("click", (ev) => {
+          ev?.stopPropagation?.();
+          this.plugin?.activateCommandCenterView?.("objectives");
+        });
       }
-      const pinBtn = bentoTools.createEl("button", {
-        cls: `tpt-radar-icon-btn${this.isPinned ? " is-active" : ""}`,
-        text: "📌",
-      });
-      pinBtn.type = "button";
-      pinBtn.setAttribute?.("aria-pressed", String(this.isPinned));
-      setObsTip(
-        pinBtn,
-        this.isPinned
-          ? "Unpin paper so Research Radar follows your active tab again"
-          : "Pin this paper while browsing other notes"
-      );
-      pinBtn.addEventListener("click", () => {
-        this.isPinned = !this.isPinned;
-        this.render();
-      });
 
-      const refBtn = bentoTools.createEl("button", { cls: "tpt-radar-icon-btn", text: "↻" });
-      refBtn.type = "button";
-      setObsTip(refBtn, "Refresh Research Radar for the active note");
+      const refBtn = headActs.createEl("button", {
+        type: "button",
+        cls: "tpt-radar-head-btn",
+        text: "↻",
+      });
+      setObsTip(refBtn, "Refresh Research Radar for the current Target paper");
       refBtn.addEventListener("click", () => this.refresh({ force: true }));
 
       if (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI.appendSuiteDoctorButton) {
@@ -1414,10 +1413,16 @@ function createResearchRadarViewClass({
         options.push({ path: it.path, label: lbl });
       }
 
-      const wrap = contentEl.createDiv({ cls: "tpt-radar-switcher-wrap" });
-      wrap.createSpan({ cls: "tpt-radar-switcher-tag", text: "TARGET" });
+      const wrap = contentEl.createDiv({ cls: `tpt-radar-switcher-wrap${this.isPinned ? " is-pinned" : ""}` });
+      const tagEl = wrap.createSpan({ cls: "tpt-radar-switcher-tag", text: "TARGET" });
+      setObsTip(
+        tagEl,
+        this.isPinned
+          ? "Target paper is pinned — Research Radar stays locked on this paper while you browse other notes"
+          : "Active Target paper — automatically follows your focused editor tab unless pinned"
+      );
       const sel = wrap.createEl("select", { cls: "tpt-radar-switcher" });
-      sel.setAttribute?.("aria-label", "Switch Research Radar paper");
+      sel.setAttribute?.("aria-label", "Switch Research Radar target paper");
       if (!options.length) {
         const emptyOpt = sel.createEl("option", { text: "Browse Zotero Collections or Vault…" });
         emptyOpt.value = "";
@@ -1438,6 +1443,23 @@ function createResearchRadarViewClass({
         if (targetFile instanceof TFile) {
           this.setTargetFile(targetFile);
         }
+      });
+
+      const pinBtn = wrap.createEl("button", {
+        type: "button",
+        cls: `tpt-radar-icon-btn is-target-tool${this.isPinned ? " is-active" : ""}`,
+      });
+      pinBtn.setAttribute?.("aria-pressed", String(this.isPinned));
+      applyRadarIcon(pinBtn, "pin", "📌");
+      setObsTip(
+        pinBtn,
+        this.isPinned
+          ? "Target pinned — click to unpin so Research Radar follows your active tab again"
+          : "Pin Target paper — lock Research Radar on this paper while browsing other notes"
+      );
+      pinBtn.addEventListener("click", () => {
+        this.isPinned = !this.isPinned;
+        this.render();
       });
 
       const browseBtn = wrap.createEl("button", { type: "button", cls: "tpt-radar-browse-btn" });
