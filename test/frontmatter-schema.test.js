@@ -210,6 +210,93 @@ describe("ADR-03 & ADR-04 — Frontmatter Property Liberty & Lazy Studio Guide C
       assert.equal(parsed.collapsedSidebars["atelier-organon-view"], true);
       await PipeUi.setSidebarRollupCollapsed(mockApp, "atelier-organon-view", false);
       assert.equal(PipeUi.isSidebarRollupCollapsed(mockApp, "atelier-organon-view"), false);
+
+      // Verify Zotero-style sidebar stacking & tab-merging without displacing active Aporia sibling cards
+      const makeLeaf = (vt) => {
+        const l = {
+          type: "leaf",
+          parent: null,
+          state: { type: vt },
+          view: { getViewType: () => vt, containerEl: null },
+          getRoot: () => mockRightSplit,
+          detach() {
+            if (this.parent && typeof this.parent.removeChild === "function") {
+              this.parent.removeChild(this);
+            }
+          },
+        };
+        return l;
+      };
+      const makeTabs = (children) => {
+        const g = {
+          type: "tabs",
+          currentTab: 0,
+          children: [],
+          selectTab(leaf) {
+            const idx = this.children.indexOf(leaf);
+            if (idx >= 0) this.currentTab = idx;
+          },
+          insertChild(idx, leaf) {
+            const at = idx < 0 || idx > this.children.length ? this.children.length : idx;
+            this.children.splice(at, 0, leaf);
+            leaf.parent = this;
+          },
+          removeChild(leaf) {
+            const idx = this.children.indexOf(leaf);
+            if (idx >= 0) this.children.splice(idx, 1);
+            leaf.parent = null;
+            if (this.children.length === 0) {
+              const sIdx = mockRightSplit.children.indexOf(this);
+              if (sIdx >= 0) mockRightSplit.children.splice(sIdx, 1);
+            }
+          },
+        };
+        for (const c of children || []) g.insertChild(g.children.length, c);
+        return g;
+      };
+      const radarLeaf = makeLeaf("taxonomy-research-radar");
+      const provLeaf = makeLeaf("citation-provenance-audit");
+      const backlinksLeaf = makeLeaf("backlink");
+      const tabs0 = makeTabs([backlinksLeaf, provLeaf, radarLeaf]);
+      tabs0.selectTab(radarLeaf);
+      const mockRightSplit = {
+        type: "split",
+        collapsed: false,
+        children: [tabs0],
+        expand() { this.collapsed = false; },
+      };
+      mockApp.workspace.rightSplit = mockRightSplit;
+      mockApp.workspace.getRightLeaf = (split) => {
+        if (split) {
+          const ph = makeLeaf("empty");
+          const nt = makeTabs([ph]);
+          mockRightSplit.children.push(nt);
+          return ph;
+        }
+        const ph = makeLeaf("empty");
+        tabs0.insertChild(tabs0.children.length, ph);
+        return ph;
+      };
+      mockApp.workspace.revealLeaf = (leaf) => {
+        if (leaf && leaf.parent) leaf.parent.selectTab(leaf);
+      };
+
+      const pre = PipeUi.captureSidebarStackPreState(mockApp);
+      assert.equal(pre.visibleAporiaLeaves.length, 1);
+      assert.equal(pre.visibleAporiaLeaves[0], radarLeaf);
+      // Simulate opening Citation Provenance (which initially selects provLeaf in tabs0)
+      mockApp.workspace.revealLeaf(provLeaf);
+      PipeUi.finalizeOpenedSidebarLeaf(mockApp, provLeaf, pre);
+      // Research Radar must stay active in tabs0 while Citation Provenance stacks cleanly into tabs1!
+      assert.equal(mockRightSplit.children.length, 2);
+      assert.equal(tabs0.children[tabs0.currentTab], radarLeaf);
+      assert.equal(mockRightSplit.children[1].children[0], provLeaf);
+      assert.equal(PipeUi.describeSidebarLeafStackState(mockApp, provLeaf).isSoloStacked, true);
+
+      // Merging Citation Provenance back into tabs collapses mockRightSplit back to 1 tab group
+      PipeUi.mergeSidebarLeafIntoTabGroup(mockApp, provLeaf);
+      assert.equal(mockRightSplit.children.length, 1);
+      assert.equal(PipeUi.describeSidebarLeafStackState(mockApp, provLeaf).isSoloStacked, false);
     } finally {
       Module._load = origLoad;
     }

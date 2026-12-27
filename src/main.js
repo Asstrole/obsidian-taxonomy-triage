@@ -15608,6 +15608,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
   async activateResearchRadarView(targetFile = null, opts = null) {
     const ws = this.app?.workspace;
     if (!ws) return null;
+    const preState =
+      typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.captureSidebarStackPreState === "function"
+        ? AporiaPipelineGuideUI.captureSidebarStackPreState(this.app)
+        : null;
     const rightSplit = ws.rightSplit;
     const existing = typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType(VIEW_TYPE_RESEARCH_RADAR) : [];
     let leaf = existing.length ? existing[0] : null;
@@ -15649,6 +15653,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
     if (leaf && typeof ws.revealLeaf === "function") {
       await ws.revealLeaf(leaf);
+    }
+    if (
+      leaf &&
+      !wantSplit &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.finalizeOpenedSidebarLeaf === "function"
+    ) {
+      leaf = AporiaPipelineGuideUI.finalizeOpenedSidebarLeaf(this.app, leaf, preState, {
+        forceStack: Boolean(opts && opts.forceStack),
+        forceTab: Boolean(opts && opts.forceTab),
+      }) || leaf;
     }
     const view = leaf?.view || null;
     if (opts && opts.zoteroRow && view && typeof view.setTargetZoteroItem === "function") {
