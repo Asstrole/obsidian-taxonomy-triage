@@ -5201,8 +5201,56 @@ body.theme-light .tpt-radar-root button.tpt-radar-head-btn:not(.clickable-icon):
 }
 
 .tpt-radar-root button.tpt-radar-icon-btn:not(.clickable-icon):hover {
-  border-color: var(--interactive-accent);
-  background: var(--background-modifier-hover);
+  border-color: #0284c7;
+  color: #0284c7;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.theme-dark .tpt-radar-root button.tpt-radar-icon-btn:not(.clickable-icon):hover {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.tpt-radar-tier-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border-radius: 5px;
+  border: 1px solid var(--background-modifier-border);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.tpt-radar-root button.tpt-radar-tier-btn:not(.clickable-icon) {
+  appearance: none;
+  margin: 0;
+  padding: 1.5px 5.5px;
+  height: auto;
+  min-height: 17px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 9.4px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.tpt-radar-root button.tpt-radar-tier-btn:not(.clickable-icon):hover {
+  color: var(--text-normal);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.tpt-radar-root button.tpt-radar-tier-btn.is-active:not(.clickable-icon) {
+  background: rgba(56, 189, 248, 0.2);
+  color: #0284c7;
+}
+
+.theme-dark .tpt-radar-root button.tpt-radar-tier-btn.is-active:not(.clickable-icon) {
+  color: #38bdf8;
 }
 
 .tpt-radar-root button.tpt-radar-icon-btn.is-active:not(.clickable-icon) {

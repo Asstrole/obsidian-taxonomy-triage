@@ -1524,6 +1524,7 @@ function createResearchRadarViewClass({
           setObsTip(ckBtn, `Copy [@${snap.citekey}]`);
           ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
         }
+        this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile: null, zRow });
         if (hasPdf && typeof this.plugin?.openZoteroDeskTriageWorkspace === "function") {
           const triageBtn = topRow.createEl("button", { cls: "tpt-radar-btn is-primary tpt-radar-triage-corner", text: "▶ Triage Zotero PDF" });
           triageBtn.type = "button";
@@ -1646,6 +1647,7 @@ function createResearchRadarViewClass({
           setObsTip(ckBtn, `Copy [@${snap.citekey}]`);
           ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
         }
+        this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile, zRow: null });
         const triageBtn = topRow.createEl("button", { cls: "tpt-radar-btn is-primary tpt-radar-triage-corner", text: "▶ Triage This Paper" });
         triageBtn.type = "button";
         triageBtn.addEventListener("click", () => {
@@ -1717,6 +1719,7 @@ function createResearchRadarViewClass({
             : "is-emerald";
         metaRow.createSpan({ cls: `tpt-radar-badge ${tierCls}`, text: snap.readingTier });
       }
+      this.renderPrismaTierQuickGroup(metaRow, { snap, activeFile, zRow: null });
       if (snap.triageOrigin === "highlights" && !snap.runCount) {
         const hlBadge = metaRow.createSpan({ cls: "tpt-radar-badge is-sky", text: "🎨 Highlights Only" });
         setObsTip(hlBadge, "Detected from manual/ZotFlow highlights (no AI triage run recorded yet).");
@@ -2386,6 +2389,125 @@ function createResearchRadarViewClass({
         setObsTip(focusBtn, "Inspect this edge in Taxonomy Constellation");
         focusBtn.addEventListener("click", async () => {
           await this.plugin.openPaperInConstellation(nb, null);
+        });
+      }
+    }
+
+    resolveLinkedZoteroRow(snap, activeFile, explicitZRow = null) {
+      if (explicitZRow && explicitZRow.key) return explicitZRow;
+      const zotPlugin = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"] || null;
+      if (!zotPlugin || typeof zotPlugin.getSyncMatrixRows !== "function") return null;
+      const rows = zotPlugin.getSyncMatrixRows();
+      if (!Array.isArray(rows) || !rows.length) return null;
+      const cache = activeFile && this.app?.metadataCache?.getFileCache ? this.app.metadataCache.getFileCache(activeFile) : null;
+      const fm = (cache && cache.frontmatter) || {};
+      const rawKey = String(fm["zotero-key"] || fm.zotero_key || fm.zoteroKey || snap?.zoteroItemKey || "").trim().toUpperCase();
+      const rawCite = String(snap?.citekey || fm.citekey || fm["citation-key"] || fm.citation_key || "").replace(/^@/, "").trim().toLowerCase();
+      const rawDoi = String(snap?.doi || fm.doi || fm.DOI || "").replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").trim().toLowerCase();
+      if (!rawKey && !rawCite && !rawDoi) return null;
+      return (
+        rows.find((r) => {
+          if (!r) return false;
+          if (rawKey && String(r.key || "").toUpperCase() === rawKey) return true;
+          if (rawCite && String(r.citekey || "").replace(/^@/, "").trim().toLowerCase() === rawCite) return true;
+          if (rawDoi && String(r.doi || "").replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").trim().toLowerCase() === rawDoi) return true;
+          return false;
+        }) || null
+      );
+    }
+
+    renderPrismaTierQuickGroup(hostEl, { snap, activeFile, zRow = null } = {}) {
+      if (!hostEl) return;
+      const targetMd = activeFile ? this.resolveTargetMarkdownForAction(snap, activeFile) : null;
+      const linkedZRow = this.resolveLinkedZoteroRow(snap, targetMd || activeFile, zRow);
+      const zotPlugin = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"] || null;
+      const canWriteZot = Boolean(linkedZRow && linkedZRow.key && zotPlugin && zotPlugin.zoteroWriteBridgeOnline);
+      const canWriteMd = Boolean(targetMd && this.app?.fileManager?.processFrontMatter);
+      if (!canWriteMd && !canWriteZot) return;
+
+      let activeTier = snap?.tierKey || "";
+      if (!activeTier && linkedZRow && Array.isArray(linkedZRow.tags)) {
+        const zTags = linkedZRow.tags.map((t) => String(typeof t === "string" ? t : t?.tag || "").toLowerCase());
+        if (zTags.some((t) => t.includes("triage-tier-1"))) activeTier = "tier1";
+        else if (zTags.some((t) => t.includes("triage-tier-2"))) activeTier = "tier2";
+        else if (zTags.some((t) => t.includes("triage-tier-3"))) activeTier = "tier3";
+      }
+
+      const grp = hostEl.createSpan({ cls: "tpt-radar-tier-group" });
+      const specs = [
+        ["tier1", "Full", "Tier 1 Full Read", "#triage-tier-1", "Designate PRISMA Tier 1 — Full Read"],
+        ["tier2", "Skim", "Tier 2 Targeted", "#triage-tier-2", "Designate PRISMA Tier 2 — Targeted Skim"],
+        ["tier3", "Park", "Tier 3 Reference", "#triage-tier-3", "Designate PRISMA Tier 3 — Park / Reference"],
+      ];
+      for (const [tKey, tLbl, fmVal, zTag, tip] of specs) {
+        const isCur = activeTier === tKey;
+        const btn = grp.createEl("button", {
+          type: "button",
+          cls: `tpt-radar-tier-btn${isCur ? " is-active" : ""}`,
+          text: tLbl,
+        });
+        btn.setAttribute?.("aria-pressed", String(isCur));
+        setObsTip(btn, isCur ? `${tip} (active — click to clear)` : tip);
+        btn.addEventListener("click", async () => {
+          const clearing = activeTier === tKey;
+          try {
+            if (canWriteMd && targetMd) {
+              const pgCore = typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : null;
+              const pgUi = typeof AporiaPipelineGuideUI !== "undefined" ? AporiaPipelineGuideUI : null;
+              const propMap =
+                (pgUi && typeof pgUi.getFrontmatterPropertyMap === "function" ? pgUi.getFrontmatterPropertyMap(this.app) : null) ||
+                this.plugin?.settings?.frontmatterPropertyMap ||
+                null;
+              const writeKey =
+                pgCore && typeof pgCore.resolveFrontmatterWriteKey === "function"
+                  ? pgCore.resolveFrontmatterWriteKey("readingTier", propMap)
+                  : "reading_tier";
+              await this.app.fileManager.processFrontMatter(targetMd, (fm) => {
+                if (!fm || typeof fm !== "object") return;
+                if (clearing) {
+                  for (const k of [writeKey, "reading_tier", "aporia_reading_tier", "tpt_reading_tier"]) {
+                    if (k && Object.prototype.hasOwnProperty.call(fm, k)) delete fm[k];
+                  }
+                } else {
+                  fm[writeKey || "reading_tier"] = fmVal;
+                }
+                if (Array.isArray(fm.tags)) {
+                  const stripped = fm.tags.filter((t) => !/^#?triage-tier-[123]$/i.test(String(t || "").trim()));
+                  if (!clearing) stripped.push(zTag.replace(/^#/, ""));
+                  fm.tags = stripped;
+                }
+              });
+            }
+            if (canWriteZot && linkedZRow && typeof zotPlugin.callLocalWriteBridge === "function") {
+              await zotPlugin.callLocalWriteBridge({
+                action: "patch-item",
+                libraryScope: linkedZRow.libraryScope || "users/0",
+                itemKey: String(linkedZRow.key).toUpperCase(),
+                patch: {
+                  tagsRemove: ["#triage-tier-1", "#triage-tier-2", "#triage-tier-3"],
+                  tagsAdd: clearing ? [] : [zTag],
+                },
+              });
+              if (Array.isArray(linkedZRow.tags)) {
+                linkedZRow.tags = linkedZRow.tags.filter(
+                  (t) => !/^#?triage-tier-[123]$/i.test(String(typeof t === "string" ? t : t?.tag || "").trim())
+                );
+                if (!clearing) linkedZRow.tags.push(zTag);
+              }
+              if (typeof zotPlugin.invalidateMatrixCache === "function") zotPlugin.invalidateMatrixCache();
+            }
+            if (this.activeZoteroItem && !this.activeFile && linkedZRow) {
+              if (this.snapshot) {
+                this.snapshot.tierKey = clearing ? "" : tKey;
+                this.snapshot.readingTier = clearing ? "" : fmVal;
+              }
+              this.render();
+            } else {
+              await this.refresh({ force: true });
+            }
+          } catch (err) {
+            new Notice(`Could not update PRISMA Reading Tier: ${err?.message || err}`);
+          }
         });
       }
     }
