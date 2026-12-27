@@ -1,3 +1,18 @@
+const AA_GUIDE_SLICE_DEFINES = {
+  __AA_STRIP_GUIDE_ZOTERO_DESK__: '"1"',
+  __AA_STRIP_GUIDE_TEMPLATE_STUDIO__: '"1"',
+  __AA_STRIP_GUIDE_LIBRARY_SENTINEL__: '"1"',
+  __AA_STRIP_GUIDE_TAXONOMY_NOTETAKER__: '"1"',
+  __AA_STRIP_GUIDE_TAXONOMY_DIGEST__: '"1"',
+  __AA_STRIP_GUIDE_NESTED_TAG_TREE__: '"1"',
+  __AA_STRIP_GUIDE_QUALITATIVE_STUDIO__: '"1"',
+  __AA_STRIP_GUIDE_TAXONOMY_CONSTELLATION__: '"1"',
+  __AA_STRIP_GUIDE_EVIDENCE_LOOM__: '"1"',
+  __AA_STRIP_GUIDE_CITATION_PROVENANCE__: '"1"',
+  __AA_STRIP_GUIDE_ATELIER_ORGANON__: '"1"',
+  __AA_STRIP_GUIDE_BLUEPRINT_STUDIO__: '"1"',
+  __AA_STRIP_GUIDE_VAULT_FLEET_SYNC__: '"1"',
+};
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import esbuild from "esbuild";
@@ -77,6 +92,7 @@ const bundled = [
 ].join("\n");
 
 const minified = esbuild.transformSync(bundled, {
+  define: AA_GUIDE_SLICE_DEFINES,
   loader: "js",
   target: "es2020",
   minify: true,

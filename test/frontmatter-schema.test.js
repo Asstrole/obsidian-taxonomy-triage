@@ -1,0 +1,168 @@
+const { describe, it, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PipelineCore = require("../src/core/pipeline-guide-core.js");
+const TriageCore = require("../src/core/triage-core.js");
+const CommandCenterCore = require("../src/core/command-center-core.js");
+
+function tryRequireSibling(relPath) {
+  const full = path.resolve(__dirname, relPath);
+  return fs.existsSync(full) ? require(full) : null;
+}
+
+const ConstellationCore = tryRequireSibling("../../obsidian-taxonomy-constellation/src/core/constellation-core.js");
+const ProvenanceCore = tryRequireSibling("../../obsidian-citation-provenance/src/core/provenance-core.js");
+const ZoteroSyncCore = tryRequireSibling("../../obsidian-taxonomy-zotero-sync/src/core/zotero-sync-core.js");
+
+describe("ADR-03 & ADR-04 — Frontmatter Property Liberty & Lazy Studio Guide Catalog", () => {
+  afterEach(() => {
+    PipelineCore.setActiveFrontmatterPropertyMap({ preset: "clean" });
+  });
+
+  it("emits clean human-readable YAML keys out of the box (zero tpt_/tct_ lock-in)", () => {
+    assert.equal(PipelineCore.APORIA_FRONTMATTER_FIELDS.length, 20);
+    assert.equal(PipelineCore.resolveFrontmatterKey("readingTier"), "reading_tier");
+    assert.equal(PipelineCore.resolveFrontmatterKey("cluster"), "cluster");
+    assert.equal(PipelineCore.resolveFrontmatterKey("auditStatus"), "audit_status");
+
+    const baseYaml = TriageCore.formatObsidianLiteratureBase({ scopeName: "Clean Matrix" });
+    assert.ok(baseYaml.includes("  reading_tier:"));
+    assert.ok(baseYaml.includes("  audit_status:"));
+    assert.ok(!baseYaml.includes("tpt_reading_tier"));
+
+    if (ProvenanceCore) {
+      const auditSummary = ProvenanceCore.buildAuditFrontmatterSummary(
+        { summary: { score: 94, unverified: 0 } },
+        { summary: { retracted: 0 } },
+        "2026-12-26"
+      );
+      assert.deepEqual(auditSummary, {
+        audit_status: "pass",
+        audit_score: 94,
+        audit_date: "2026-12-26",
+      });
+    }
+  });
+
+  it("honors user-customizable YAML keys and preset switching across L0 -> L4 cores", () => {
+    PipelineCore.setActiveFrontmatterPropertyMap({
+      keys: {
+        readingTier: "priority_tier",
+        cluster: "theme_group",
+        auditStatus: "citation_verified",
+        auditScore: "citation_score",
+      },
+    });
+    assert.equal(PipelineCore.resolveFrontmatterKey("readingTier"), "priority_tier");
+    assert.equal(PipelineCore.resolveFrontmatterKey("cluster"), "theme_group");
+
+    const triageBase = TriageCore.formatObsidianLiteratureBase({ scopeName: "Custom Triage" });
+    assert.ok(triageBase.includes("  priority_tier:"));
+    assert.ok(triageBase.includes("  citation_verified:"));
+
+    if (ConstellationCore) {
+      const customBase = ConstellationCore.exportObsidianBaseYAML({ scopeName: "Custom Vault" });
+      assert.ok(customBase.includes("  theme_group:"));
+      assert.ok(customBase.includes("  citation_verified:"));
+      assert.equal(ConstellationCore.nextMatrixFieldCycleValue("priority_tier", ""), "1_Full_Read");
+      assert.equal(ConstellationCore.nextMatrixFieldCycleValue("reading_tier", "1_Full_Read"), "2_Targeted_Skim");
+      assert.equal(ConstellationCore.nextMatrixFieldCycleValue("tpt_reading_tier", "3_Parked"), "");
+    }
+
+    if (ProvenanceCore) {
+      const customAudit = ProvenanceCore.buildAuditFrontmatterSummary(
+        { summary: { score: 88, unverified: 1 } },
+        null,
+        "2026-12-26"
+      );
+      assert.equal(customAudit.citation_verified, "warn");
+      assert.equal(customAudit.citation_score, 88);
+    }
+  });
+
+  it("preserves permanent dual-read fallback for legacy tpt_*/tct_* notes with zero migration required", () => {
+    const legacyFm = {
+      citekey: "adler2023",
+      tpt_reading_tier: "1_Full_Read",
+      tpt_verified_count: 9,
+      tpt_slots_used: 3,
+      tpt_lens_alignment: "91%",
+      tpt_visual_book: "[[Paper Visual Book.excalidraw.md]]",
+      tct_cluster: "C2",
+      tct_stance: "Supporting",
+      tct_audit: "pass",
+      tct_audit_score: 99,
+    };
+
+    assert.equal(PipelineCore.readFrontmatterField(legacyFm, "readingTier"), "1_Full_Read");
+    assert.equal(PipelineCore.readFrontmatterField(legacyFm, "cluster"), "C2");
+    assert.equal(PipelineCore.readFrontmatterField(legacyFm, "auditStatus"), "pass");
+
+    const bf = CommandCenterCore.deriveBackfillTriageFrontmatter("# Note\n", legacyFm);
+    assert.equal(bf.needsBackfill, false);
+
+    if (ZoteroSyncCore) {
+      const badges = ZoteroSyncCore.extractRowSuiteSignals({ frontmatter: legacyFm });
+      assert.equal(badges.triageLabel, "Full");
+      assert.equal(badges.hasVisualBook, true);
+      assert.equal(badges.provenanceTone, "is-ok");
+      assert.equal(badges.provenanceScore, 99);
+    }
+
+    if (ConstellationCore) {
+      const matrix = ConstellationCore.buildBasesSynthesisMatrixModel(
+        [{ filePath: "Lit/@adler2023.md", title: "Legacy Note", frontmatter: legacyFm, slotCounts: { "1": 2 } }],
+        { columnMode: "properties" }
+      );
+      assert.equal(matrix.rows[0].readingTier, "1_Full_Read");
+      assert.equal(matrix.rows[0].stance, "Supporting");
+      assert.equal(matrix.rows[0].auditHealth, "pass");
+      assert.equal(matrix.rows[0].cells.cluster.value, "C2");
+    }
+  });
+
+  it("surgically migrates YAML frontmatter keys while protecting body prose, sync zones, and Excalidraw canvases", () => {
+    const rawDoc = [
+      "---",
+      'title: "Test Paper"',
+      'tpt_reading_tier: "1_Full_Read"',
+      'tct_cluster: "Cluster A"',
+      "tct_audit: pass",
+      "---",
+      "",
+      "Body prose mentioning `tpt_reading_tier: untouched` and `tct_audit: untouched`.",
+      "<!-- TNT_SYNC_START -->",
+      "tct_cluster: inside sync zone untouched",
+      "<!-- TNT_SYNC_END -->",
+      "",
+    ].join("\n");
+
+    const res = PipelineCore.migrateMarkdownFrontmatterKeys(rawDoc, {
+      keys: { readingTier: "tier", cluster: "theme_group", auditStatus: "audit_status" },
+    });
+    assert.equal(res.changed, true);
+    assert.equal(res.renames.length, 3);
+    assert.ok(res.markdown.includes('tier: "1_Full_Read"'));
+    assert.ok(res.markdown.includes('theme_group: "Cluster A"'));
+    assert.ok(res.markdown.includes("audit_status: pass"));
+    assert.ok(res.markdown.includes("`tpt_reading_tier: untouched`"));
+    assert.ok(res.markdown.includes("tct_cluster: inside sync zone untouched"));
+
+    const canvasDoc = "---\nexcalidraw-plugin: parsed\ntpt_visual_book: true\n---\n# Visual Book\n";
+    const canvasRes = PipelineCore.migrateMarkdownFrontmatterKeys(canvasDoc);
+    assert.equal(canvasRes.changed, false);
+    assert.equal(canvasRes.markdown, canvasDoc);
+  });
+
+  it("exposes all 15 STUDIO_GUIDE_CATALOG keys via lazy getters and returns null for unknown guide IDs", () => {
+    const keys = Object.keys(PipelineCore.STUDIO_GUIDE_CATALOG);
+    assert.equal(keys.length, 15);
+    assert.equal(PipelineCore.getStudioGuideSpec("unknown-guide-xyz"), null);
+    for (const k of keys) {
+      const spec = PipelineCore.getStudioGuideSpec(k);
+      assert.ok(spec && Array.isArray(spec.tabs) && spec.tabs.length >= 1, `Valid guide spec for ${k}`);
+    }
+  });
+});

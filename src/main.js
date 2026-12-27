@@ -3640,7 +3640,7 @@ class BatchTriageModal extends Modal {
     matLbl.createSpan({ text: "🗂️ Matrix (.base/.csv) + PRISMA" });
 
     const fmLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(fmLbl, "Non-destructively upsert tpt_reading_tier, tpt_thesis, tpt_methods, tpt_findings_count, tpt_open_gaps & tpt_lens_alignment into note YAML frontmatter");
+    setObsTip(fmLbl, "Non-destructively upsert reading_tier, thesis, methods, findings_count, open_gaps & lens_alignment (customizable in YAML Property Map) into note YAML frontmatter");
     this.hydrateFmCb = fmLbl.createEl("input", { type: "checkbox" });
     this.hydrateFmCb.checked = this.plugin.settings.hydrateFrontmatter !== false;
     fmLbl.createSpan({ text: "🏷️ Hydrate Frontmatter" });
@@ -7728,7 +7728,7 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Hydrate note YAML frontmatter for Obsidian Bases")
-      .setDesc("Non-destructively upserts tpt_reading_tier, tpt_thesis, tpt_methods, tpt_findings_count, tpt_open_gaps, tpt_lens_alignment, and tpt_audit_health into triaged notes.")
+      .setDesc("Non-destructively upserts reading_tier, thesis, methods, findings_count, open_gaps, lens_alignment, and audit_status (customizable in YAML Property Map) into triaged notes.")
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.hydrateFrontmatter !== false).onChange(async (v) => {
           this.plugin.settings.hydrateFrontmatter = v;
@@ -9776,22 +9776,41 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return file;
   }
 
+  _fmKey(fieldId, fallbackKey) {
+    const pg = (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) || null;
+    if (pg && typeof pg.resolveFrontmatterKey === "function") return pg.resolveFrontmatterKey(fieldId);
+    return fallbackKey || fieldId;
+  }
+
+  _fmRead(fm, fieldId) {
+    if (!fm || typeof fm !== "object") return undefined;
+    const pg = (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) || null;
+    if (pg && typeof pg.readFrontmatterField === "function") return pg.readFrontmatterField(fm, fieldId);
+    return fm[fieldId];
+  }
+
   async hydrateNoteFrontmatter(file, matrixRow) {
     if (!(file instanceof TFile) || !matrixRow) return;
     const props = {
-      tpt_reading_tier: matrixRow.reading_tier,
-      tpt_thesis: matrixRow.thesis,
-      tpt_methods: matrixRow.methods,
-      tpt_findings_count: Number(matrixRow.findings_count || 0),
-      tpt_open_gaps: matrixRow.open_gaps,
-      tpt_lens_alignment: matrixRow.lens_alignment,
-      tpt_audit_health: matrixRow.audit_health,
+      [this._fmKey("readingTier", "reading_tier")]: matrixRow.reading_tier,
+      [this._fmKey("thesis", "thesis")]: matrixRow.thesis,
+      [this._fmKey("methods", "methods")]: matrixRow.methods,
+      [this._fmKey("findingsCount", "findings_count")]: Number(matrixRow.findings_count || 0),
+      [this._fmKey("openGaps", "open_gaps")]: matrixRow.open_gaps,
+      [this._fmKey("lensAlignment", "lens_alignment")]: matrixRow.lens_alignment,
+      [this._fmKey("auditStatus", "audit_status")]: matrixRow.audit_health,
     };
-    if (matrixRow.citekey) props.citekey = matrixRow.citekey;
+    if (matrixRow.citekey) props[this._fmKey("citekey", "citekey")] = matrixRow.citekey;
     if (matrixRow.year) props.year = matrixRow.year;
     if (Array.isArray(matrixRow.authors) && matrixRow.authors.length) props.authors = matrixRow.authors;
     else if (matrixRow.author) props.author = matrixRow.author;
-    await this.app.vault.process(file, (content) => TriageCore.upsertFrontmatterProperties(content, props));
+    const pg = (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) || null;
+    await this.app.vault.process(file, (content) => {
+      const migrated = pg && typeof pg.migrateMarkdownFrontmatterKeys === "function"
+        ? pg.migrateMarkdownFrontmatterKeys(content).markdown
+        : content;
+      return TriageCore.upsertFrontmatterProperties(migrated, props);
+    });
   }
 
   async saveLiteratureMatrixAndPrisma({ items = [], taxonomy = null, activeProfiles = null, scopeName = "Batch", theme = "dark" } = {}) {
@@ -15593,7 +15612,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const existing = typeof ws.getLeavesOfType === "function" ? ws.getLeavesOfType(VIEW_TYPE_RESEARCH_RADAR) : [];
     let leaf = existing.length ? existing[0] : null;
     const inspLeaf = this.findRightSidebarZoteroInspectorLeaf(ws);
-    const wantSplit = Boolean(inspLeaf && (!opts || opts.splitBelowZoteroInspector !== false));
+    const wantSplit = Boolean(inspLeaf && opts && opts.splitBelowZoteroInspector === true);
 
     if (wantSplit && typeof ws.createLeafBySplit === "function") {
       if (!leaf) {
@@ -15943,9 +15962,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const fm = this.app?.metadataCache?.getFileCache?.(file)?.frontmatter || null;
     if (
       fm &&
-      (fm.tpt_reading_tier ||
-        fm.tpt_verified_count !== undefined ||
-        fm.tpt_lens_alignment ||
+      (this._fmRead(fm, "readingTier") ||
+        this._fmRead(fm, "verifiedCount") !== undefined ||
+        this._fmRead(fm, "lensAlignment") ||
         fm.tpt_schema === "tpt-batch-report-v1")
     ) {
       return true;
@@ -16034,7 +16053,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : [];
       const tags = [...new Set([...fmTags, ...cacheTags])];
 
-      let citekey = String(fm.citekey || fm.citationKey || fm["citation-key"] || "").replace(/^@+/, "").trim();
+      let citekey = String(this._fmRead(fm, "citekey") || fm.citekey || fm.citationKey || fm["citation-key"] || "").replace(/^@+/, "").trim();
       if (!citekey && /^@[A-Za-z0-9_:-]+/.test(inspectFile.basename || "")) {
         citekey = inspectFile.basename.replace(/^@+/, "").split(/\s+/)[0];
       }
@@ -16042,8 +16061,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (!sourcePdfPath && typeof fm["source-pdf"] === "string") {
         sourcePdfPath = fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
-      if (!visualBookPath && typeof fm.tpt_visual_book === "string") {
-        visualBookPath = fm.tpt_visual_book.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+      const rawVbLink = this._fmRead(fm, "visualBook");
+      if (!visualBookPath && typeof rawVbLink === "string") {
+        visualBookPath = rawVbLink.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
       }
 
       const rawAuthors = fm.authors || fm.author || fm.creators || fm.creator;
@@ -16055,11 +16075,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const year = String(fm.year || fm.publication_year || fm.published || fm.date || "").trim();
       const publication = String(fm.publication || fm.journal || fm.venue || "").trim();
       const doi = String(fm.doi || "").trim();
-      const thesis = String(fm.tpt_thesis || "").trim();
-      const methods = String(fm.tpt_methods || "").trim();
-      const openGaps = String(fm.tpt_open_gaps || "").trim();
+      const thesis = String(this._fmRead(fm, "thesis") || "").trim();
+      const methods = String(this._fmRead(fm, "methods") || "").trim();
+      const openGaps = String(this._fmRead(fm, "openGaps") || "").trim();
       let abstractText = String(fm.abstract || "").trim();
-      let auditHealth = String(fm.tpt_audit_health || "").trim();
+      let auditHealth = String(this._fmRead(fm, "auditStatus") || "").trim();
 
       let slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
       let highlights = [];
@@ -16068,7 +16088,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       let hasSummaryMarkers = false;
       let hasAiMarkers = false;
       let triageOrigin = "none";
-      const zotKey = String(fm.zotero_key || fm["zotero-key"] || "").trim();
+      const zotKey = String(this._fmRead(fm, "zoteroKey") || fm.zotero_key || fm["zotero-key"] || "").trim();
       const zoteroGroupID = fm.zotero_group_id || fm["zotero-group-id"] || null;
       let zoteroUri = String(fm.zotero_uri || fm["zotero-uri"] || "").trim();
       if (!zoteroUri && zotKey && typeof CommandCenterCore.buildZoteroItemUri === "function") {
@@ -16142,14 +16162,15 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         } catch (_) {}
       }
 
-      const fmLenses = Array.isArray(fm.tpt_lens_alignment)
-        ? fm.tpt_lens_alignment.map((x) => String(x || "").trim()).filter(Boolean)
-        : typeof fm.tpt_lens_alignment === "string"
-        ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+      const rawLenses = this._fmRead(fm, "lensAlignment");
+      const fmLenses = Array.isArray(rawLenses)
+        ? rawLenses.map((x) => String(x || "").trim()).filter(Boolean)
+        : typeof rawLenses === "string"
+        ? rawLenses.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
         : [];
-      const readingTier = String(fm.tpt_reading_tier || "").trim();
+      const readingTier = String(this._fmRead(fm, "readingTier") || "").trim();
       const slotSum = Object.values(slotCounts).reduce((a, b) => a + b, 0);
-      const verifiedCount = Number(fm.tpt_verified_count || 0) || Math.max(slotSum, highlights.length);
+      const verifiedCount = Number(this._fmRead(fm, "verifiedCount") || 0) || Math.max(slotSum, highlights.length);
 
       parsedDoc = {
         id: inspectFile.path,
@@ -16741,9 +16762,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       seenPaths.add(f.path);
       const cache = this.app.metadataCache?.getFileCache?.(f) || null;
       const fm = cache?.frontmatter || null;
-      const hasPaperFm = Boolean(fm && (fm["zotero-key"] || fm.zotero_key || fm.citekey || fm.citationKey || fm["citation-key"]));
+      const hasPaperFm = Boolean(fm && (this._fmRead(fm, "zoteroKey") || this._fmRead(fm, "citekey") || fm["zotero-key"] || fm.zotero_key || fm.citekey || fm.citationKey || fm["citation-key"]));
       const isTriagedNote = Boolean(
-        (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
+        (fm && (this._fmRead(fm, "readingTier") || this._fmRead(fm, "lensAlignment") || fm.tpt_schema === "tpt-batch-report-v1")) ||
           (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
           /AI Taxonomy Summary$/i.test(f.basename || "") ||
           hasPaperFm
@@ -16779,7 +16800,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       try {
         const txt = await this.app.vault.cachedRead(f);
         const isActuallyAnnotated = Boolean(
-          (fm && (fm.tpt_reading_tier || fm.tpt_lens_alignment || fm.tpt_schema === "tpt-batch-report-v1")) ||
+          (fm && (this._fmRead(fm, "readingTier") || this._fmRead(fm, "lensAlignment") || fm.tpt_schema === "tpt-batch-report-v1")) ||
             (rptFolder && f.path.startsWith(`${rptFolder}/`) && /^(?:batch\s+)?triage\s+report/i.test(f.basename || "")) ||
             /AI Taxonomy Summary$/i.test(f.basename || "") ||
             /\[!zotflow-highlight-|\[!tnt-[1-9]|data-tnt-ai=|data-tnt-slot=|<mark\b[^>]*\bhl-|<span\b[^>]*\bstyle=["'][^"']*(?:background-color|(?:^|[\s;"'])color\s*:)|<u\b[^>]*\bstyle=["'][^"']*text-decoration-color\s*:/i.test(txt)
@@ -16813,7 +16834,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           if (h.slot === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: h.pageLabel || "", quote: h.text });
         }
 
-        const readingTier = String((fm && fm.tpt_reading_tier) || "");
+        const readingTier = String((fm && this._fmRead(fm, "readingTier")) || "");
         let tierBucket = 0;
         if (/tier\s*1|full\s*read/i.test(readingTier)) {
           tier1Count++;
@@ -16845,14 +16866,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         const dateMatch = /(20\d{2}-\d{2}-\d{2})/.exec(fmDate) || /(20\d{2}-\d{2}-\d{2})/.exec(f.basename || "");
         const dateISO = dateMatch ? dateMatch[1] : mtime > 0 ? new Date(mtime).toISOString().slice(0, 10) : "";
 
-        let auditHealth = String((fm && fm.tpt_audit_health) || "").trim();
+        let auditHealth = String((fm && this._fmRead(fm, "auditStatus")) || "").trim();
         if (!auditHealth) {
           const auditM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(txt);
           if (auditM) auditHealth = auditM[1];
         }
 
         const rawCitekey = String(
-          (fm && (fm.citekey || fm.citationKey || fm["citation-key"])) ||
+          (fm && (this._fmRead(fm, "citekey") || fm.citekey || fm.citationKey || fm["citation-key"])) ||
             (/^@[A-Za-z0-9_:-]+$/.test(f.basename || "") ? f.basename.slice(1) : "")
         )
           .replace(/^@+/, "")
@@ -16866,16 +16887,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           : typeof rawAuthors === "string" && rawAuthors.trim()
           ? rawAuthors.split(/;|(?:\s+and\s+)|&/i).map((a) => a.trim()).filter(Boolean)
           : [];
-        const thesis = String((fm && fm.tpt_thesis) || "").trim();
-        const methods = String((fm && fm.tpt_methods) || "").trim();
-        const openGaps = String((fm && fm.tpt_open_gaps) || "").trim();
+        const thesis = String((fm && this._fmRead(fm, "thesis")) || "").trim();
+        const methods = String((fm && this._fmRead(fm, "methods")) || "").trim();
+        const openGaps = String((fm && this._fmRead(fm, "openGaps")) || "").trim();
+        const rawSatLenses = fm ? this._fmRead(fm, "lensAlignment") : null;
         const fmLenses =
-          fm && Array.isArray(fm.tpt_lens_alignment)
-            ? fm.tpt_lens_alignment.map((x) => String(x || "").trim()).filter(Boolean)
-            : fm && typeof fm.tpt_lens_alignment === "string"
-            ? fm.tpt_lens_alignment.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
+          Array.isArray(rawSatLenses)
+            ? rawSatLenses.map((x) => String(x || "").trim()).filter(Boolean)
+            : typeof rawSatLenses === "string"
+            ? rawSatLenses.split(/[,;]+/).map((x) => x.trim()).filter(Boolean)
             : [];
-        const zoteroItemKey = String((fm && (fm.zotero_key || fm["zotero-key"])) || "").trim();
+        const zoteroItemKey = String((fm && (this._fmRead(fm, "zoteroKey") || fm.zotero_key || fm["zotero-key"])) || "").trim();
         const sourcePdfPath =
           fm && typeof fm["source-pdf"] === "string"
             ? fm["source-pdf"].replace(/^\[\[|\]\]$/g, "").split("|")[0].trim()
@@ -17093,7 +17115,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         pathLower.endsWith(".excalidraw.md") ||
         Boolean(
           fm &&
-            (fm.tpt_reading_tier ||
+            (this._fmRead(fm, "readingTier") ||
               fm.tpt_schema === "tpt-batch-report-v1" ||
               fm.qa_mode ||
               fm.cards_count !== undefined ||
@@ -17939,11 +17961,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const fm = cache?.frontmatter || {};
       const looksRelevant =
         Boolean(
-          fm.tpt_reading_tier ||
-            fm.tpt_verified_count !== undefined ||
+          this._fmRead(fm, "readingTier") ||
+            this._fmRead(fm, "verifiedCount") !== undefined ||
             fm["source-pdf"] ||
-            fm.citekey ||
-            fm["zotero-key"] ||
+            this._fmRead(fm, "citekey") ||
+            this._fmRead(fm, "zoteroKey") ||
             fm["zotero-group-id"]
         ) || /AI Taxonomy Summary$/i.test(f.basename || "");
       let content = "";
@@ -19672,8 +19694,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       // Restore thesis into frontmatter cleanly if full summary block was omitted/oversized
       await this.app.vault.process(file, (cur) =>
         TriageCore.upsertFrontmatterProperties(cur, {
-          tpt_thesis: target.thesis,
-          tpt_reading_tier: target.readingTier || "",
+          [this._fmKey("thesis", "thesis")]: target.thesis,
+          [this._fmKey("readingTier", "reading_tier")]: target.readingTier || "",
         })
       );
     }

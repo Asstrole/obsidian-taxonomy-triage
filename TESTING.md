@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Taxonomy Triage for Ob
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`144` passing unit and regression assertions across `7` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`149` passing unit and regression assertions across `8` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-triage.git
@@ -25,6 +25,7 @@ npm test
 - `test/battery03-wave2-regression.test.js`
 - `test/command-center.test.js`
 - `test/core.test.js`
+- `test/frontmatter-schema.test.js`
 - `test/plugin-load.test.js`
 - `test/visual-book.test.js`
 - `test/wave2-step08-regression.test.js`
