@@ -22,6 +22,7 @@ function createResearchRadarViewClass({
       const doc = new DOMParser().parseFromString(String(svgString), "image/svg+xml");
       const svgEl = doc && doc.documentElement;
       if (svgEl && svgEl.nodeName && svgEl.nodeName.toLowerCase() === "svg") {
+        if (typeof svgEl.removeAttribute === "function") svgEl.removeAttribute("aria-label");
         const ownerDoc = host.ownerDocument || (typeof document !== "undefined" ? document : null);
         if (ownerDoc && typeof ownerDoc.importNode === "function") {
           const imported = ownerDoc.importNode(svgEl, true);
