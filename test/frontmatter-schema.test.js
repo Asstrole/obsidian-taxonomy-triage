@@ -2,6 +2,7 @@ const { describe, it, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const Module = require("node:module");
 
 const PipelineCore = require("../src/core/pipeline-guide-core.js");
 const TriageCore = require("../src/core/triage-core.js");
@@ -163,6 +164,54 @@ describe("ADR-03 & ADR-04 — Frontmatter Property Liberty & Lazy Studio Guide C
     for (const k of keys) {
       const spec = PipelineCore.getStudioGuideSpec(k);
       assert.ok(spec && Array.isArray(spec.tabs) && spec.tabs.length >= 1, `Valid guide spec for ${k}`);
+    }
+  });
+
+  it("persists Bento-logo sidebar rollup state in aporia-ui-prefs.json and renders bespoke 76x46 YAML Schema Bento SVG", async () => {
+    const origLoad = Module._load;
+    const uiPath = require.resolve("../src/ui/pipeline-guide-ui.js");
+    delete require.cache[uiPath];
+    Module._load = function (req, parent, isMain) {
+      if (req === "obsidian") {
+        return {
+          Modal: class { constructor(app) { this.app = app; } open() {} close() {} },
+          Notice: class {},
+          Menu: class {},
+          setIcon() {},
+        };
+      }
+      return origLoad.apply(this, [req, parent, isMain]);
+    };
+    try {
+      const PipeUi = require("../src/ui/pipeline-guide-ui.js");
+      const svgDark = PipeUi.renderYamlSchemaBentoSVG("dark");
+      const svgLight = PipeUi.renderYamlSchemaBentoSVG("light");
+      assert.ok(svgDark.includes('viewBox="0 0 76 46"') && svgLight.includes('viewBox="0 0 76 46"'));
+      assert.notEqual(svgDark, svgLight);
+
+      let writtenJson = null;
+      const mockApp = {
+        vault: {
+          configDir: ".obsidian",
+          adapter: {
+            exists: async () => Boolean(writtenJson),
+            read: async () => writtenJson || "{}",
+            write: async (_p, txt) => { writtenJson = txt; },
+          },
+        },
+        workspace: { on: () => ({}), offref() {} },
+        plugins: { plugins: {} },
+      };
+      assert.equal(PipeUi.isSidebarRollupCollapsed(mockApp, "atelier-organon-view"), false);
+      await PipeUi.setSidebarRollupCollapsed(mockApp, "atelier-organon-view", true);
+      assert.equal(PipeUi.isSidebarRollupCollapsed(mockApp, "atelier-organon-view"), true);
+      const parsed = JSON.parse(writtenJson);
+      assert.equal(parsed.schema, "aa-ui-prefs-v1");
+      assert.equal(parsed.collapsedSidebars["atelier-organon-view"], true);
+      await PipeUi.setSidebarRollupCollapsed(mockApp, "atelier-organon-view", false);
+      assert.equal(PipeUi.isSidebarRollupCollapsed(mockApp, "atelier-organon-view"), false);
+    } finally {
+      Module._load = origLoad;
     }
   });
 });
