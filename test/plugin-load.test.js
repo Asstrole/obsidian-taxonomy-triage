@@ -2132,7 +2132,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(/(^|[^-])\.is-prismatic-shimmer\b/m.test(builtCss), false, "W2-FA-23: zero unscoped .is-prismatic-shimmer");
       assert.equal(/\.tpt-is-prismatic-shimmer\b/.test(builtCss), true, "W2-FA-23: scoped .tpt-is-prismatic-shimmer present");
       assert.equal(/Aporia Atelier Plugin/.test(builtSrc), true, "W2-FA-61: Aporia Atelier branding updated");
-      assert.equal(/Zotero 7(?:\u2013|\\u2013)10 Local API sync/.test(builtSrc), true, "W2-FA-79: Zotero 7–10 copy normalized");
+      assert.equal(/Zotero 7(?:\u2013|\\u2013)11 Local API sync/.test(builtSrc), true, "W2-FA-79: Zotero 7–11 copy normalized");
       assert.equal(/isTopmostPopoutModal/.test(builtSrc) && /isTopmostCcModal/.test(builtSrc) && /stopImmediatePropagation/.test(builtSrc), true, "W2-FA-34: stacked popout modal Escape guards present");
     } finally {
       Module._load = origLoad;

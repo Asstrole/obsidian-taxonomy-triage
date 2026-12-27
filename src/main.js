@@ -8783,7 +8783,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       })
     );
 
-    // Obsidian URI protocol handler for 1-click trigger from Zotero 7–10 Desktop
+    // Obsidian URI protocol handler for 1-click trigger from Zotero 7–11 Desktop
     if (typeof this.registerObsidianProtocolHandler === "function") {
       this.registerObsidianProtocolHandler("taxonomy-triage", async (params) => {
         await this.handleProtocolAction(params);
@@ -13254,7 +13254,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         } catch (dlErr) {
           if (/404/.test(String(dlErr?.message || ""))) {
             throw new Error(
-              "PDF file is not available in Zotero Desk, Zotero Cloud (404), or ZotFlow's IndexedDB cache. Run Taxonomy Triage directly inside Zotero 7–10 (works on all local PDFs), or copy the PDF into your vault."
+              "PDF file is not available in Zotero Desk, Zotero Cloud (404), or ZotFlow's IndexedDB cache. Run Taxonomy Triage directly inside Zotero 7–11 (works on all local PDFs), or copy the PDF into your vault."
             );
           }
           throw dlErr;
@@ -18491,7 +18491,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         version: zdPlugin?.manifest?.version || "",
         registered: regMap.has("taxonomy-zotero-sync"),
         bratSlug: "Asstrole/obsidian-taxonomy-zotero-sync",
-        description: "Zotero 7–10 Local API sync, in-tab PDF reader, Dual-PDF Split & Hygiene Sentinel",
+        description: "Zotero 7–11 Local API sync, in-tab PDF reader, Dual-PDF Split & Hygiene Sentinel",
         actions: zdPlugin
           ? [
               {
