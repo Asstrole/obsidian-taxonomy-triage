@@ -462,6 +462,24 @@ function createResearchRadarViewClass({
               sourcePluginName: "Browse Research Radar Papers",
             });
           }
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openStudioGuideModal === "function") {
+            const rbHelpBtn = brandRight.createEl("button", {
+              type: "button",
+              cls: "aa-guide-icon-btn is-compact",
+              attr: { "aria-label": "Open Research Radar Visual Guide" },
+            });
+            if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+              AporiaPipelineGuideUI.mountGuideQuestionIcon(rbHelpBtn, 13);
+            } else {
+              rbHelpBtn.textContent = "?";
+            }
+            setObsTip(rbHelpBtn, "Open Research Radar Visual Guide");
+            rbHelpBtn.addEventListener("click", () => {
+              AporiaPipelineGuideUI.openStudioGuideModal(this.app, "research-radar", {
+                sourceEl: rbHelpBtn,
+              });
+            });
+          }
           const aaSvg = [
             `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="22" height="22" role="img" aria-label="Aporia Atelier">`,
             `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${aaLight ? "#4F46E5" : "#6366F1"}" stroke-width="1.75" stroke-linecap="round"/>`,

@@ -411,6 +411,30 @@ function createCommandCenterViewClass(deps) {
         sourcePluginName: cleanTitle,
       });
     }
+    if (
+      !/Guide/i.test(cleanTitle) &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function"
+    ) {
+      const helpBtn = rightGroup.createEl("button", {
+        type: "button",
+        cls: "aa-guide-icon-btn is-compact",
+        attr: { "aria-label": `Open Taxonomy Triage & Pipeline Guide (${cleanTitle})` },
+      });
+      if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+        AporiaPipelineGuideUI.mountGuideQuestionIcon(helpBtn, 13);
+      } else {
+        helpBtn.textContent = "?";
+      }
+      setObsTip(helpBtn, `Open Research Pipeline & Command Center Guide (${cleanTitle})`);
+      helpBtn.addEventListener("click", () => {
+        if (modal.view && typeof modal.view.openQuickGuideModal === "function") {
+          modal.view.openQuickGuideModal(undefined, helpBtn);
+        } else {
+          AporiaPipelineGuideUI.openPipelineGuideModal(modal.app, "l2", helpBtn);
+        }
+      });
+    }
     appendAporiaAtelierMark(rightGroup, { label: emblemLabel || cleanTitle, sealOnly: true, theme, inModal: true });
     return head;
   }
@@ -913,6 +937,22 @@ function createCommandCenterViewClass(deps) {
             sourcePluginName: stripLeadingDialogEmoji(this.modalTitle),
           });
         }
+        if (typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function") {
+          const popHelpBtn = actions.createEl("button", {
+            type: "button",
+            cls: "aa-guide-icon-btn is-compact",
+            attr: { "aria-label": "Open Taxonomy Triage & Pipeline Guide" },
+          });
+          if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+            AporiaPipelineGuideUI.mountGuideQuestionIcon(popHelpBtn, 13);
+          } else {
+            popHelpBtn.textContent = "?";
+          }
+          setObsTip(popHelpBtn, "Open Research Pipeline & Authoring Guide");
+          popHelpBtn.addEventListener("click", () => {
+            AporiaPipelineGuideUI.openPipelineGuideModal(this.app, "l2", popHelpBtn);
+          });
+        }
       }
       appendAporiaAtelierMark(actions, { label: stripLeadingDialogEmoji(this.modalTitle), iconOnly: false, theme: popTheme, inModal: true });
 
@@ -987,6 +1027,26 @@ function createCommandCenterViewClass(deps) {
             compact: true,
             sourcePluginId: "taxonomy-pdf-triage",
             sourcePluginName: "Study Quick Peek",
+          });
+        }
+        if (typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function") {
+          const qpHelpBtn = head.createEl("button", {
+            type: "button",
+            cls: "aa-guide-icon-btn is-compact",
+            attr: { "aria-label": "Open Study Runs & Share Kit Guide" },
+          });
+          if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+            AporiaPipelineGuideUI.mountGuideQuestionIcon(qpHelpBtn, 13);
+          } else {
+            qpHelpBtn.textContent = "?";
+          }
+          setObsTip(qpHelpBtn, "Open Study Runs & Share Kit Guide");
+          qpHelpBtn.addEventListener("click", () => {
+            if (this.view && typeof this.view.openQuickGuideModal === "function") {
+              this.view.openQuickGuideModal("studies", qpHelpBtn);
+            } else {
+              AporiaPipelineGuideUI.openPipelineGuideModal(this.app, "l2", qpHelpBtn);
+            }
           });
         }
       }
@@ -3871,6 +3931,26 @@ function createCommandCenterViewClass(deps) {
               compact: true,
               sourcePluginId: "taxonomy-pdf-triage",
               sourcePluginName: "Authoring Studio",
+            });
+          }
+          if (typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function") {
+            const authHelpBtn = headBtns.createEl("button", {
+              type: "button",
+              cls: "aa-guide-icon-btn is-compact",
+              attr: { "aria-label": "Open Objective Authoring Studio Guide" },
+            });
+            if (typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
+              AporiaPipelineGuideUI.mountGuideQuestionIcon(authHelpBtn, 13);
+            } else {
+              authHelpBtn.textContent = "?";
+            }
+            setObsTip(authHelpBtn, "Open Research Objective Authoring Guide");
+            authHelpBtn.addEventListener("click", () => {
+              if (typeof this.openQuickGuideModal === "function") {
+                this.openQuickGuideModal("objectives", authHelpBtn);
+              } else {
+                AporiaPipelineGuideUI.openPipelineGuideModal(this.app, "l2", authHelpBtn);
+              }
             });
           }
         }

@@ -165,6 +165,20 @@ describe("ADR-03 & ADR-04 — Frontmatter Property Liberty & Lazy Studio Guide C
       const spec = PipelineCore.getStudioGuideSpec(k);
       assert.ok(spec && Array.isArray(spec.tabs) && spec.tabs.length >= 1, `Valid guide spec for ${k}`);
     }
+    const qsSpec = PipelineCore.getStudioGuideSpec("qualitative-studio");
+    assert.equal(qsSpec.tabs.length, 8);
+    assert.deepEqual(
+      qsSpec.tabs.map((t) => t.id),
+      ["codebook", "register-code", "refactor", "memos", "media", "analytics", "triangulation", "refiqda"]
+    );
+    const elSpec = PipelineCore.getStudioGuideSpec("evidence-loom");
+    assert.equal(elSpec.tabs.length, 6);
+    for (const alias of ["outline", "meters", "compiler", "gate", "rebuttal", "syntax"]) {
+      assert.ok(
+        elSpec.tabs.some((t) => t.id === alias || (Array.isArray(t.aliases) && t.aliases.includes(alias))),
+        `Evidence Loom guide resolves tab alias ${alias}`
+      );
+    }
   });
 
   it("persists Bento-logo sidebar rollup state in aporia-ui-prefs.json and renders bespoke 76x46 YAML Schema Bento SVG", async () => {
