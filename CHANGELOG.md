@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.1] - 2026-12-28
+
+- Smart-sorted L0-L5 Violet Orb status-bar & Orb suite menu, two-tone Violet/Cyan `APORIA ATELIER COMMAND CENTER` header, above-button `Apps ▾` tooltip, collapsed-sidebar `0px` ghost-scrollbar fix, zero-`:has()` 427x hover optimization, and 15/15 cross-bundle Visual Studio Guide registry.
+
 ## [1.33.0] - 2026-12-25
 
 - **9-Plugin Suite Health Strip, Custom Zotero Port Resolution, Fail-Closed Share Kit `.zip` IRB Scrubbing & Shared-Core Sync (`2026-12-26`):** Expanded the Settings Suite Health Strip across all `9` Obsidian companions, wired dynamic `getZoteroPort()` resolution from `Zotero Desk` settings across Command Center diagnostics, set full `Aporia Atelier Command Center` workspace title and non-wrapping Objective weight controls, synced zero-`Buffer` fail-closed IRB scrubbing across Share Kit `.zip` entries/filenames in `command-center-core.js` and `irb-shield-core.js`, and synced shared guide/header modules.

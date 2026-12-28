@@ -6191,7 +6191,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.33.0",
+        pluginVersion: this.plugin.manifest?.version || "1.33.1",
         provider: cfg.provider,
         model: cfg.model,
         mode,
@@ -15338,7 +15338,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "triage",
         label: "Triage",
         active: true,
-        version: this.manifest?.version || "1.33.0",
+        version: this.manifest?.version || "1.33.1",
         tooltip: "Taxonomy Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
       },
       {
@@ -15470,7 +15470,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy Triage",
         layer: 2,
-        version: this.manifest?.version || "1.33.0",
+        version: this.manifest?.version || "1.33.1",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -18991,7 +18991,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     peers.push({
       id: "taxonomy-pdf-triage",
       name: "Taxonomy Triage",
-      version: this.manifest?.version || "1.33.0",
+      version: this.manifest?.version || "1.33.1",
       installed: true,
       slots: activeTax.slots,
     });
@@ -19257,7 +19257,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         name: "Taxonomy Triage",
         layer: 2,
         installed: true,
-        version: this.manifest?.version || "1.33.0",
+        version: this.manifest?.version || "1.33.1",
         registered: regMap.has("taxonomy-pdf-triage"),
         bratSlug: "Asstrole/obsidian-taxonomy-triage",
         description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
