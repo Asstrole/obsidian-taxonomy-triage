@@ -275,4 +275,137 @@ describe("Battery 03 Wave 1 Regressions — Taxonomy Triage Share Kit & IRB Fail
     assert.equal(css.includes(":has("), false, "styles.css must preserve 0 :has( selectors");
     assert.equal(css.includes("!important"), false, "styles.css must preserve 0 !important declarations");
   });
+
+  it("Unified Obsidian Aporia Orb & Collapsed Sidebar Backfill: Click opens L0 -> L5 Suite Menu (+ Pipeline Architecture Guide), Shift+Click opens Command Center, and syncCollapsedSidebarsInDoc eliminates ghost scrollbars", () => {
+    const origLoad = Module._load;
+    class MockMenuItem {
+      constructor() {
+        this.title = "";
+        this.icon = "";
+        this.isLabel = false;
+        this.clickFn = null;
+        this.submenu = null;
+      }
+      setTitle(t) { this.title = String(t); return this; }
+      setIcon(ic) { this.icon = String(ic); return this; }
+      setIsLabel(v) { this.isLabel = Boolean(v); return this; }
+      setChecked() { return this; }
+      onClick(fn) { this.clickFn = fn; return this; }
+      setSubmenu() { this.submenu = new MockMenu({ isSubmenu: true }); return this.submenu; }
+    }
+    let lastOpenedMenu = null;
+    class MockMenu {
+      constructor(mOpts) {
+        this.items = [];
+        if (!mOpts || !mOpts.isSubmenu) lastOpenedMenu = this;
+      }
+      setUseNativeMenu() { return this; }
+      addItem(cb) {
+        const it = new MockMenuItem();
+        cb(it);
+        this.items.push(it);
+        return this;
+      }
+      addSeparator() { return this; }
+      showAtPosition() { this.shown = true; }
+      showAtMouseEvent() { this.shown = true; }
+      onHide() {}
+    }
+
+    Module._load = function (req, parent, isMain) {
+      if (req === "obsidian") {
+        return {
+          Modal: class {},
+          Notice: class {},
+          Menu: MockMenu,
+          Platform: { isMobileApp: false },
+          setIcon() {},
+        };
+      }
+      return origLoad.call(this, req, parent, isMain);
+    };
+
+    let guideUi;
+    try {
+      delete require.cache[require.resolve("../src/ui/pipeline-guide-ui.js")];
+      guideUi = require("../src/ui/pipeline-guide-ui.js");
+    } finally {
+      Module._load = origLoad;
+    }
+
+    let ccActivatedTab = null;
+    const mockApp = {
+      plugins: {
+        plugins: {
+          "taxonomy-pdf-triage": {
+            settings: { activeStudyPackId: "pack-1" },
+            activateCommandCenterView: (tab) => { ccActivatedTab = tab; },
+            getActiveStudySummaryMeta: () => ({
+              packName: "Phenomenology Pack",
+              allPacks: [{ id: "pack-1", name: "Phenomenology Pack", icon: "🪶" }],
+              objectiveCount: 4,
+              totalDrift: 0,
+            }),
+          },
+        },
+      },
+      commands: { commands: {} },
+    };
+
+    const mockDoc = { body: {} };
+    const orbEl = {
+      ownerDocument: mockDoc,
+      classList: { add() {}, remove() {} },
+      getBoundingClientRect: () => ({ left: 200, right: 226, top: 24, bottom: 50, width: 26, height: 26 }),
+      closest: (sel) => (sel.includes("data-aa-tone") ? { getAttribute: () => "organon" } : null),
+    };
+
+    // 1. Normal Click -> opens Smart-Sorted L0 -> L5 Suite Menu including [MAP] Pipeline Architecture Guide
+    guideUi.handleAporiaOrbActivation(mockApp, orbEl, { shiftKey: false, clientX: 210, clientY: 36 });
+    assert.ok(lastOpenedMenu && lastOpenedMenu.shown, "normal Click on any Aporia Orb must open the Suite Menu");
+    const titles = lastOpenedMenu.items.filter((i) => !i.isLabel).map((i) => i.title);
+    assert.ok(titles.some((t) => t.startsWith("[MAP] Pipeline Architecture Guide")), "Orb menu must include [MAP] Pipeline Architecture Guide");
+    assert.ok(titles.some((t) => t.startsWith("[L0–L5] Study Chronicle")), "Orb menu must include [L0-L5] Study Chronicle");
+    assert.ok(titles.some((t) => t.startsWith("[L5] Atelier Organon")), "Orb menu must include L0..L5 pipeline apps");
+    assert.equal(ccActivatedTab, null, "normal Click must not jump straight to Command Center");
+    guideUi.dismissActiveWorkspaceMenu(mockDoc, mockApp);
+
+    // 2. Shift+Click -> jumps straight to Aporia Atelier Command Center
+    const shiftRes = guideUi.handleAporiaOrbActivation(mockApp, orbEl, { shiftKey: true });
+    assert.equal(shiftRes, "command-center");
+    assert.equal(ccActivatedTab, "cockpit", "Shift+Click on any Aporia Orb must open Command Center");
+
+    // 3. Collapsed Sidebar Backfill -> syncCollapsedSidebarsInDoc restores .aa-card-sidebar-collapsed & .aa-leaf-sidebar-collapsed
+    const mkClassSet = (init = []) => {
+      const s = new Set(init);
+      return {
+        contains: (c) => s.has(c),
+        add: (c) => s.add(c),
+        remove: (c) => s.delete(c),
+        toggle: (c, f) => (f ? s.add(c) : s.delete(c)),
+        _set: s,
+      };
+    };
+    const vc = { nodeType: 1, scrollTop: 42, classList: mkClassSet(["view-content"]) };
+    const cardHost = { nodeType: 1, parentElement: vc, classList: mkClassSet(["aa-uhead-host-card"]) };
+    const leafContent = { nodeType: 1, classList: mkClassSet(["workspace-leaf-content"]) };
+    const uhead = {
+      isConnected: true,
+      parentElement: cardHost,
+      classList: mkClassSet(["aa-uhead", "is-sidebar", "is-sidebar-collapsed"]),
+      closest: (sel) => {
+        if (sel === ".aa-uhead-host-card") return cardHost;
+        if (sel === ".workspace-leaf-content") return leafContent;
+        if (sel === ".view-content") return vc;
+        return null;
+      },
+    };
+    guideUi.syncCollapsedSidebarsInDoc({
+      querySelectorAll: () => [uhead],
+    });
+    assert.equal(cardHost.classList.contains("aa-card-sidebar-collapsed"), true);
+    assert.equal(leafContent.classList.contains("aa-leaf-sidebar-collapsed"), true);
+    assert.equal(cardHost.classList.contains("aa-uhead-branch"), true);
+    assert.equal(vc.scrollTop, 0, "collapsed sidebar view-content scrollTop must reset to 0");
+  });
 });

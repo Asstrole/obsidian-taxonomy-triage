@@ -15700,6 +15700,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this._statusBarEl = el;
       el.addEventListener?.("click", (ev) => {
         ev?.stopPropagation?.();
+        if (ev && ev.shiftKey) {
+          this.dismissStatusBarStudyMenu();
+          this.activateCommandCenterView("cockpit");
+          return;
+        }
         this.openStatusBarStudyMenu(ev);
       });
       this.refreshStatusBarStudySwitcher();
@@ -15877,7 +15882,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       el.toggleClass?.("is-drifted", meta.totalDrift > 0);
       setObsTip(
         el,
-        `Active Study Chronicle: ${studyName || "Primary Research Study"} · Study Pack: ${meta.packName} · ${meta.objectiveCount} Objective(s) · ${driftTxt}\nClick to launch L0–L5 Aporia Atelier Suite apps, Study Chronicle, or switch Study Packs`
+        `Active Study Chronicle: ${studyName || "Primary Research Study"} · Study Pack: ${meta.packName} · ${meta.objectiveCount} Objective(s) · ${driftTxt}\nClick for L0–L5 Aporia Atelier Suite menu · Shift+Click for Command Center`
       );
     } catch (_) {}
   }
