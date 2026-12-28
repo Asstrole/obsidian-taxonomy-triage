@@ -15777,6 +15777,62 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     };
   }
 
+  createAporiaStatusOrbSvgEl(doc, size = 14) {
+    if (!doc || typeof doc.createElementNS !== "function") return null;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 28 28");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "tpt-status-orb-svg");
+
+    const ring = doc.createElementNS(ns, "path");
+    ring.setAttribute("d", "M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2");
+    ring.setAttribute("fill", "none");
+    ring.setAttribute("stroke", "var(--tpt-orb-ring, #6366F1)");
+    ring.setAttribute("stroke-width", "1.9");
+    ring.setAttribute("stroke-linecap", "round");
+    svg.appendChild(ring);
+
+    const spark = doc.createElementNS(ns, "circle");
+    spark.setAttribute("cx", "22.3");
+    spark.setAttribute("cy", "5.7");
+    spark.setAttribute("r", "1.65");
+    spark.setAttribute("fill", "var(--tpt-orb-spark, #A78BFA)");
+    svg.appendChild(spark);
+
+    const apex = doc.createElementNS(ns, "path");
+    apex.setAttribute("d", "M 8.6 20.4 L 14 7.0 L 19.4 20.4");
+    apex.setAttribute("fill", "none");
+    apex.setAttribute("stroke", "var(--tpt-orb-apex, #8B5CF6)");
+    apex.setAttribute("stroke-width", "2.05");
+    apex.setAttribute("stroke-linecap", "round");
+    apex.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(apex);
+
+    const bar = doc.createElementNS(ns, "line");
+    bar.setAttribute("x1", "10.6");
+    bar.setAttribute("y1", "15.8");
+    bar.setAttribute("x2", "17.4");
+    bar.setAttribute("y2", "15.8");
+    bar.setAttribute("stroke", "var(--tpt-orb-bar, #7C3AED)");
+    bar.setAttribute("stroke-width", "1.55");
+    bar.setAttribute("stroke-linecap", "round");
+    svg.appendChild(bar);
+
+    const node = doc.createElementNS(ns, "circle");
+    node.setAttribute("cx", "14");
+    node.setAttribute("cy", "15.8");
+    node.setAttribute("r", "1.8");
+    node.setAttribute("fill", "var(--tpt-orb-bar, #7C3AED)");
+    node.setAttribute("stroke", "var(--tpt-orb-node-stroke, #C4B5FD)");
+    node.setAttribute("stroke-width", "0.95");
+    svg.appendChild(node);
+
+    return svg;
+  }
+
   refreshStatusBarStudySwitcher() {
     const el = this._statusBarEl;
     if (!el) return;
@@ -15799,9 +15855,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const doc = el.ownerDocument;
       if (doc && typeof doc.createElement === "function" && typeof el.appendChild === "function") {
         while (el.firstChild) el.removeChild(el.firstChild);
-        if (typeof setIcon === "function") {
-          const icoEl = doc.createElement("span");
-          icoEl.className = "tpt-status-pill-ico";
+        const icoEl = doc.createElement("span");
+        icoEl.className = "tpt-status-pill-ico is-aporia-orb";
+        const orbSvg = this.createAporiaStatusOrbSvgEl(doc, 14);
+        if (orbSvg) {
+          icoEl.appendChild(orbSvg);
+          el.appendChild(icoEl);
+        } else if (typeof setIcon === "function") {
           setIcon(icoEl, "sliders-horizontal");
           el.appendChild(icoEl);
         }
@@ -16232,13 +16292,27 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       menu.dom.classList.add("tpt-study-status-menu");
     }
 
-    const addSectionKicker = (kickerText) => {
+    const addSectionKicker = (kickerText, kickerOpts) => {
+      const ko = kickerOpts && typeof kickerOpts === "object" ? kickerOpts : {};
       menu.addItem((item) => {
         if (typeof item.setIsLabel === "function") {
           item.setTitle(kickerText);
           item.setIsLabel(true);
           if (item.dom && item.dom.classList) {
             item.dom.classList.add("tpt-smenu-kicker");
+            if (ko.withOrb) item.dom.classList.add("has-orb");
+          }
+          if (ko.withOrb && item.titleEl && item.titleEl.ownerDocument && typeof item.titleEl.ownerDocument.createElement === "function") {
+            const kDoc = item.titleEl.ownerDocument;
+            while (item.titleEl.firstChild) item.titleEl.removeChild(item.titleEl.firstChild);
+            const wrap = kDoc.createElement("span");
+            wrap.className = "tpt-smenu-kicker-row";
+            const orb = this.createAporiaStatusOrbSvgEl(kDoc, 13.5);
+            if (orb) wrap.appendChild(orb);
+            const txt = kDoc.createElement("span");
+            txt.textContent = kickerText;
+            wrap.appendChild(txt);
+            item.titleEl.appendChild(wrap);
           }
         } else if (item.dom && item.dom.style) {
           item.dom.style.display = "none";
@@ -16258,7 +16332,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     })();
 
     // ── Section 1: Active Study, Packs & Pipeline Architecture ──
-    if (canRenderSectionLabels) addSectionKicker("ACTIVE STUDY & ORCHESTRATION");
+    if (canRenderSectionLabels) addSectionKicker("ACTIVE STUDY & ORCHESTRATION", { withOrb: true });
 
     menu.addItem((item) => {
       this.decorateStatusBarMenuRow(item, {

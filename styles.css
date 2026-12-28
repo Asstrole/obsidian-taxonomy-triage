@@ -4201,6 +4201,11 @@ body.theme-light .tpt-cc-svg-stage {
 
 /* ── Pillar 5 (v1.18.0): Right-Sidebar Research Radar, Status Pill & Folder Banner ── */
 .tpt-status-pill {
+  --tpt-orb-ring: #6366f1;
+  --tpt-orb-spark: #a78bfa;
+  --tpt-orb-apex: #8b5cf6;
+  --tpt-orb-bar: #7c3aed;
+  --tpt-orb-node-stroke: #c4b5fd;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -4211,16 +4216,36 @@ body.theme-light .tpt-cc-svg-stage {
   cursor: pointer;
 }
 
+body.theme-light .tpt-status-pill {
+  --tpt-orb-ring: #4f46e5;
+  --tpt-orb-spark: #7c3aed;
+  --tpt-orb-apex: #6d28d9;
+  --tpt-orb-bar: #5b21b6;
+  --tpt-orb-node-stroke: #ddd6fe;
+}
+
 .tpt-status-pill-ico {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.86;
+  flex: 0 0 auto;
+  opacity: 0.96;
 }
 
 .tpt-status-pill-ico svg {
-  width: 12.5px;
-  height: 12.5px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px rgba(139, 92, 246, 0.28));
+  transition: transform 110ms ease, filter 110ms ease;
+}
+
+.tpt-status-pill:hover .tpt-status-pill-ico svg {
+  filter: drop-shadow(0 0 5px rgba(167, 139, 250, 0.55));
+}
+
+body.theme-light .tpt-status-pill-ico svg {
+  filter: none;
 }
 
 .tpt-status-pill.is-drifted {
@@ -4229,6 +4254,11 @@ body.theme-light .tpt-cc-svg-stage {
 
 /* ── Smart-Sorted L0 -> L5 Aporia Atelier Status-Bar Menu & Level Micro-Pills ── */
 .menu.tpt-study-status-menu {
+  --tpt-orb-ring: #6366f1;
+  --tpt-orb-spark: #a78bfa;
+  --tpt-orb-apex: #8b5cf6;
+  --tpt-orb-bar: #7c3aed;
+  --tpt-orb-node-stroke: #c4b5fd;
   min-width: 348px;
   max-width: 424px;
   padding: 6px;
@@ -4239,6 +4269,11 @@ body.theme-light .tpt-cc-svg-stage {
 }
 
 body.theme-light .menu.tpt-study-status-menu {
+  --tpt-orb-ring: #4f46e5;
+  --tpt-orb-spark: #7c3aed;
+  --tpt-orb-apex: #6d28d9;
+  --tpt-orb-bar: #5b21b6;
+  --tpt-orb-node-stroke: #ddd6fe;
   border-color: rgba(109, 40, 217, 0.24);
   background: #ffffff;
   box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
@@ -4266,6 +4301,19 @@ body.theme-light .menu.tpt-study-status-menu .menu-separator {
   letter-spacing: 0.075em;
   text-transform: uppercase;
   color: #8b9bb4;
+  pointer-events: none;
+}
+
+.menu.tpt-study-status-menu .tpt-smenu-kicker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5.5px;
+}
+
+.menu.tpt-study-status-menu .tpt-smenu-kicker-row .tpt-status-orb-svg {
+  width: 13.5px;
+  height: 13.5px;
+  flex: 0 0 13.5px;
   pointer-events: none;
 }
 
