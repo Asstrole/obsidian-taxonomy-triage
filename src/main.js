@@ -15674,6 +15674,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return view;
   }
 
+  resolveChronicleRuntime() {
+    try {
+      if (typeof AporiaPipelineGuideUI !== "undefined" && AporiaPipelineGuideUI) {
+        if (typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+          return AporiaPipelineGuideUI.getObsidianChronicleRuntime(this.app);
+        }
+        if (typeof AporiaPipelineGuideUI.getChronicleRuntime === "function") {
+          return AporiaPipelineGuideUI.getChronicleRuntime(this.app);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   setupStatusBarStudySwitcher() {
     this._activeStatusBarMenuRec = null;
     this._suppressStatusBarMenuUntil = 0;
@@ -15690,15 +15704,17 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       this.refreshStatusBarStudySwitcher();
       try {
-        const rt =
-          typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getChronicleRuntime === "function"
-            ? AporiaPipelineGuideUI.getChronicleRuntime(this.app)
-            : null;
+        const rt = this.resolveChronicleRuntime();
         if (rt && typeof rt.subscribe === "function") {
           const unsub = rt.subscribe(() => this.refreshStatusBarStudySwitcher());
           if (typeof this.register === "function" && typeof unsub === "function") {
             this.register(unsub);
           }
+        }
+        if (rt && typeof rt.ensureLoaded === "function") {
+          Promise.resolve(rt.ensureLoaded())
+            .then(() => this.refreshStatusBarStudySwitcher())
+            .catch(() => {});
         }
       } catch (_) {}
     } catch (_) {}
@@ -15722,6 +15738,9 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     this._activeStatusBarMenuRec = null;
     if (typeof rec.cleanup === "function") {
       try { rec.cleanup(); } catch (_) {}
+    }
+    if (rec.menu && typeof rec.menu.closeSubmenu === "function") {
+      try { rec.menu.closeSubmenu(); } catch (_) {}
     }
     if (rec.menu && typeof rec.menu.hide === "function") {
       try { rec.menu.hide(); } catch (_) {}
@@ -15765,10 +15784,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       const meta = this.getActiveStudySummaryMeta();
       let studyName = "";
       try {
-        const rt =
-          typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getChronicleRuntime === "function"
-            ? AporiaPipelineGuideUI.getChronicleRuntime(this.app)
-            : null;
+        const rt = this.resolveChronicleRuntime();
         const activeChron = rt && typeof rt.getActiveChronicle === "function" ? rt.getActiveChronicle() : null;
         if (activeChron && activeChron.studyName) studyName = String(activeChron.studyName).trim();
       } catch (_) {}
@@ -15779,13 +15795,29 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         : "Workspace";
       const shortPack = meta.packName.length > 18 ? `${meta.packName.slice(0, 17)}…` : meta.packName;
       const driftTxt = meta.totalDrift === 0 ? "0 Drift" : `${meta.totalDrift} Drift`;
-      const label = `🎛️ Study: ${shortStudy} · Pack: ${shortPack} · ${meta.objectiveCount} Obj · ${driftTxt}`;
-      if (typeof el.setText === "function") el.setText(label);
-      else el.textContent = label;
+      const textBody = `Study: ${shortStudy} · Pack: ${shortPack} · ${meta.objectiveCount} Obj · ${driftTxt}`;
+      const doc = el.ownerDocument;
+      if (doc && typeof doc.createElement === "function" && typeof el.appendChild === "function") {
+        while (el.firstChild) el.removeChild(el.firstChild);
+        if (typeof setIcon === "function") {
+          const icoEl = doc.createElement("span");
+          icoEl.className = "tpt-status-pill-ico";
+          setIcon(icoEl, "sliders-horizontal");
+          el.appendChild(icoEl);
+        }
+        const txtEl = doc.createElement("span");
+        txtEl.className = "tpt-status-pill-txt";
+        txtEl.textContent = textBody;
+        el.appendChild(txtEl);
+      } else if (typeof el.setText === "function") {
+        el.setText(textBody);
+      } else {
+        el.textContent = textBody;
+      }
       el.toggleClass?.("is-drifted", meta.totalDrift > 0);
       setObsTip(
         el,
-        `Active Study Chronicle: ${studyName || "Primary Research Study"} · Study Pack: ${meta.packName} · ${meta.objectiveCount} Objective(s) · ${driftTxt}\nClick to switch Study Pack or open Command Center / Study Chronicle / Research Radar`
+        `Active Study Chronicle: ${studyName || "Primary Research Study"} · Study Pack: ${meta.packName} · ${meta.objectiveCount} Objective(s) · ${driftTxt}\nClick to launch L0–L5 Aporia Atelier Suite apps, Study Chronicle, or switch Study Packs`
       );
     } catch (_) {}
   }
@@ -15795,6 +15827,360 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (view && typeof view.openStudyChronicleGuideModal === "function") {
       view.openStudyChronicleGuideModal(initialTab, sourceEl);
     }
+  }
+
+  getStatusBarSuitePipelineSpecs() {
+    return [
+      {
+        id: "zotero-desk",
+        levelCode: "L0",
+        sortOrder: 0,
+        chronCode: "L0",
+        stageId: "l0",
+        tone: "l0",
+        icon: "library",
+        label: "Zotero Desk",
+        role: "Library & Loupe",
+        pluginId: "taxonomy-zotero-sync",
+        viewTypes: ["taxonomy-zotero-sync-cc", "taxonomy-zotero-sync-view"],
+        commandId: "taxonomy-zotero-sync:open-command-center",
+        openMethod: "openCommandCenter",
+        openArg: "sync",
+      },
+      {
+        id: "library-sentinel",
+        levelCode: "L0",
+        sortOrder: 1,
+        chronCode: "L0",
+        stageId: "l0",
+        tone: "sentinel",
+        icon: "shield",
+        label: "Library Sentinel",
+        role: "Hygiene Sidebar",
+        pluginId: "taxonomy-zotero-sync",
+        rightSidebarTarget: "library-sentinel",
+        viewTypes: ["taxonomy-zotero-sync-sentinel", "taxonomy-zotero-sync-sentinel-sidebar"],
+        commandId: "taxonomy-zotero-sync:open-sentinel-sidebar",
+        openMethod: "openSentinelSidebar",
+      },
+      {
+        id: "taxonomy-notetaker",
+        levelCode: "L1",
+        sortOrder: 2,
+        chronCode: "L1",
+        stageId: "l1",
+        tone: "l1",
+        icon: "highlighter",
+        label: "Taxonomy Note-Taker",
+        role: "9-Slot Palette",
+        pluginId: "taxonomy-notetaker",
+        viewTypes: [],
+        commandId: "taxonomy-notetaker:taxonomy-quick-start-guide",
+      },
+      {
+        id: "qualitative-studio",
+        levelCode: "L1.5",
+        sortOrder: 3,
+        chronCode: "L1.5",
+        stageId: "l15",
+        tone: "l15",
+        icon: "tags",
+        label: "Qualitative Studio",
+        role: "CAQDAS & Codes",
+        pluginId: "qualitative-studio",
+        viewTypes: ["qualitative-studio-workspace", "qualitative-studio-view", "qualitative-studio"],
+        commandId: "qualitative-studio:open-qualitative-studio",
+        openMethod: "activateView",
+      },
+      {
+        id: "command-center",
+        levelCode: "L2",
+        sortOrder: 4,
+        chronCode: "L2",
+        stageId: "l2",
+        tone: "l2",
+        icon: "layout-dashboard",
+        label: "Command Center",
+        role: "9-Tab Hub",
+        pluginId: "taxonomy-pdf-triage",
+        viewTypes: [VIEW_TYPE_COMMAND_CENTER, "tpt-command-center"],
+      },
+      {
+        id: "taxonomy-triage-studio",
+        levelCode: "L2",
+        sortOrder: 5,
+        chronCode: "L2",
+        stageId: "l2",
+        tone: "l2",
+        icon: "wand-2",
+        label: "Taxonomy Triage",
+        role: "Analyze PDFs…",
+        pluginId: "taxonomy-pdf-triage",
+        viewTypes: [],
+      },
+      {
+        id: "research-radar",
+        levelCode: "L2",
+        sortOrder: 6,
+        chronCode: "L2",
+        stageId: "l2",
+        tone: "radar",
+        icon: "radar",
+        label: "Research Radar",
+        role: "Right Sidebar",
+        pluginId: "taxonomy-pdf-triage",
+        rightSidebarTarget: "research-radar",
+        viewTypes: [VIEW_TYPE_RESEARCH_RADAR, "tpt-research-radar"],
+      },
+      {
+        id: "taxonomy-constellation",
+        levelCode: "L3",
+        sortOrder: 7,
+        chronCode: "L3",
+        stageId: "l3",
+        tone: "l3",
+        icon: "sparkles",
+        label: "Taxonomy Constellation",
+        role: "Epistemic Graph",
+        pluginId: "taxonomy-constellation",
+        viewTypes: ["taxonomy-constellation-view", "taxonomy-constellation"],
+        commandId: "taxonomy-constellation:open-constellation",
+        openMethod: "activateView",
+      },
+      {
+        id: "synthesis-matrix",
+        levelCode: "L3",
+        sortOrder: 8,
+        chronCode: "L3",
+        stageId: "l3",
+        tone: "l3",
+        icon: "table-2",
+        label: "Synthesis Matrix",
+        role: ".base Table",
+        pluginId: "taxonomy-constellation",
+        viewTypes: [],
+        openMethod: "openOrCreateSynthesisMatrixBase",
+      },
+      {
+        id: "evidence-loom",
+        levelCode: "L3.5",
+        sortOrder: 9,
+        chronCode: "L3.5",
+        stageId: "l35",
+        tone: "l35",
+        icon: "layers",
+        label: "Evidence Loom",
+        role: "Manuscript & R&R",
+        pluginId: "evidence-loom",
+        viewTypes: ["evidence-loom-workspace", "evidence-loom-view", "evidence-loom"],
+        commandId: "evidence-loom:open-evidence-loom",
+        openMethod: "activateView",
+      },
+      {
+        id: "citation-provenance",
+        levelCode: "L4",
+        sortOrder: 10,
+        chronCode: "L4",
+        stageId: "l4",
+        tone: "l4",
+        icon: "shield-check",
+        label: "Citation Provenance",
+        role: "Audit Sidebar",
+        pluginId: "citation-provenance",
+        rightSidebarTarget: "citation-provenance",
+        viewTypes: ["citation-provenance-audit", "citation-provenance"],
+        commandId: "citation-provenance:open-sidebar",
+        openMethod: "activateView",
+      },
+      {
+        id: "atelier-organon",
+        levelCode: "L5",
+        sortOrder: 11,
+        chronCode: "L5",
+        stageId: "l5-ai",
+        tone: "l5",
+        icon: "compass",
+        label: "Atelier Organon",
+        role: "AI Workbench",
+        pluginId: "atelier-organon",
+        viewTypes: ["atelier-organon-workbench", "atelier-organon-view", "atelier-organon"],
+        commandId: "atelier-organon:open-workbench",
+        openMethod: "activateWorkbench",
+        altMethod: "activateView",
+      },
+      {
+        id: "vault-fleet-sync",
+        levelCode: "L5",
+        sortOrder: 12,
+        chronCode: "L5",
+        stageId: "l5-fleet",
+        tone: "fleet",
+        icon: "folder-sync",
+        label: "Vault Fleet Sync",
+        role: "Multi-Vault",
+        pluginId: "vault-fleet-sync",
+        viewTypes: ["vault-fleet-matrix-view", "vault-fleet-matrix", "vault-fleet-sync"],
+        commandId: "vault-fleet-sync:open-fleet-matrix",
+        openMethod: "activateMatrixView",
+      },
+    ];
+  }
+
+  launchStatusBarSuiteSpec(spec, anchorEl, ev) {
+    if (!spec) return;
+    const app = this.app;
+    const plugins = (app && app.plugins && app.plugins.plugins) || {};
+    const cmds = (app && app.commands && app.commands.commands) || {};
+    const isSelf = spec.pluginId === "taxonomy-pdf-triage";
+    const inst = isSelf ? this : plugins[spec.pluginId];
+
+    if (!inst && !(spec.commandId && cmds[spec.commandId])) {
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function") {
+        AporiaPipelineGuideUI.openPipelineGuideModal(app, spec.stageId || "l0", anchorEl, spec.stageId || "overview");
+      } else {
+        new Notice(`${spec.levelCode} · ${spec.label} is not currently enabled in this vault.`);
+      }
+      return;
+    }
+
+    const isRightSide = Boolean(spec.rightSidebarTarget);
+    const canStack =
+      isRightSide &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.captureSidebarStackPreState === "function" &&
+      typeof AporiaPipelineGuideUI.finalizeSidebarCompanionPlacement === "function";
+    const preState = canStack ? AporiaPipelineGuideUI.captureSidebarStackPreState(app) : null;
+
+    let res;
+    if (spec.id === "command-center") {
+      res = this.activateCommandCenterView("objectives");
+    } else if (spec.id === "research-radar") {
+      res = this.activateResearchRadarView();
+    } else if (spec.id === "taxonomy-triage-studio") {
+      const activeFile = app?.workspace?.getActiveFile?.();
+      if (activeFile && String(activeFile.extension || "").toLowerCase() === "pdf") {
+        res = this.runActiveAnalysis();
+      } else {
+        const pdfs = typeof this.collectAllVaultPdfs === "function" ? this.collectAllVaultPdfs() : [];
+        if (pdfs.length > 0 && typeof this.openBatchTriageModal === "function") {
+          this.openBatchTriageModal(pdfs, `Batch Analyze Vault PDFs (${pdfs.length} PDF${pdfs.length === 1 ? "" : "s"})`);
+        } else if (typeof this.openVaultPdfPicker === "function") {
+          this.openVaultPdfPicker();
+        }
+      }
+    } else if (spec.id === "taxonomy-notetaker") {
+      const hasEd = typeof inst?.getActiveEditorAnyView === "function" ? Boolean(inst.getActiveEditorAnyView()) : false;
+      if (hasEd && cmds["taxonomy-notetaker:taxonomy-open-floating-palette"] && typeof app?.commands?.executeCommandById === "function") {
+        app.commands.executeCommandById("taxonomy-notetaker:taxonomy-open-floating-palette");
+      } else if (inst && typeof inst.openQuickStartGuide === "function") {
+        res = inst.openQuickStartGuide(anchorEl);
+      } else if (inst && typeof inst.openQuickStartModal === "function") {
+        res = inst.openQuickStartModal(anchorEl);
+      } else if (spec.commandId && cmds[spec.commandId] && typeof app?.commands?.executeCommandById === "function") {
+        app.commands.executeCommandById(spec.commandId);
+      }
+    } else if (spec.id === "synthesis-matrix") {
+      if (inst && typeof inst.openOrCreateSynthesisMatrixBase === "function") {
+        res = inst.openOrCreateSynthesisMatrixBase();
+      } else {
+        const baseFile = app?.vault?.getAbstractFileByPath?.("_Constellation_Exports/Synthesis_Matrix.base");
+        if (baseFile && app?.workspace?.getLeaf) {
+          res = app.workspace.getLeaf("tab").openFile(baseFile);
+        } else if (inst && typeof inst.activateView === "function") {
+          res = inst.activateView(anchorEl);
+        }
+      }
+    } else if (inst && spec.openMethod && typeof inst[spec.openMethod] === "function") {
+      res = spec.openArg !== undefined ? inst[spec.openMethod](spec.openArg, undefined, anchorEl) : inst[spec.openMethod](anchorEl);
+    } else if (inst && spec.altMethod && typeof inst[spec.altMethod] === "function") {
+      res = inst[spec.altMethod](anchorEl);
+    } else if (spec.commandId && cmds[spec.commandId] && typeof app?.commands?.executeCommandById === "function") {
+      app.commands.executeCommandById(spec.commandId);
+    }
+
+    Promise.resolve(res)
+      .then(() => {
+        if (canStack) {
+          const itemDef = { target: spec.rightSidebarTarget, viewTypes: spec.viewTypes || [] };
+          AporiaPipelineGuideUI.finalizeSidebarCompanionPlacement(app, itemDef, ev, preState);
+          if (typeof AporiaPipelineGuideUI.scheduleInWin === "function") {
+            AporiaPipelineGuideUI.scheduleInWin(
+              anchorEl,
+              () => AporiaPipelineGuideUI.finalizeSidebarCompanionPlacement(app, itemDef, ev, preState),
+              36
+            );
+          }
+        } else if (Array.isArray(spec.viewTypes) && spec.viewTypes.length && typeof app?.workspace?.getLeavesOfType === "function") {
+          for (let i = 0; i < spec.viewTypes.length; i++) {
+            const leaves = app.workspace.getLeavesOfType(spec.viewTypes[i]) || [];
+            const leafWin = leaves[0]?.view?.containerEl?.ownerDocument?.defaultView;
+            if (leafWin && typeof leafWin.focus === "function") {
+              try { leafWin.focus(); } catch (_) {}
+              break;
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  decorateStatusBarMenuRow(item, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const pillCode = String(o.pill || "").trim();
+    const label = String(o.label || "").trim();
+    const role = String(o.role || "").trim();
+    const plain = pillCode
+      ? `[${pillCode}] ${label}${role ? ` — ${role}` : ""}`
+      : `${label}${role ? ` — ${role}` : ""}`;
+    if (typeof item.setTitle === "function") item.setTitle(plain);
+    if (o.icon && typeof item.setIcon === "function") item.setIcon(o.icon);
+
+    const titleEl = item && item.titleEl;
+    const doc = titleEl && titleEl.ownerDocument;
+    if (!titleEl || !doc || typeof doc.createElement !== "function") return;
+
+    if (item.dom && item.dom.classList) {
+      item.dom.classList.add("tpt-smenu-item");
+      if (o.tone) item.dom.setAttribute("data-lvl-tone", o.tone);
+      if (o.inactive) item.dom.classList.add("is-companion-inactive");
+      if (o.drifted) item.dom.classList.add("is-drifted");
+    }
+
+    while (titleEl.firstChild) titleEl.removeChild(titleEl.firstChild);
+    const row = doc.createElement("span");
+    row.className = "tpt-smenu-row";
+
+    if (pillCode) {
+      const pill = doc.createElement("span");
+      pill.className = `tpt-smenu-lvl-pill${o.widePill ? " is-wide" : ""}`;
+      if (o.tone) pill.setAttribute("data-lvl-tone", o.tone);
+      pill.textContent = pillCode;
+      row.appendChild(pill);
+    }
+
+    const nameEl = doc.createElement("span");
+    nameEl.className = "tpt-smenu-name";
+    nameEl.textContent = label;
+    row.appendChild(nameEl);
+
+    if (role || o.ledLight) {
+      const metaWrap = doc.createElement("span");
+      metaWrap.className = "tpt-smenu-meta";
+      if (o.ledLight === "green" || o.ledLight === "orange") {
+        const led = doc.createElement("span");
+        led.className = `tpt-smenu-led is-${o.ledLight}`;
+        metaWrap.appendChild(led);
+      }
+      if (role) {
+        const roleEl = doc.createElement("span");
+        roleEl.className = `tpt-smenu-role${o.drifted ? " is-drifted" : ""}`;
+        roleEl.textContent = role;
+        metaWrap.appendChild(roleEl);
+      }
+      row.appendChild(metaWrap);
+    }
+
+    titleEl.appendChild(row);
   }
 
   openStatusBarStudyMenu(ev) {
@@ -15810,27 +16196,221 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.dismissStatusBarStudyMenu();
       return;
     }
+    const anchorEl = this._statusBarEl || (ev && (ev.currentTarget || ev.target)) || null;
+    const hostDoc = (anchorEl && anchorEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    const hostWin = (hostDoc && hostDoc.defaultView) || (typeof window !== "undefined" ? window : null);
+
     const meta = this.getActiveStudySummaryMeta();
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const cmds = (this.app && this.app.commands && this.app.commands.commands) || {};
+
+    let studyName = "";
+    let traffic = null;
+    try {
+      const rt = this.resolveChronicleRuntime();
+      const activeChron = rt && typeof rt.getActiveChronicle === "function" ? rt.getActiveChronicle() : null;
+      if (activeChron && activeChron.studyName) studyName = String(activeChron.studyName).trim();
+      if (rt && typeof rt.getTrafficLights === "function") {
+        traffic = rt.getTrafficLights(activeChron);
+      }
+    } catch (_) {}
+
+    const shortStudy = studyName
+      ? studyName.length > 20
+        ? `${studyName.slice(0, 19)}…`
+        : studyName
+      : "Workspace";
+    const shortPack = meta.packName.length > 18 ? `${meta.packName.slice(0, 17)}…` : meta.packName;
+    const recordedStages = traffic ? (traffic.greenCount || 0) + (traffic.orangeCount || 0) : 0;
+    const chronLed = traffic && traffic.orangeCount > 0 ? "orange" : recordedStages > 0 ? "green" : "";
+
     const menu = new Menu();
+    if (typeof menu.setUseNativeMenu === "function") {
+      try { menu.setUseNativeMenu(false); } catch (_) {}
+    }
+    if (menu.dom && menu.dom.classList) {
+      menu.dom.classList.add("tpt-study-status-menu");
+    }
+
+    const addSectionKicker = (kickerText) => {
+      menu.addItem((item) => {
+        if (typeof item.setIsLabel === "function") {
+          item.setTitle(kickerText);
+          item.setIsLabel(true);
+          if (item.dom && item.dom.classList) {
+            item.dom.classList.add("tpt-smenu-kicker");
+          }
+        } else if (item.dom && item.dom.style) {
+          item.dom.style.display = "none";
+        }
+      });
+    };
+
+    const canRenderSectionLabels = (() => {
+      let ok = false;
+      try {
+        const probe = new Menu();
+        probe.addItem((it) => {
+          ok = typeof it.setIsLabel === "function";
+        });
+      } catch (_) {}
+      return ok;
+    })();
+
+    // ── Section 1: Active Study, Packs & Pipeline Architecture ──
+    if (canRenderSectionLabels) addSectionKicker("ACTIVE STUDY & ORCHESTRATION");
+
     menu.addItem((item) => {
-      item
-        .setTitle("🎛️ Open Aporia Atelier Command Center")
-        .setIcon("sliders-horizontal")
-        .onClick(() => this.activateCommandCenterView("objectives"));
+      this.decorateStatusBarMenuRow(item, {
+        pill: "L0–L5",
+        widePill: true,
+        tone: "chronicle",
+        icon: "scroll-text",
+        label: "Study Chronicle",
+        role: `${shortStudy} · ${recordedStages}/8`,
+        ledLight: chronLed,
+      });
+      item.onClick(() => this.activateCommandCenterView("chronicle"));
     });
-    menu.addItem((item) => {
-      item
-        .setTitle("📜 Open Study Chronicle (L0–L5)")
-        .setIcon("scroll-text")
-        .onClick(() => this.activateCommandCenterView("chronicle"));
-    });
-    menu.addItem((item) => {
-      item
-        .setTitle("📡 Open Research Radar (Right Sidebar)")
-        .setIcon("radar")
-        .onClick(() => this.activateResearchRadarView());
-    });
+
+    let attachedPackSubmenu = false;
     if (meta.allPacks.length) {
+      menu.addItem((item) => {
+        const packRole = `${meta.objectiveCount} Obj${meta.totalDrift > 0 ? ` · ${meta.totalDrift} Drift` : ""}`;
+        this.decorateStatusBarMenuRow(item, {
+          pill: "PACK",
+          widePill: true,
+          tone: "pack",
+          icon: "package",
+          label: `Study Pack: ${shortPack}`,
+          role: packRole,
+          drifted: meta.totalDrift > 0,
+        });
+        if (typeof item.setSubmenu === "function") {
+          const sub = item.setSubmenu();
+          if (sub) {
+            attachedPackSubmenu = true;
+            if (sub.dom && sub.dom.classList) {
+              sub.dom.classList.add("tpt-study-status-menu", "is-pack-submenu");
+            }
+            sub.addItem((subItem) => {
+              this.decorateStatusBarMenuRow(subItem, {
+                pill: "L2",
+                tone: "l2",
+                icon: "sliders-horizontal",
+                label: "Manage Study Packs & Objectives…",
+                role: "Command Center",
+              });
+              subItem.onClick(() => this.activateCommandCenterView("packs"));
+            });
+            if (typeof sub.addSeparator === "function") sub.addSeparator();
+            for (const pack of meta.allPacks.slice(0, 12)) {
+              const isCur = Boolean(this.settings?.activeStudyPackId && this.settings.activeStudyPackId === pack.id);
+              sub.addItem((pItem) => {
+                pItem.setTitle(`${isCur && typeof pItem.setChecked !== "function" ? "✓ " : ""}${pack.icon || "📦"} ${pack.name}`);
+                if (typeof pItem.setChecked === "function") pItem.setChecked(isCur);
+                pItem.onClick(async () => {
+                  await this.installStudyPack(pack, "full");
+                  new Notice(`Armed Study Pack “${pack.name}” (previous workspace snapshotted).`);
+                });
+              });
+            }
+          }
+        }
+        if (!attachedPackSubmenu) {
+          item.onClick(() => this.activateCommandCenterView("packs"));
+        }
+      });
+    }
+
+    menu.addItem((item) => {
+      this.decorateStatusBarMenuRow(item, {
+        pill: "MAP",
+        widePill: true,
+        tone: "guide",
+        icon: "git-merge",
+        label: "Pipeline Architecture Guide",
+        role: "L0 → L5 Flow",
+      });
+      item.onClick(() => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openPipelineGuideModal === "function") {
+          AporiaPipelineGuideUI.openPipelineGuideModal(this.app, "l0", anchorEl, "overview");
+        } else {
+          this.activateCommandCenterView("chronicle");
+        }
+      });
+    });
+
+    // ── Section 2: Smart-Sorted L0 → L5 Research Pipeline ──
+    menu.addSeparator();
+    if (canRenderSectionLabels) addSectionKicker("RESEARCH PIPELINE (L0 → L5)");
+
+    const sortedSpecs = this.getStatusBarSuitePipelineSpecs()
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    for (let i = 0; i < sortedSpecs.length; i++) {
+      const spec = sortedSpecs[i];
+      const isSelf = spec.pluginId === "taxonomy-pdf-triage";
+      const isAvailable = Boolean(isSelf || plugins[spec.pluginId] || (spec.commandId && cmds[spec.commandId]));
+      const stEntry = traffic && traffic.byLevel ? traffic.byLevel[spec.chronCode] : null;
+      const stageLed = isAvailable && stEntry && (stEntry.light === "green" || stEntry.light === "orange") ? stEntry.light : "";
+      menu.addItem((item) => {
+        this.decorateStatusBarMenuRow(item, {
+          pill: spec.levelCode,
+          tone: spec.tone,
+          icon: spec.icon,
+          label: spec.label,
+          role: isAvailable ? spec.role : "Guide ↗",
+          ledLight: stageLed,
+          inactive: !isAvailable,
+        });
+        item.onClick((clickEv) => this.launchStatusBarSuiteSpec(spec, anchorEl, clickEv || ev));
+      });
+    }
+
+    // ── Section 3: Vault Schema & Suite Diagnostics ──
+    menu.addSeparator();
+    if (canRenderSectionLabels) addSectionKicker("SCHEMA & SUITE DIAGNOSTICS");
+
+    menu.addItem((item) => {
+      this.decorateStatusBarMenuRow(item, {
+        pill: "YAML",
+        widePill: true,
+        tone: "yaml",
+        icon: "sliders-horizontal",
+        label: "YAML Property Map",
+        role: "Frontmatter Keys",
+      });
+      item.onClick(() => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openFrontmatterSchemaModal === "function") {
+          AporiaPipelineGuideUI.openFrontmatterSchemaModal(this.app, { sourceEl: anchorEl, targetDoc: hostDoc });
+        } else {
+          this.activateCommandCenterView("cockpit");
+        }
+      });
+    });
+
+    menu.addItem((item) => {
+      this.decorateStatusBarMenuRow(item, {
+        pill: "F4",
+        tone: "doctor",
+        icon: "stethoscope",
+        label: "Organon Suite Doctor",
+        role: "Health & Cart",
+      });
+      item.onClick(() => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openSuiteDoctorOrFallback === "function") {
+          AporiaPipelineGuideUI.openSuiteDoctorOrFallback(this.app, {
+            targetDoc: hostDoc,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Taxonomy Triage",
+          });
+        }
+      });
+    });
+
+    if (!attachedPackSubmenu && meta.allPacks.length) {
       menu.addSeparator();
       for (const pack of meta.allPacks.slice(0, 12)) {
         const isCur = Boolean(this.settings?.activeStudyPackId && this.settings.activeStudyPackId === pack.id);
@@ -15839,14 +16419,11 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             .setTitle(`${isCur ? "✓ " : ""}${pack.icon || "📦"} ${pack.name}`)
             .onClick(async () => {
               await this.installStudyPack(pack, "full");
-              new Notice(`📦 Armed Study Pack “${pack.name}” (previous workspace snapshotted).`);
+              new Notice(`Armed Study Pack “${pack.name}” (previous workspace snapshotted).`);
             });
         });
       }
     }
-    const anchorEl = this._statusBarEl || (ev && (ev.currentTarget || ev.target)) || null;
-    const hostDoc = (anchorEl && anchorEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
-    const hostWin = (hostDoc && hostDoc.defaultView) || (typeof window !== "undefined" ? window : null);
 
     if (hostWin && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.syncActiveWindowForTarget === "function") {
       AporiaPipelineGuideUI.syncActiveWindowForTarget(hostWin);
