@@ -1,6 +1,6 @@
 {
   "name": "obsidian-taxonomy-triage",
-  "version": "1.33.4",
+  "version": "1.33.5",
   "description": "Optional AI first pass & batch queue for PDFs & Markdown: verbatim taxonomy highlights, visual summary cards, Excalidraw & PDF Visual Books, and scholarly synthesis workbench. Offline mode or BYOK.",
   "main": "main.js",
   "repository": {

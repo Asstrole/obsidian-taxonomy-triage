@@ -2222,6 +2222,20 @@ function createCommandCenterViewClass(deps) {
       this.selectedAssetIds = new Set(
         plugin && plugin._sharedCartStagedAssetIds ? [...plugin._sharedCartStagedAssetIds] : []
       );
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function") {
+        try {
+          const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app || plugin?.app);
+          if (uStore && Array.isArray(uStore.items)) {
+            if (plugin && !plugin._sharedCartStagedAssetIds) plugin._sharedCartStagedAssetIds = new Set();
+            for (const uIt of uStore.items) {
+              if (uIt && uIt.path) {
+                this.selectedAssetIds.add(uIt.path);
+                if (plugin?._sharedCartStagedAssetIds) plugin._sharedCartStagedAssetIds.add(uIt.path);
+              }
+            }
+          }
+        } catch (_) {}
+      }
       this.expandedStudyRuns = new Set();
       this.shareCart = CommandCenterCore.createDefaultShareKitCart({
         stagedAssetIds: [...this.selectedAssetIds],
@@ -2479,7 +2493,7 @@ function createCommandCenterViewClass(deps) {
       });
     }
 
-    stageAssets(ids, { skipRender = false } = {}) {
+    stageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
       const list = (Array.isArray(ids) ? ids : [ids])
         .map((x) => String(x || "").trim())
         .filter((x) => Boolean(x) && !(typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(x)));
@@ -2489,23 +2503,56 @@ function createCommandCenterViewClass(deps) {
         if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.add(id);
       }
       this.shareCart = CommandCenterCore.stageAssetsInCart(this.shareCart, list);
+      if (
+        !skipUniversalSync &&
+        list.length > 0 &&
+        !(this.plugin && this.plugin._syncingUniversalShareCart) &&
+        typeof AporiaPipelineGuideUI !== "undefined" &&
+        typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function"
+      ) {
+        void AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app || this.plugin?.app, list, {
+          _fromTriageSync: true,
+          silent: true,
+        });
+      }
       if (!skipRender) this.render();
     }
 
-    unstageAssets(ids, { skipRender = false } = {}) {
+    unstageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
       const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || "").trim()).filter(Boolean);
       for (const id of list) {
         this.selectedAssetIds.delete(id);
         if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.delete(id);
       }
       this.shareCart = CommandCenterCore.unstageAssetsFromCart(this.shareCart, list);
+      if (
+        !skipUniversalSync &&
+        list.length > 0 &&
+        !(this.plugin && this.plugin._syncingUniversalShareCart) &&
+        typeof AporiaPipelineGuideUI !== "undefined" &&
+        typeof AporiaPipelineGuideUI.unstageUniversalShareKitAssets === "function"
+      ) {
+        AporiaPipelineGuideUI.unstageUniversalShareKitAssets(this.app || this.plugin?.app, list, {
+          _fromTriageSync: true,
+        });
+      }
       if (!skipRender) this.render();
     }
 
-    clearStagedAssets({ skipRender = false } = {}) {
+    clearStagedAssets({ skipRender = false, skipUniversalSync = false } = {}) {
       this.selectedAssetIds.clear();
       if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.clear();
       this.shareCart = Object.assign({}, this.shareCart, { stagedAssetIds: [] });
+      if (
+        !skipUniversalSync &&
+        !(this.plugin && this.plugin._syncingUniversalShareCart) &&
+        typeof AporiaPipelineGuideUI !== "undefined" &&
+        typeof AporiaPipelineGuideUI.clearUniversalShareKitCart === "function"
+      ) {
+        AporiaPipelineGuideUI.clearUniversalShareKitCart(this.app || this.plugin?.app, {
+          _fromTriageSync: true,
+        });
+      }
       if (!skipRender) this.render();
     }
 

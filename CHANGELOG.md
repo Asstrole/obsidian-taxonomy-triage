@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.5] - 2026-12-29
+
+- **Universal 2-Compartment `[🛒]` Atelier Cart Drawer (`🎁 Colleague Share Kit` | `📸 Diagnostic Snaps`):** Upgraded the top-right `[🛒 N]` header cart across all 17 UI plugins into a dual-compartment visual workbench with strict egress isolation, emerald-cyan Share Kit pulse cues, inline SVG/snippet previews, `👁️ Visual Peek` lightbox, pure-JS `.zip` export (`00_SHARE_KIT_MANIFEST.md`), fail-closed `IRB Shield` path & schema blocking, standalone cold-start operation without `Taxonomy Triage`, and bidirectional `Command Center → Share Kit` sync.
+
 ## [1.33.4] - 2026-12-29
 
 - Expanded Command Center Cockpit, Pipeline Guide, and Suite Doctor to the full 18-repository suite (`9` Obsidian + `8` Zotero `7–11` add-ons including `Zotero Qualitative Studio` `L1.5` and `Zotero Evidence Loom` `L3.5` + `Aporia Atelier MCP`), retired redundant sidebar `[Apps ▾]` chips, added `.mod-top` frameless window-controls clearance, universal right-sidebar expand/collapse toggles, and calibrated Aporia Violet scrollbars.

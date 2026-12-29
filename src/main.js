@@ -6191,7 +6191,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.33.4",
+        pluginVersion: this.plugin.manifest?.version || "1.33.5",
         provider: cfg.provider,
         model: cfg.model,
         mode,
@@ -15344,7 +15344,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "triage",
         label: "Triage",
         active: true,
-        version: this.manifest?.version || "1.33.4",
+        version: this.manifest?.version || "1.33.5",
         tooltip: "Taxonomy Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
       },
       {
@@ -15476,7 +15476,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy Triage",
         layer: 2,
-        version: this.manifest?.version || "1.33.4",
+        version: this.manifest?.version || "1.33.5",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -17667,28 +17667,58 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     };
   }
 
-  async stageAssetsInShareKit(paths, { openShareStudio = false, openDrawer = false, sourceLabel = "", silent = false } = {}) {
-    const shouldOpenShare = Boolean(openShareStudio || openDrawer);
-    const rawList = Array.isArray(paths) ? paths : [paths];
+  async stageAssetsInShareKit(paths, { openShareStudio = false, openShareKit = false, openDrawer = false, sourceLabel = "", silent = false } = {}) {
+    const shouldOpenShare = Boolean(openShareStudio || openShareKit || openDrawer);
+    const rawList = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
+    if (!rawList.length) return { ok: false, stagedPaths: [], totalStagedCount: 0 };
+
     const cleanPaths = [
       ...new Set(
         rawList
-          .map((p) => normalizePath(String(p || "").trim()))
+          .map((p) => {
+            if (typeof p === "string") return normalizePath(p.trim());
+            if (p && typeof p === "object" && (p.path || p.filePath)) return normalizePath(String(p.path || p.filePath).trim());
+            return "";
+          })
           .filter((p) => Boolean(p) && !(typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(p)))
       ),
     ];
-    if (!cleanPaths.length) return { ok: false, stagedPaths: [], totalStagedCount: 0 };
+
+    let universalTotal = 0;
+    let universalStagedIds = [];
+    if (
+      !this._syncingUniversalShareCart &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function" &&
+      this.app
+    ) {
+      try {
+        const uRes = await AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app, rawList, {
+          _fromTriageSync: true,
+          sourceLabel,
+          silent: true,
+        });
+        if (uRes && uRes.ok) {
+          universalTotal = Number(uRes.totalStagedCount) || 0;
+          universalStagedIds = Array.isArray(uRes.stagedPaths) ? uRes.stagedPaths : [];
+        }
+      } catch (_) {}
+    }
+
+    if (!cleanPaths.length && !universalStagedIds.length) {
+      return { ok: false, stagedPaths: [], totalStagedCount: 0 };
+    }
     if (!this._sharedCartStagedAssetIds) this._sharedCartStagedAssetIds = new Set();
     for (const p of cleanPaths) this._sharedCartStagedAssetIds.add(p);
 
-    const scanRes = await this.scanVaultResearchAssets().catch(() => null);
+    const scanRes = cleanPaths.length ? await this.scanVaultResearchAssets().catch(() => null) : null;
     const scannedAssets = Array.isArray(scanRes)
       ? scanRes
       : scanRes && Array.isArray(scanRes.assets)
       ? scanRes.assets
       : [];
 
-    let totalStagedCount = this._sharedCartStagedAssetIds.size;
+    let totalStagedCount = Math.max(this._sharedCartStagedAssetIds.size, universalTotal);
     const leaves = this.app?.workspace?.getLeavesOfType
       ? this.app.workspace.getLeavesOfType(VIEW_TYPE_COMMAND_CENTER)
       : [];
@@ -17699,24 +17729,30 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         view.researchAssets = scannedAssets;
         if (typeof view.recomputeTriageAnalytics === "function") view.recomputeTriageAnalytics();
       }
-      view.stageAssets(cleanPaths);
+      if (cleanPaths.length) {
+        view.stageAssets(cleanPaths, { skipUniversalSync: true });
+      }
       if (view.shareCart) {
-        totalStagedCount = CommandCenterCore.countShareKitCartItems(view.shareCart, {
-          assets: view.researchAssets || scannedAssets,
-        }).totalStagedCount;
+        totalStagedCount = Math.max(
+          totalStagedCount,
+          CommandCenterCore.countShareKitCartItems(view.shareCart, {
+            assets: view.researchAssets || scannedAssets,
+          }).totalStagedCount
+        );
       }
     }
 
     if (shouldOpenShare && typeof this.openCommandCenter === "function") {
       await this.openCommandCenter("share");
     }
+    const reportedPaths = cleanPaths.length ? cleanPaths : universalStagedIds;
     if (!silent) {
-      const leafNames = cleanPaths.map((p) => p.split("/").pop() || p);
+      const leafNames = reportedPaths.map((p) => String(p).split("/").pop() || String(p));
       const summary = leafNames.length === 1 ? leafNames[0] : `${leafNames.length} file(s)`;
       const prefix = sourceLabel ? `${sourceLabel}: ` : "";
       new Notice(`🎁 ${prefix}Added ${summary} to Share Kit Cart (${totalStagedCount} staged).`);
     }
-    return { ok: true, stagedPaths: cleanPaths, totalStagedCount };
+    return { ok: true, stagedPaths: reportedPaths, totalStagedCount };
   }
 
   getConfiguredAssetFolders() {
@@ -19021,7 +19057,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     peers.push({
       id: "taxonomy-pdf-triage",
       name: "Taxonomy Triage",
-      version: this.manifest?.version || "1.33.4",
+      version: this.manifest?.version || "1.33.5",
       installed: true,
       slots: activeTax.slots,
     });
@@ -19287,7 +19323,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         name: "Taxonomy Triage",
         layer: 2,
         installed: true,
-        version: this.manifest?.version || "1.33.4",
+        version: this.manifest?.version || "1.33.5",
         registered: regMap.has("taxonomy-pdf-triage"),
         bratSlug: "Asstrole/obsidian-taxonomy-triage",
         description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
