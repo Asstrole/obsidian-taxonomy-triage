@@ -1176,6 +1176,7 @@ function createResearchRadarViewClass({
       if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.renderUnifiedHeader === "function") {
         const uhead = AporiaPipelineGuideUI.renderUnifiedHeader(head, this.app, {
           variant: "sidebar",
+          navView: this,
           extraClass: "tpt-radar-head-brand",
           logoClass: "tpt-radar-logo-host",
           titleClass: "tpt-radar-title-txt",
@@ -1216,6 +1217,14 @@ function createResearchRadarViewClass({
         subByline.classList?.add?.("is-clickable");
         setObsTip(subByline, packTip);
         subByline.addEventListener?.("click", (ev) => {
+          const colRoot = head.querySelector?.(".aa-uhead.is-sidebar");
+          if (colRoot && typeof colRoot.__aaIsSidebarCollapsed === "function" && colRoot.__aaIsSidebarCollapsed()) {
+            ev?.stopPropagation?.();
+            if (typeof colRoot.__aaSetSidebarCollapsed === "function") {
+              colRoot.__aaSetSidebarCollapsed(false, true);
+            }
+            return;
+          }
           ev?.stopPropagation?.();
           this.plugin?.activateCommandCenterView?.("objectives");
         });

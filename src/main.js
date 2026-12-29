@@ -15677,6 +15677,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     } else if (targetFile instanceof TFile && view && typeof view.setTargetFile === "function") {
       view.setTargetFile(targetFile);
     }
+    if (
+      leaf &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.forceExpandRightSidebarLeaf === "function"
+    ) {
+      AporiaPipelineGuideUI.forceExpandRightSidebarLeaf(this.app, leaf, {
+        target: "research-radar",
+        viewTypes: [VIEW_TYPE_RESEARCH_RADAR, "tpt-research-radar"],
+      });
+    }
     return view;
   }
 
@@ -16115,6 +16125,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     }
 
     const isRightSide = Boolean(spec.rightSidebarTarget);
+    if (
+      isRightSide &&
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.toggleOrPrepareRightSidebarCompanion === "function"
+    ) {
+      const tog = AporiaPipelineGuideUI.toggleOrPrepareRightSidebarCompanion(
+        app,
+        { target: spec.rightSidebarTarget, viewTypes: spec.viewTypes || [] },
+        ev
+      );
+      if (tog && tog.action === "collapsed") {
+        return;
+      }
+    }
     const canStack =
       isRightSide &&
       typeof AporiaPipelineGuideUI !== "undefined" &&
