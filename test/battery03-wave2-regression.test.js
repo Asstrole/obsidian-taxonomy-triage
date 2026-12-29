@@ -281,3 +281,182 @@ describe("Battery 03 Wave 2 — IRB Shield Core & Export Hardening (FA-02, FA-11
     assert.match(mainSrc, /⬇ \.xpi Release/);
   });
 });
+
+describe("Unified Header Path-Chip Explorer Reveal — Every-Click Flash-Circle Spotlight", () => {
+  function makeMockExplorerDom() {
+    const bodyChildren = [];
+    const makeEl = (tag, rectObj) => {
+      const classes = new Set();
+      const props = new Map();
+      const attrs = new Map();
+      const kids = [];
+      const el = {
+        tagName: String(tag || "DIV").toUpperCase(),
+        isConnected: true,
+        offsetWidth: 40,
+        parentNode: null,
+        ownerDocument: null,
+        className: "",
+        style: {
+          setProperty(k, v) { props.set(k, String(v)); },
+          getPropertyValue(k) { return props.get(k) || ""; },
+          removeProperty(k) { props.delete(k); },
+        },
+        classList: {
+          add(c) { classes.add(c); },
+          remove(c) { classes.delete(c); },
+          contains(c) { return classes.has(c); },
+          toggle(c, on) {
+            const want = on === undefined ? !classes.has(c) : Boolean(on);
+            if (want) classes.add(c);
+            else classes.delete(c);
+            return want;
+          },
+        },
+        setAttribute(k, v) { attrs.set(k, String(v)); },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        appendChild(ch) {
+          ch.parentNode = el;
+          kids.push(ch);
+          return ch;
+        },
+        removeChild(ch) {
+          const idx = kids.indexOf(ch);
+          if (idx >= 0) kids.splice(idx, 1);
+          ch.parentNode = null;
+          return ch;
+        },
+        getBoundingClientRect() {
+          return rectObj || { left: 48, top: 20, width: 28, height: 28 };
+        },
+        scrollIntoView() {},
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest(sel) { return sel === ".aa-uhead" ? uheadEl : null; },
+        _kids: kids,
+      };
+      return el;
+    };
+
+    const uheadEl = makeEl("div", { left: 320, top: 18, width: 700, height: 52 });
+    uheadEl.style.setProperty("--aa-uh-title-c", "#a78bfa");
+    const chipEl = makeEl("button", { left: 380, top: 44, width: 120, height: 20 });
+    const tabHeaderEl = makeEl("div", { left: 44, top: 12, width: 28, height: 28 });
+    const folderRowEl = makeEl("div", { left: 16, top: 180, width: 210, height: 24 });
+    const containerEl = makeEl("div", { left: 0, top: 44, width: 240, height: 640 });
+
+    const doc = {
+      body: {
+        classList: { contains: () => false },
+        appendChild(ch) {
+          ch.parentNode = doc.body;
+          bodyChildren.push(ch);
+          return ch;
+        },
+        removeChild(ch) {
+          const i = bodyChildren.indexOf(ch);
+          if (i >= 0) bodyChildren.splice(i, 1);
+          ch.parentNode = null;
+          return ch;
+        },
+        querySelectorAll(sel) {
+          if (sel.includes("aa-explorer-flash-beacon")) {
+            return bodyChildren.filter((c) => String(c.className || "").includes("aa-explorer-flash-beacon"));
+          }
+          return [];
+        },
+      },
+      defaultView: {
+        innerWidth: 1920,
+        innerHeight: 1080,
+        focus() {},
+        getComputedStyle(target) {
+          return {
+            getPropertyValue(k) {
+              return target && target.style ? target.style.getPropertyValue(k) : "";
+            },
+          };
+        },
+      },
+      createElement(tag) {
+        const n = makeEl(tag);
+        n.ownerDocument = doc;
+        return n;
+      },
+      querySelectorAll(sel) {
+        return doc.body.querySelectorAll(sel);
+      },
+      querySelector() { return null; },
+    };
+    uheadEl.ownerDocument = doc;
+    chipEl.ownerDocument = doc;
+    tabHeaderEl.ownerDocument = doc;
+    folderRowEl.ownerDocument = doc;
+    containerEl.ownerDocument = doc;
+
+    const feLeaf = {
+      tabHeaderEl,
+      view: {
+        containerEl,
+        fileItems: {
+          "_Triage_Reports": { selfEl: folderRowEl },
+        },
+        revealInFolder() {},
+      },
+    };
+    const rootFolder = { path: "/" };
+    const triageFolder = { path: "_Triage_Reports" };
+    const app = {
+      vault: {
+        getName: () => "Dev",
+        getRoot: () => rootFolder,
+        getAbstractFileByPath: (p) => (p === "_Triage_Reports" ? triageFolder : null),
+      },
+      workspace: {
+        leftSplit: { collapsed: false },
+        getLeavesOfType: (t) => (t === "file-explorer" ? [feLeaf] : []),
+        revealLeaf: async () => {},
+      },
+    };
+    return { app, doc, chipEl, tabHeaderEl, folderRowEl, bodyChildren };
+  }
+
+  it("re-triggers a fresh flash-circle beacon on every repeat click for both vault-root and folder path chips", async () => {
+    const { app, doc, chipEl, tabHeaderEl, folderRowEl } = makeMockExplorerDom();
+    try {
+      // 1. Vault root ("/", e.g. Vault Fleet Sync `Dev/.obsidian`): click 1, 2, and 3 MUST each spawn a fresh beacon
+      await PipelineGuideUI.revealVaultPathInExplorer(app, "/", chipEl, { label: "Dev/.obsidian" });
+      const beacons1 = doc.querySelectorAll(".aa-explorer-flash-beacon");
+      assert.equal(beacons1.length, 1, "First click must spawn flash-circle beacon");
+      const firstNode = beacons1[0];
+      assert.equal(firstNode.style.getPropertyValue("--aa-exp-x"), "58px");
+      assert.equal(firstNode.style.getPropertyValue("--aa-exp-y"), "26px");
+      assert.equal(tabHeaderEl.classList.contains("aa-explorer-tab-flash"), true);
+
+      await PipelineGuideUI.revealVaultPathInExplorer(app, "/", chipEl, { label: "Dev/.obsidian" });
+      const beacons2 = doc.querySelectorAll(".aa-explorer-flash-beacon");
+      assert.equal(beacons2.length, 1, "Second click must replace prior beacon cleanly without stacking");
+      assert.notEqual(beacons2[0], firstNode, "Second click must mount a brand-new animated beacon node");
+      assert.equal(tabHeaderEl.classList.contains("aa-explorer-tab-flash"), true);
+
+      // 2. Specific folder ("_Triage_Reports"): centers flash-circle on folder row & pulses row + tab header
+      await PipelineGuideUI.revealVaultPathInExplorer(app, "_Triage_Reports", chipEl, { label: "_Triage_Reports/" });
+      const beacons3 = doc.querySelectorAll(".aa-explorer-flash-beacon");
+      assert.equal(beacons3.length, 1);
+      assert.equal(beacons3[0].style.getPropertyValue("--aa-exp-y"), "192px");
+      assert.equal(folderRowEl.classList.contains("aa-explorer-row-flash"), true);
+      assert.equal(folderRowEl.classList.contains("is-flashing"), true);
+
+      // 3. Uncreated top-level folder falls back to vault root and still flashes File Explorer
+      const okFallback = await PipelineGuideUI.revealVaultPathInExplorer(app, "_Not_Yet_Created", chipEl, {
+        label: "_Not_Yet_Created/",
+      });
+      assert.equal(okFallback, true);
+      assert.equal(doc.querySelectorAll(".aa-explorer-flash-beacon").length, 1);
+    } finally {
+      if (typeof doc.__aaExplorerFlashCleanup === "function") {
+        doc.__aaExplorerFlashCleanup();
+      }
+    }
+  });
+});
