@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.4] - 2026-12-29
+
+- Expanded Command Center Cockpit, Pipeline Guide, and Suite Doctor to the full 18-repository suite (`9` Obsidian + `8` Zotero `7–11` add-ons including `Zotero Qualitative Studio` `L1.5` and `Zotero Evidence Loom` `L3.5` + `Aporia Atelier MCP`), retired redundant sidebar `[Apps ▾]` chips, added `.mod-top` frameless window-controls clearance, universal right-sidebar expand/collapse toggles, and calibrated Aporia Violet scrollbars.
+
 ## [1.33.3] - 2026-12-29
 
 - Host-window focus activation on incoming Zotero Desktop → Obsidian `obsidian://aporia-atelier` deep links (`pipeline-guide-ui.js` v9).

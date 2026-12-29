@@ -6191,7 +6191,7 @@ class BatchTriageModal extends Modal {
         scopeName,
         dateISO: new Date().toISOString().slice(0, 10),
         timestampISO: new Date().toISOString(),
-        pluginVersion: this.plugin.manifest?.version || "1.33.3",
+        pluginVersion: this.plugin.manifest?.version || "1.33.4",
         provider: cfg.provider,
         model: cfg.model,
         mode,
@@ -15344,7 +15344,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "triage",
         label: "Triage",
         active: true,
-        version: this.manifest?.version || "1.33.3",
+        version: this.manifest?.version || "1.33.4",
         tooltip: "Taxonomy Triage active (verbatim PDF & Markdown triage, Visual Books, Literature Matrix)",
       },
       {
@@ -15476,7 +15476,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         id: "taxonomy-pdf-triage",
         name: "Taxonomy Triage",
         layer: 2,
-        version: this.manifest?.version || "1.33.3",
+        version: this.manifest?.version || "1.33.4",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
@@ -19021,7 +19021,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     peers.push({
       id: "taxonomy-pdf-triage",
       name: "Taxonomy Triage",
-      version: this.manifest?.version || "1.33.3",
+      version: this.manifest?.version || "1.33.4",
       installed: true,
       slots: activeTax.slots,
     });
@@ -19287,7 +19287,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         name: "Taxonomy Triage",
         layer: 2,
         installed: true,
-        version: this.manifest?.version || "1.33.3",
+        version: this.manifest?.version || "1.33.4",
         registered: regMap.has("taxonomy-pdf-triage"),
         bratSlug: "Asstrole/obsidian-taxonomy-triage",
         description: "Verbatim PDF & Markdown triage, Visual Books, Literature Matrix & REFI-QDA bridge",
@@ -19487,6 +19487,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         repo: "https://github.com/Asstrole/zotero-taxonomy-notetaker",
       },
       {
+        id: "zotero-qualitative-studio",
+        name: "Zotero Qualitative Studio",
+        layerLabel: "Zotero · Layer 1.5",
+        description: "6-tab Zotero CAQDAS studio: hierarchical codebooks, waveform media transcripts, saturation matrices, triangulation, IRB Shield & REFI-QDA (.qdpx/.qdc)",
+        repo: "https://github.com/Asstrole/zotero-qualitative-studio",
+      },
+      {
         id: "zotero-taxonomy-triage",
         name: "Zotero Taxonomy Triage",
         layerLabel: "Zotero · Layer 2",
@@ -19499,6 +19506,13 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         layerLabel: "Zotero · Layer 3",
         description: "Cross-corpus synthesis canvas, Swanson bridges, Dual-Paper Dialectical Pairs, Toulmin stances & panoramic murals",
         repo: "https://github.com/Asstrole/zotero-taxonomy-constellation",
+      },
+      {
+        id: "zotero-evidence-loom",
+        name: "Zotero Evidence Loom",
+        layerLabel: "Zotero · Layer 3.5",
+        description: "Zero-CLI Zotero manuscript outliner, live N_eff readiness gauge, R&R Point-by-Point Rebuttal Studio & pure-JS .docx/.tex/.qmd/.typ/.bib/.md compiler",
+        repo: "https://github.com/Asstrole/zotero-evidence-loom",
       },
       {
         id: "zotero-citation-provenance",

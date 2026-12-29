@@ -7102,10 +7102,10 @@ function createCommandCenterViewClass(deps) {
         const id = String(pid || "");
         if (id === "taxonomy-zotero-sync" || id === "zotlit-zotflow-bridge" || id === "library-sentinel" || id === "zotero-library-sentinel") return "l0";
         if (id === "taxonomy-notetaker" || id === "zotero-taxonomy-notetaker") return "l1";
-        if (id === "qualitative-studio") return "l15";
+        if (id === "qualitative-studio" || id === "zotero-qualitative-studio") return "l15";
         if (id === "taxonomy-pdf-triage" || id === "zotero-taxonomy-triage") return "l2";
         if (id === "taxonomy-constellation" || id === "zotero-taxonomy-constellation") return "l3";
-        if (id === "evidence-loom") return "l35";
+        if (id === "evidence-loom" || id === "zotero-evidence-loom") return "l35";
         if (id === "citation-provenance" || id === "zotero-citation-provenance") return "l4";
         if (id === "atelier-organon" || id === "zotero-atelier-organon") return "l5-ai";
         if (id === "vault-fleet-sync" || id === "aporia-atelier-mcp") return "l5-fleet";
@@ -7173,7 +7173,7 @@ function createCommandCenterViewClass(deps) {
         }
       }
 
-      // Zotero Desktop & MCP Companion Plugins Matrix (All 6 Zotero Plugins incl. Library Sentinel + MCP)
+      // Zotero Desktop & MCP Companion Plugins Matrix (All 8 Zotero Plugins incl. Library Sentinel + MCP)
       const zCompanions =
         typeof this.plugin.getZoteroCompanionSuitePlugins === "function"
           ? this.plugin.getZoteroCompanionSuitePlugins(this.zoteroPing && this.zoteroPing.suitePlugins)

@@ -22,7 +22,7 @@ npm test
 - Keep `triage-core.js`, `command-center-core.js`, `visual-book-core.js`, and `irb-shield-core.js` pure JavaScript and byte-identical (`cmp -s`) with `zotero-taxonomy-triage` and sibling repositories.
 - Preserve internal IDs (`manifest.json` `"id": "taxonomy-pdf-triage"`, `SecretStorage` `taxonomy-pdf-triage-*`, `tpt-*` CSS/frontmatter prefixes) while using **Taxonomy Triage** across all user-facing UI and documentation.
 - Route all modals via `openModalInHostDoc` / `ownerDocument` so popout windows never strand dialogs on the main window.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
