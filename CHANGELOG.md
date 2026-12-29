@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.2] - 2026-12-29
+
+- Universal `obsidian://aporia-atelier` cross-platform deep-link router, `AO` (`#atelier-organon`) & linked Obsidian Literature Note signals in `command-center-core.js`, and `open-suite` protocol fallback.
+
 ## [1.33.1] - 2026-12-28
 
 - Smart-sorted L0-L5 Violet Orb status-bar & Orb suite menu, two-tone Violet/Cyan `APORIA ATELIER COMMAND CENTER` header, above-button `Apps ▾` tooltip, collapsed-sidebar `0px` ghost-scrollbar fix, zero-`:has()` 427x hover optimization, and 15/15 cross-bundle Visual Studio Guide registry.
