@@ -2270,15 +2270,38 @@ function createResearchRadarViewClass({
       }
 
       const theme = this.isLightTheme() ? "light" : "dark";
+      const egoHeight = neighbors.length > 5 ? 204 : 186;
+      const egoMaxVis = Math.max(5, neighbors.length);
+      const selIdxSnap = this.selectedNeighborIndex;
       const svgRes = CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
         width: 288,
-        height: neighbors.length > 5 ? 204 : 186,
-        selectedIndex: this.selectedNeighborIndex,
+        height: egoHeight,
+        selectedIndex: selIdxSnap,
         theme,
         neighborsOverride: neighbors,
-        maxVisible: Math.max(5, neighbors.length),
+        maxVisible: egoMaxVis,
       });
-      const svgNode = mountSvgStringSafely(this._egoStageEl, svgRes.svg);
+      const stageBox = this._egoStageEl.createDiv({ cls: "tpt-radar-ego-canvas" });
+      const svgNode = mountSvgStringSafely(stageBox, svgRes.svg);
+      if (
+        svgNode &&
+        typeof AporiaPipelineGuideUI !== "undefined" &&
+        typeof AporiaPipelineGuideUI.enhanceAporiaChartStage === "function"
+      ) {
+        AporiaPipelineGuideUI.enhanceAporiaChartStage(this.app, stageBox, {
+          title: `Ego Constellation — ${snap.title || snap.citekey || "Active Paper"}`,
+          stageId: "l2",
+          getSvgForTheme: (th) =>
+            CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
+              width: 288,
+              height: egoHeight,
+              selectedIndex: selIdxSnap,
+              theme: th === "light" ? "light" : "dark",
+              neighborsOverride: neighbors,
+              maxVisible: egoMaxVis,
+            }).svg,
+        });
+      }
       if (svgNode) {
         const handleSelectEvent = (ev) => {
           const hit = ev.target && typeof ev.target.closest === "function"

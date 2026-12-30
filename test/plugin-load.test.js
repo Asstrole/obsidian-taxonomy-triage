@@ -2353,7 +2353,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       assert.equal(view.contentEl.querySelectorAll(".tpt-cc-mission-card").length, 4);
       assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-fmt-btn").length, 4);
       assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-harvest-btn").length, 6);
-      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-rocker-btn").length, 12);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-rocker-btn").length, 13);
 
       // Toggle LED Bay Rocker (Palette_Only.json)
       const jsonRocker = view.contentEl.querySelectorAll(".tpt-cc-rocker-btn").find((b) =>

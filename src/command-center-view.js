@@ -8,6 +8,7 @@ function createCommandCenterViewClass(deps) {
     ItemView,
     Modal,
     Menu = null,
+    Scope = null,
     Notice,
     TFile,
     setIcon,
@@ -2332,6 +2333,27 @@ function createCommandCenterViewClass(deps) {
 
     async onOpen() {
       this._closed = false;
+      if (typeof Scope === "function" && this.app && this.app.scope) {
+        this.scope = new Scope(this.app.scope);
+        this.scope.register([], "Escape", () => {
+          const doc = (this.contentEl && this.contentEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+          if (doc && typeof doc.querySelector === "function") {
+            const openStatusMenu = doc.querySelector(".tpt-study-status-menu");
+            if (openStatusMenu && openStatusMenu.parentNode) {
+              openStatusMenu.parentNode.removeChild(openStatusMenu);
+              return false;
+            }
+            if (
+              doc.querySelector(
+                ".modal-container, .menu, .aa-cart-drawer-backdrop, .aa-cart-lightbox-backdrop, .aa-chart-lightbox-backdrop"
+              )
+            ) {
+              return;
+            }
+          }
+          return false;
+        });
+      }
       this._unsubscribeChange = this.plugin.onCommandCenterChange(() => {
         this.refreshDataAndRender({ rescanVault: false });
       });
@@ -2505,6 +2527,12 @@ function createCommandCenterViewClass(deps) {
         }
         if (typeof opts.recipeId === "string" && opts.recipeId.trim()) {
           this.shareCart = CommandCenterCore.applyShareKitRecipe(this.shareCart, opts.recipeId.trim());
+          if (this.shareCart && this.shareCart.unknownRecipeId && typeof Notice === "function") {
+            new Notice(
+              `Unknown Share Kit recipe "${this.shareCart.unknownRecipeId}" — valid profiles: advisor_update, co_coder_irr, peer_review_supplement, custom_bundle.`,
+              6000
+            );
+          }
           this.shareFormat = "zip";
           this.shareSubTab = "builder";
         }
@@ -2677,7 +2705,7 @@ function createCommandCenterViewClass(deps) {
       const liveIrr = this.team && this.team.irr ? this.team.irr : null;
       if (ing.includeExecutivePoster) {
         try {
-          const pdfRes = CommandCenterCore.renderAnalyticsChartPDF("executive_one_pager", stats, {
+          const posterOpts = {
             taxonomy: tax,
             theme: this.analyticsTheme,
             scopeName: scopeLabel,
@@ -2685,9 +2713,14 @@ function createCommandCenterViewClass(deps) {
             bucket: this.analyticsVelocityBucket,
             irrResult: liveIrr,
             constellation: liveConstellation,
-          });
+          };
+          const pdfRes = CommandCenterCore.renderAnalyticsChartPDF("executive_one_pager", stats, posterOpts);
           if (pdfRes && pdfRes.bytes) {
-            out.push({ fileName: `Executive_Poster_${dateISO}.pdf`, bytes: pdfRes.bytes });
+            out.push({
+              fileName: `Executive_Poster_${dateISO}.pdf`,
+              bytes: pdfRes.bytes,
+              posterSpec: { chartId: "executive_one_pager", stats, opts: posterOpts },
+            });
           }
         } catch (_) {}
       }
@@ -2865,6 +2898,27 @@ function createCommandCenterViewClass(deps) {
         : "";
       const analyticsFiles = this.buildAnalyticsFilesForShare(stats, scopeLabel, dateISO);
       const chronicleFiles = this.buildChronicleFilesForShare(dateISO);
+      const previewTree = CommandCenterCore.buildShareKitZipPreviewTree(sharePack, {
+        dateISO,
+        includeObjectives: ing.includeObjectives,
+        includeQdc: ing.includeQdc,
+        includeHtml: ing.includeHtml,
+        includeJson: ing.includeJson,
+        includeMethodsBoilerplate: ing.includeMethodsBoilerplate,
+        extraPacks,
+        notebookLMPrompts,
+        includeNlmPrompts: ing.includeNlmPrompts,
+        selectedAssets,
+        analyticsFiles,
+        includeExecutivePoster: ing.includeExecutivePoster,
+        includeOledBrief: ing.includeOledBrief,
+        includePrismaFunnel: ing.includePrismaFunnel,
+        includeStudyChronicle: ing.includeStudyChronicle,
+        includeChronicleSlices: ing.includeChronicleSlices,
+        chronicleSliceLevels: this.shareCart.chronicleSliceLevels || [],
+        chronicleFiles,
+        qualitativeCodebook: qualCb,
+      });
       return {
         format: this.shareFormat,
         includeQdc: ing.includeQdc,
@@ -2880,6 +2934,7 @@ function createCommandCenterViewClass(deps) {
         chronicleFiles,
         qualitativeCodebook: qualCb,
         structuredLayout: true,
+        expectedFileCount: previewTree.totalFiles,
       };
     }
 
@@ -3314,23 +3369,40 @@ function createCommandCenterViewClass(deps) {
         assets: allAssets,
         recordedChronicleLevels: this.getRecordedChronicleLevelCodes(),
       });
+      const uStoreCta =
+        typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function"
+          ? AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app)
+          : null;
+      const globalCartCnt = uStoreCta && Array.isArray(uStoreCta.items) ? uStoreCta.items.length : 0;
+      const stagedDeliverables = Math.max(Number(cartCounts.stagedAssetsCount || 0), globalCartCnt);
       const isShareConsoleActive = this.activeTab === "share";
-      const shareCtaLabel = cartCounts.totalStagedCount > 0
-        ? `📦 Package & Share (${cartCounts.totalStagedCount})`
+      const shareCtaLabel = stagedDeliverables > 0
+        ? `📦 Package & Share (${stagedDeliverables})`
         : "📦 Package & Share";
       const shareCta = headerActions.createEl("button", {
-        cls: `mod-cta tpt-cc-share-cta${cartCounts.totalStagedCount > 0 ? " has-staged" : ""}${isShareConsoleActive ? " is-active" : ""}`,
+        cls: `mod-cta tpt-cc-share-cta${stagedDeliverables > 0 ? " has-staged" : ""}${isShareConsoleActive ? " is-active" : ""}`,
         text: shareCtaLabel,
         attr: { "aria-pressed": isShareConsoleActive ? "true" : "false" },
       });
-      const returnDomainLabel = this._lastDomainTab && this._lastDomainTab !== "share" ? this._lastDomainTab : "cockpit";
+      const returnTabKey = this._lastDomainTab && this._lastDomainTab !== "share" ? this._lastDomainTab : "cockpit";
+      const DOMAIN_TAB_TITLES = {
+        cockpit: "🛰️ Cockpit",
+        palettes: "🎨 Palettes",
+        objectives: "🎯 Objectives",
+        packs: "📦 Study Packs",
+        assets: "🗂️ Assets",
+        notebooklm: "📓 NotebookLM",
+        analytics: "📊 Analytics & Posters",
+        chronicle: "📜 Study Chronicle",
+      };
+      const returnDomainLabel = DOMAIN_TAB_TITLES[returnTabKey] || "🛰️ Cockpit";
       setObsTip(
         shareCta,
         isShareConsoleActive
           ? `Active Global Console: 6-Bay Package Builder, Global Cart & Co-Author Diff — click again to return to ${returnDomainLabel} · Shift+Click for quick Global [🛒] Cart drawer`
-          : cartCounts.totalStagedCount > 0
-            ? `${cartCounts.totalStagedCount} staged item(s) (${cartCounts.stagedAssetsCount} asset(s), ${cartCounts.stagedIngredientsCount} ingredient(s)) — open global 6-Bay Package & Share Console · Shift+Click for quick Global [🛒] Cart drawer`
-            : "Open global 6-Bay Package & Share Console (.zip / .md / .qdc / OLED .html, Global Cart sync, Co-Author Diff & Methods Protocol) · Shift+Click for quick Global [🛒] Cart drawer"
+          : stagedDeliverables > 0
+            ? `${stagedDeliverables} staged deliverable(s) (+ ${cartCounts.stagedIngredientsCount} active bay loadout option(s)) — open global 6-Bay Package & Share Console · Shift+Click for quick Global [🛒] Cart drawer`
+            : `Open global 6-Bay Package & Share Console (${cartCounts.stagedIngredientsCount} active bay loadout option(s), .zip / .md / .qdc / OLED .html, Global Cart sync, Co-Author Diff & Methods Protocol) · Shift+Click for quick Global [🛒] Cart drawer`
       );
       shareCta.addEventListener("click", (ev) => {
         if (ev && ev.shiftKey && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openCaptureCartDrawer === "function") {
@@ -6144,27 +6216,113 @@ function createCommandCenterViewClass(deps) {
         } catch (_) {}
         const totalPreFlightScrubs = privacy.strippedCount + extraScrubCount;
 
+        // Probe live IRB fail-closed key status asynchronously and re-render once if state changes
+        if (
+          typeof AporiaPipelineGuideUI !== "undefined" &&
+          typeof AporiaPipelineGuideUI.loadObsidianIrbShieldFailClosed === "function" &&
+          !this._probingIrbStatus
+        ) {
+          this._probingIrbStatus = true;
+          Promise.resolve(AporiaPipelineGuideUI.loadObsidianIrbShieldFailClosed(this.app))
+            .then((st) => {
+              this._probingIrbStatus = false;
+              const nextState = st && st.corruptError
+                ? { status: "corrupt", tokenCount: 0, error: String(st.corruptError) }
+                : st && st.active && st.tokenCount > 0
+                ? { status: "active", tokenCount: Number(st.tokenCount) || 0, error: "" }
+                : { status: "clear", tokenCount: 0, error: "" };
+              const prev = this._cachedIrbStatus || { status: "clear", tokenCount: 0, error: "" };
+              this._cachedIrbStatus = nextState;
+              if (
+                !this._closed &&
+                this.activeTab === "share" &&
+                (prev.status !== nextState.status || prev.tokenCount !== nextState.tokenCount || prev.error !== nextState.error)
+              ) {
+                this.render();
+              }
+            })
+            .catch(() => {
+              this._probingIrbStatus = false;
+            });
+        }
+        const irbLive = this._cachedIrbStatus || { status: "clear", tokenCount: 0, error: "" };
+        const singleArtifactPreview =
+          this.shareFormat === "qdc"
+            ? (() => {
+                const xml = CommandCenterCore.buildRefiQdaCodebookQDC(privacy.scrubbed, {
+                  triageCore: TriageCore,
+                  qualitativeCodebook: liveQualCb,
+                });
+                const codeCnt = 9 + Number((liveQualCb && liveQualCb.codeCount) || 0);
+                return {
+                  ext: ".qdc",
+                  fileName: `Codebook_CAQDAS_${treeDate}.qdc`,
+                  lcd: `1 FILE · .QDC · ${codeCnt} CODES (~${CommandCenterCore.formatBytesHuman(xml.length)})`,
+                  kicker: `SINGLE-ARTIFACT OUTPUT · REFI-QDA 1.0 XML CODEBOOK (${codeCnt} CODES)`,
+                  content: xml,
+                };
+              })()
+            : this.shareFormat === "html"
+            ? (() => {
+                const htmlStr = CommandCenterCore.buildColleagueHandoutHTML(privacy.scrubbed, { triageCore: TriageCore });
+                return {
+                  ext: ".html",
+                  fileName: `Methodology_Handout_${treeDate}.html`,
+                  lcd: `1 FILE · OLED .HTML (~${CommandCenterCore.formatBytesHuman(htmlStr.length)})`,
+                  kicker: "SINGLE-ARTIFACT OUTPUT · ZERO-INSTALL STANDALONE OLED METHODOLOGY HANDOUT",
+                  content: htmlStr,
+                };
+              })()
+            : this.shareFormat === "md"
+            ? (() => {
+                const mdStr = CommandCenterCore.formatStudyPackMD(privacy.scrubbed, { triageCore: TriageCore });
+                return {
+                  ext: ".md",
+                  fileName: `Methodology_Pack_${treeDate}.md`,
+                  lcd: `1 FILE · PACK .MD (~${CommandCenterCore.formatBytesHuman(mdStr.length)})`,
+                  kicker: "SINGLE-ARTIFACT OUTPUT · RELOADABLE MARKDOWN METHODOLOGY PACK",
+                  content: mdStr,
+                };
+              })()
+            : null;
+
         // ── 1. Avionics Payload & 6-Bay Readiness Annunciator Deck ──────────
         const cockpit = shareCard.createDiv({ cls: "tpt-cc-pb-cockpit" });
         const cockpitTop = cockpit.createDiv({ cls: "tpt-cc-pb-cockpit-top" });
         const gaugeHost = cockpitTop.createDiv({ cls: "tpt-cc-pb-gauge" });
         if (typeof CommandCenterCore.renderPackageBuilderTelemetrySVG === "function") {
+          const svgTreeArg = singleArtifactPreview
+            ? {
+                totalFiles: 1,
+                estimatedSizeLabel: CommandCenterCore.formatBytesHuman(singleArtifactPreview.content.length),
+                folders: [{ id: "codebook", files: [{ name: singleArtifactPreview.fileName, sizeBytes: singleArtifactPreview.content.length }] }],
+              }
+            : previewTree;
           appendSvgNodeSafely(
             gaugeHost,
-            CommandCenterCore.renderPackageBuilderTelemetrySVG(previewTree, {
+            CommandCenterCore.renderPackageBuilderTelemetrySVG(svgTreeArg, {
               theme: uiTheme,
               strippedCount: totalPreFlightScrubs,
               blockedIrbCount,
+              irbStatus: irbLive.status,
+              irbTokenCount: irbLive.tokenCount,
             })
           );
         }
 
         const baysCol = cockpitTop.createDiv({ cls: "tpt-cc-pb-bays-col" });
         const baysHead = baysCol.createDiv({ cls: "tpt-cc-pb-bays-head" });
-        baysHead.createSpan({ cls: "tpt-cc-chart-tabs-kicker", text: "6-BAY ARCHIVE TELEMETRY · CLICK ANY BAY TO INSPECT MANIFEST" });
+        baysHead.createSpan({
+          cls: "tpt-cc-chart-tabs-kicker",
+          text: singleArtifactPreview
+            ? singleArtifactPreview.kicker
+            : "6-BAY ARCHIVE TELEMETRY · CLICK ANY BAY TO INSPECT MANIFEST",
+        });
         baysHead.createSpan({
           cls: "tpt-cc-pb-mass-lcd",
-          text: `${previewTree.totalFiles} FILES · ~${previewTree.estimatedSizeLabel}`,
+          text: singleArtifactPreview
+            ? singleArtifactPreview.lcd
+            : `${previewTree.totalFiles} FILES · ~${previewTree.estimatedSizeLabel}`,
         });
 
         const baysGrid = baysCol.createDiv({ cls: "tpt-cc-pb-bays-grid" });
@@ -6184,43 +6342,76 @@ function createCommandCenterViewClass(deps) {
         for (const bm of bayMeta) {
           const folder = previewTree.folders.find((f) => f.id === bm.id) || { files: [], path: `/${bm.num}_${bm.short}/` };
           const fCnt = folder.files.length;
+          const isBay4Excluded = bm.id === "studies" && stagedAssets.length > 0 && !ing.includeAssets;
           const bayBytes = folder.files.reduce((acc, fi) => acc + Number(fi.sizeBytes || 0), 0);
           const bayBtn = baysGrid.createEl("button", {
             type: "button",
-            cls: `tpt-cc-pb-bay-lamp${fCnt > 0 ? " is-armed" : " is-standby"}`,
+            cls: `tpt-cc-pb-bay-lamp${isBay4Excluded ? " is-excluded" : fCnt > 0 ? " is-armed" : " is-standby"}`,
           });
           setObsTip(
             bayBtn,
-            `${folder.path} — ${fCnt} file(s)${bayBytes > 0 ? ` (~${CommandCenterCore.formatBytesHuman(bayBytes)})` : ""}. Click to inspect in .zip Flight Manifest.`
+            isBay4Excluded
+              ? `${folder.path} — ⚠ Bay 04 is OFF (${stagedAssets.length} staged cart item(s) excluded from .zip). Click to inspect manifest or toggle BAY 04 ON below.`
+              : `${folder.path} — ${fCnt} file(s)${bayBytes > 0 ? ` (~${CommandCenterCore.formatBytesHuman(bayBytes)})` : ""}. Click to inspect in .zip Flight Manifest.`
           );
           const bTop = bayBtn.createDiv({ cls: "tpt-cc-pb-bay-top" });
-          bTop.createSpan({ cls: "tpt-cc-pb-led" });
+          bTop.createSpan({ cls: `tpt-cc-pb-led${isBay4Excluded ? " is-amber" : ""}` });
           bTop.createSpan({ cls: "tpt-cc-pb-bay-num", text: `BAY ${bm.num}` });
           bayBtn.createDiv({ cls: "tpt-cc-pb-bay-name", text: bm.short });
-          const bCntLabel = fCnt > 0 ? `${fCnt} file${fCnt === 1 ? "" : "s"}` : "STANDBY";
+          const bCntLabel = isBay4Excluded
+            ? `⚠ ${stagedAssets.length} excl.`
+            : fCnt > 0
+            ? `${fCnt} file${fCnt === 1 ? "" : "s"}`
+            : "STANDBY";
           bayBtn.createDiv({
             cls: "tpt-cc-pb-bay-cnt",
             text: bCntLabel,
           });
           syncMockBtnText(bayBtn, `BAY ${bm.num} ${bm.short} ${bCntLabel}`);
           bayBtn.addEventListener("click", () => {
+            const bodyScroll = this.contentEl?.querySelector?.(".tpt-cc-body-scroll");
+            const prevBodyTop = bodyScroll ? bodyScroll.scrollTop : 0;
             this.shareFormat = "zip";
             this.shareZipTreeOpen = true;
             this.render();
-            const treeEl = this.contentEl?.querySelector?.(".tpt-cc-zip-tree");
-            if (treeEl && typeof treeEl.scrollIntoView === "function") {
-              treeEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            const nextBodyScroll = this.contentEl?.querySelector?.(".tpt-cc-body-scroll");
+            if (nextBodyScroll) nextBodyScroll.scrollTop = prevBodyTop;
+            const treeBody = this.contentEl?.querySelector?.(".tpt-cc-zip-tree-body");
+            const targetFolder = treeBody?.querySelector?.(`.tpt-cc-zip-folder[data-bay-id="${bm.id}"]`);
+            if (treeBody && targetFolder) {
+              treeBody.scrollTop = Math.max(0, targetFolder.offsetTop - treeBody.offsetTop - 6);
+              targetFolder.classList.add("is-flash");
+              setTimeout(() => {
+                try { targetFolder.classList.remove("is-flash"); } catch (_) {}
+              }, 950);
             }
           });
         }
 
-        const preflightBar = cockpit.createDiv({ cls: "tpt-cc-pb-preflight-bar" });
+        const preflightCls =
+          irbLive.status === "corrupt"
+            ? "tpt-cc-pb-preflight-bar is-corrupt"
+            : irbLive.status === "active"
+            ? "tpt-cc-pb-preflight-bar is-active-map"
+            : "tpt-cc-pb-preflight-bar";
+        const preflightBar = cockpit.createDiv({ cls: preflightCls });
         const pfLeft = preflightBar.createDiv({ cls: "tpt-cc-pb-preflight-status" });
-        pfLeft.createSpan({ cls: "tpt-cc-pb-led is-emerald" });
+        pfLeft.createSpan({
+          cls:
+            irbLive.status === "corrupt"
+              ? "tpt-cc-pb-led is-crimson"
+              : irbLive.status === "active"
+              ? "tpt-cc-pb-led is-amber"
+              : "tpt-cc-pb-led is-emerald",
+        });
         pfLeft.createEl("strong", { text: "IRB & PRIVACY PRE-FLIGHT:" });
         pfLeft.createSpan({
           text:
-            totalPreFlightScrubs > 0 || blockedIrbCount > 0
+            irbLive.status === "corrupt"
+              ? `⛔ IRB KEY CORRUPT · EXPORT LOCKED — Fix malformed pseudonym key file before exporting (${irbLive.error || "invalid JSON schema"})`
+              : irbLive.status === "active"
+              ? `PSEUDONYM MAP ACTIVE · Scrubbing ${irbLive.tokenCount} participant token(s)${totalPreFlightScrubs > 0 ? ` + ${totalPreFlightScrubs} local path/URI/secret ref(s)` : ""}${blockedIrbCount > 0 ? ` · ${blockedIrbCount} IRB key file(s) hard-blocked` : ""}`
+              : totalPreFlightScrubs > 0 || blockedIrbCount > 0
               ? `CLEAR · Auto-scrubbing ${totalPreFlightScrubs} local path/URI/secret ref(s)${blockedIrbCount > 0 ? ` · ${blockedIrbCount} IRB key file(s) hard-blocked` : ""}`
               : "CLEAR · 0 local paths, vault URIs, API secrets, or restricted IRB keys detected",
         });
@@ -6820,6 +7011,11 @@ function createCommandCenterViewClass(deps) {
           };
 
           const mBay1 = makeBayModule("BAY 01", "CODEBOOKS & PROTOCOLS");
+          const lockedPackRow = mBay1.body.createDiv({ cls: "tpt-cc-rocker-locked" });
+          lockedPackRow.createSpan({ cls: "tpt-cc-pb-led is-emerald" });
+          lockedPackRow.createSpan({ cls: "tpt-cc-rocker-lbl", text: "Methodology_Pack.md" });
+          lockedPackRow.createSpan({ cls: "tpt-cc-rocker-state", text: "ALWAYS" });
+          setObsTip(lockedPackRow, "Core reloadable Methodology_Pack.md is always included in /01_Codebook/");
           addRocker(
             mBay1.body,
             "includeQdc",
@@ -6865,6 +7061,14 @@ function createCommandCenterViewClass(deps) {
           addRocker(mBay35.body, "includeOledBrief", "OLED Progress Brief (.html)");
           addRocker(mBay35.body, "includePrismaFunnel", "PRISMA Funnel (.svg)");
 
+          const mBay4 = makeBayModule("BAY 04", "STAGED STUDIES & CART");
+          addRocker(
+            mBay4.body,
+            "includeAssets",
+            `Staged Studies & Cart (${stagedAssets.length})`,
+            "Bundles staged Bay 04 deliverables & Global [🛒] Cart items into /04_Triaged_Studies/"
+          );
+
           const mBay6 = makeBayModule("BAY 06", "STUDY CHRONICLE (L0→L5)");
           addRocker(
             mBay6.body,
@@ -6901,6 +7105,20 @@ function createCommandCenterViewClass(deps) {
             cls: "tpt-cc-chart-tabs-kicker",
             text: `BAY 04 · STAGED DELIVERABLES & GLOBAL [🛒] CART ITEMS (${stagedAssets.length})`,
           });
+          if (stagedAssets.length > 0 && !ing.includeAssets) {
+            const exclBtn = stSecHead.createEl("button", {
+              type: "button",
+              cls: "tpt-cc-pb-excl-pill",
+              text: `⚠ ${stagedAssets.length} cart item${stagedAssets.length === 1 ? "" : "s"} excluded · Click to Arm Bay 04`,
+            });
+            exclBtn.addEventListener("click", () => {
+              this.shareCart = Object.assign({}, this.shareCart, {
+                activeRecipe: "custom_bundle",
+                ingredients: Object.assign({}, this.shareCart.ingredients, { includeAssets: true }),
+              });
+              this.render();
+            });
+          }
           const stList = stagedPane.createDiv({ cls: "tpt-cc-transfer-list is-compact" });
           if (!stagedAssets.length) {
             stList.createDiv({
@@ -6975,7 +7193,10 @@ function createCommandCenterViewClass(deps) {
               });
             });
             for (const folder of previewTree.folders) {
-              const fDiv = treeBody.createDiv({ cls: `tpt-cc-zip-folder${folder.files.length === 0 ? " is-empty" : ""}` });
+              const fDiv = treeBody.createDiv({
+                cls: `tpt-cc-zip-folder${folder.files.length === 0 ? " is-empty" : ""}`,
+                attr: { "data-bay-id": folder.id },
+              });
               fDiv.createDiv({
                 cls: "tpt-cc-zip-folder-label",
                 text: `📁 ${folder.path} (${folder.files.length})`,
@@ -6991,13 +7212,54 @@ function createCommandCenterViewClass(deps) {
               }
             }
           }
+        } else if (singleArtifactPreview) {
+          const prevBox = shareCard.createDiv({ cls: "tpt-cc-pb-single-preview" });
+          const prevHead = prevBox.createDiv({ cls: "tpt-cc-pb-single-head" });
+          prevHead.createSpan({
+            cls: "tpt-cc-chart-tabs-kicker",
+            text: `LIVE SINGLE-FILE ARTIFACT PREVIEW · ${singleArtifactPreview.fileName}`,
+          });
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openShareKitItemLightbox === "function") {
+            const fullPrevBtn = prevHead.createEl("button", {
+              type: "button",
+              cls: "tpt-cc-mini-btn",
+              text: "👁️ Pop-Out Full Preview",
+            });
+            fullPrevBtn.addEventListener("click", () => {
+              AporiaPipelineGuideUI.openShareKitItemLightbox(
+                this.app,
+                {
+                  id: `virtual:${singleArtifactPreview.fileName}`,
+                  itemKind: "virtual",
+                  stageId: "kit",
+                  title: singleArtifactPreview.fileName,
+                  fileName: singleArtifactPreview.fileName,
+                  ext: singleArtifactPreview.ext,
+                  virtualTextContent: singleArtifactPreview.content,
+                  sizeBytes: singleArtifactPreview.content.length,
+                },
+                { targetDoc: this.contentEl && this.contentEl.ownerDocument }
+              );
+            });
+          }
+          prevBox.createEl("pre", {
+            cls: "tpt-cc-pb-single-pre",
+            text:
+              singleArtifactPreview.content.length > 6000
+                ? `${singleArtifactPreview.content.slice(0, 6000)}\n\n… [Preview truncated at 6,000 chars — click 👁️ Pop-Out Full Preview or Export to view full ${CommandCenterCore.formatBytesHuman(singleArtifactPreview.content.length)} file]`
+                : singleArtifactPreview.content,
+          });
         }
 
         // ── 6. Avionics Dispatch Bar ────────────────────────────────────────
         const shareBtns = shareCard.createDiv({ cls: "tpt-cc-pb-dispatch-bar tpt-cc-btn-row" });
+        const exclSuffix =
+          this.shareFormat === "zip" && stagedAssets.length > 0 && !ing.includeAssets
+            ? ` · ⚠ ${stagedAssets.length} cart excluded`
+            : "";
         const expLabel =
           this.shareFormat === "zip"
-            ? `📦 Export 6-Bay Share Kit (.zip · ${previewTree.totalFiles} files)`
+            ? `📦 Export 6-Bay Share Kit (.zip · ${previewTree.totalFiles} files${exclSuffix})`
             : this.shareFormat === "qdc"
             ? "🏷️ Export REFI-QDA Codebook (.qdc)"
             : this.shareFormat === "html"
@@ -7021,10 +7283,10 @@ function createCommandCenterViewClass(deps) {
           }
         });
 
-        const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Export Kit & Draft Email" });
+        const mailBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "✉️ Export .zip & Draft Email" });
         setObsTip(
           mailBtn,
-          "Exports the Share Kit .zip, reveals it highlighted in your file manager for 1-drag email attachment, and opens a pre-filled email draft"
+          "Exports the 6-Bay Share Kit .zip, reveals it highlighted in your file manager for 1-drag email attachment, and opens a pre-filled email draft"
         );
         mailBtn.addEventListener("click", async () => {
           try {
@@ -7036,7 +7298,8 @@ function createCommandCenterViewClass(deps) {
         });
 
         if (this.lastExportedShareKitPath) {
-          const revBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: "📂 Reveal Exported .zip" });
+          const revExt = (/\.[a-z0-9]+$/i.exec(this.lastExportedShareKitPath) || [".zip"])[0];
+          const revBtn = shareBtns.createEl("button", { cls: "tpt-cc-btn", text: `📂 Reveal Exported ${revExt}` });
           setObsTip(revBtn, `Highlight ${this.lastExportedShareKitPath} in your OS file manager`);
           revBtn.addEventListener("click", () => {
             if (!this.plugin.revealVaultFileInExplorer(this.lastExportedShareKitPath)) {
@@ -7055,18 +7318,76 @@ function createCommandCenterViewClass(deps) {
       }
 
       if (this.shareSubTab === "diff") {
-        // Sub-Tab 2: Co-Author Diff & Cherry-Pick Merge Panel
-        const diffCard = container.createDiv({ cls: "tpt-cc-card" });
-        diffCard.createEl("h3", { cls: "tpt-cc-card-title", text: "Co-Author Diff & Cherry-Pick Merge" });
-        diffCard.createDiv({
-          cls: "tpt-cc-muted tpt-cc-mb-8",
-          text: "Load any colleague .zip Share Kit, .qdpx, .qdc, .md Methodology Pack, or .json palette to inspect side-by-side changes and merge only the items you check.",
+        // Sub-Tab 2: Co-Author Diff & Cherry-Pick Merge Panel (Avionics Bezel + Dropzone)
+        const diffCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-pb-card" });
+        const diffDeck = diffCard.createDiv({ cls: "tpt-cc-pb-cockpit" });
+        const diffHead = diffDeck.createDiv({ cls: "tpt-cc-pb-bays-head" });
+        diffHead.createSpan({
+          cls: "tpt-cc-chart-tabs-kicker",
+          text: "CO-AUTHOR DIFF & CHERRY-PICK MERGE · ZERO-OVERWRITE INGESTION BAY",
+        });
+        diffHead.createSpan({
+          cls: "tpt-cc-pb-mass-lcd",
+          text: this.diffResult ? `LOADED · ${this.diffSelectedKeys.size} SELECTED` : "READY · .ZIP / .QDPX / .QDC / .MD / .JSON",
+        });
+        diffDeck.createDiv({
+          cls: "tpt-cc-muted",
+          text: "Inspect any colleague 6-Bay .zip Share Kit, REFI-QDA (.qdpx / .qdc), Methodology Pack (.md), or palette (.json) side-by-side and merge only checked changes.",
         });
 
-        const loadRow = diffCard.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+        const ingestDiskFile = async (f) => {
+          if (!f) return;
+          try {
+            this.diffErrorMsg = "";
+            this.diffWrongChronicleRaw = "";
+            const isBin = /\.(zip|qdpx|docx)$/i.test(f.name);
+            const payload = isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text();
+            let parsed;
+            try {
+              parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
+            } catch (parseErr) {
+              if (parseErr && parseErr.code === "WRONG_FILE_STUDY_CHRONICLE" && typeof payload === "string") {
+                this.diffWrongChronicleRaw = payload;
+              }
+              throw parseErr;
+            }
+            this.loadDiffFromParsed(parsed);
+            this.render();
+          } catch (e) {
+            this.diffErrorMsg = `${f.name}: ${e.message}`;
+            new Notice(`Could not import ${f.name}: ${e.message}`, 7000);
+            this.render();
+          }
+        };
+
+        const dropZone = diffDeck.createDiv({ cls: "tpt-cc-diff-dropzone" });
+        dropZone.createDiv({
+          cls: "tpt-cc-diff-drop-title",
+          text: "📥 Drop Colleague Share Kit (.zip), REFI-QDA (.qdpx / .qdc), Pack (.md), or Palette (.json) Here",
+        });
+        dropZone.createDiv({
+          cls: "tpt-cc-diff-drop-sub",
+          text: "Snapshots your current workspace automatically before applying any checked slot, objective, or inductive code.",
+        });
+        dropZone.addEventListener("dragover", (ev) => {
+          ev.preventDefault();
+          dropZone.classList.add("is-dragover");
+        });
+        dropZone.addEventListener("dragleave", () => {
+          dropZone.classList.remove("is-dragover");
+        });
+        dropZone.addEventListener("drop", async (ev) => {
+          ev.preventDefault();
+          dropZone.classList.remove("is-dragover");
+          const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+          if (f) await ingestDiskFile(f);
+        });
+
+        const loadRow = dropZone.createDiv({ cls: "tpt-cc-btn-row tpt-cc-mt-6" });
         const pickVaultBtn = loadRow.createEl("button", {
+          type: "button",
           cls: "tpt-cc-mini-btn",
-          text: "📂 Load Vault File (.md / .qdc / .json)…",
+          text: "📂 Load Vault File (.zip / .qdpx / .qdc / .md / .json)…",
         });
         pickVaultBtn.addEventListener("click", () => {
           this.plugin.openVaultFileForCommandCenterDiff(async (file) => {
@@ -7103,34 +7424,16 @@ function createCommandCenterViewClass(deps) {
         fileInput.accept = ".zip,.qdpx,.qdc,.md,.json,.txt,.xml";
         fileInput.addEventListener("change", async () => {
           const f = fileInput.files && fileInput.files[0];
-          if (!f) return;
           try {
-            this.diffErrorMsg = "";
-            this.diffWrongChronicleRaw = "";
-            const isBin = /\.(zip|qdpx|docx)$/i.test(f.name);
-            const payload = isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text();
-            let parsed;
-            try {
-              parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
-            } catch (parseErr) {
-              if (parseErr && parseErr.code === "WRONG_FILE_STUDY_CHRONICLE" && typeof payload === "string") {
-                this.diffWrongChronicleRaw = payload;
-              }
-              throw parseErr;
-            }
-            this.loadDiffFromParsed(parsed);
-            this.render();
-          } catch (e) {
-            this.diffErrorMsg = `${f.name}: ${e.message}`;
-            new Notice(`Could not import ${f.name}: ${e.message}`, 7000);
-            this.render();
+            if (f) await ingestDiskFile(f);
           } finally {
             fileInput.value = "";
           }
         });
 
         const pickDiskBtn = loadRow.createEl("button", {
-          cls: "tpt-cc-mini-btn",
+          type: "button",
+          cls: "mod-cta tpt-cc-mini-btn",
           text: "💻 Load From Disk (.zip / .qdpx / .qdc / .md / .json)…",
         });
         pickDiskBtn.addEventListener("click", () => fileInput.click());

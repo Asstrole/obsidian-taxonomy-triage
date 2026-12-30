@@ -460,3 +460,106 @@ describe("Unified Header Path-Chip Explorer Reveal — Every-Click Flash-Circle 
     }
   });
 });
+
+describe("Battery 06 Step 04 P0 Regressions — Virtual Share Kit Packaging, Glued-Token IRB & Poster PDF Scrubbing", () => {
+  const CommandCenterCore = require("../src/core/command-center-core.js");
+  const TriageCore = require("../src/core/triage-core.js");
+
+  it("B6-S1-F01, F02, F03 & F11: packages virtual .svg/.md deliverables, scrubs glued-digit/camelCase/@citekey & Executive_Poster.pdf streams, and records IRB-omitted binaries in 00_Contents.md", () => {
+    const store = IrbShieldCore.normalizePseudonymStore({
+      enabled: true,
+      realToPseudo: {
+        Dillion: "P-DILL-03",
+        Newman: "P-ALPHA-01",
+      },
+    });
+    const syncScrubber = (txt) => IrbShieldCore.scrubTextWithShield(String(txt == null ? "" : txt), store, { force: true }).text;
+
+    const pack = CommandCenterCore.createStudyPackFromWorkspace({
+      name: "Newman2019 & Dillion2026 Study",
+      objectives: [
+        { id: "obj1", name: "Newman2019 Lineage", objective: "Compare @dillionPsychology2026 with Newman2019." },
+      ],
+    });
+    const stats = {
+      paperCount: 4,
+      passageCount: 18,
+      topAuthors: [{ author: "Newman", count: 9 }, { author: "Dillion2026", count: 5 }],
+      slotCounts: { 1: 6, 4: 12 },
+      tierCounts: { full: 3, skim: 1, park: 0 },
+    };
+    const posterOpts = {
+      scopeName: "Newman2019 Corpus",
+      dateISO: "2026-12-30",
+      theme: "dark",
+    };
+    // Simulate pre-rendered unscrubbed PDF bytes + posterSpec (exact B6-S1-F03 scenario)
+    const rawPdf = CommandCenterCore.renderAnalyticsChartPDF("executive_one_pager", stats, posterOpts);
+    assert.equal(Buffer.from(rawPdf.bytes).toString("latin1").includes("Newman"), true, "pre-scrub PDF baseline contains Newman");
+
+    const analyticsFiles = [
+      {
+        fileName: "Executive_Poster_2026-12-30.pdf",
+        bytes: rawPdf.bytes,
+        posterSpec: { chartId: "executive_one_pager", stats, opts: posterOpts },
+      },
+    ];
+    const virtualAssets = [
+      {
+        path: "Coding_Balance_Newman2019.svg",
+        fileName: "Coding_Balance_Newman2019.svg",
+        textContent: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><text x="10" y="20">Newman2019 &amp; @dillionPsychology2026</text></svg>',
+      },
+      {
+        path: "Paper01_Dillion2026 (coder-alice).md",
+        fileName: "Paper01_Dillion2026 (coder-alice).md",
+        textContent: "# Notes on @dillionPsychology2026 and Newman2019\n",
+      },
+    ];
+    const previewTree = CommandCenterCore.buildShareKitZipPreviewTree(pack, {
+      dateISO: "2026-12-30",
+      includeObjectives: true,
+      includeQdc: true,
+      includeHtml: true,
+      includeJson: true,
+      selectedAssets: virtualAssets,
+      analyticsFiles,
+      chronicleFiles: [],
+      includeStudyChronicle: true, // B6-S3-F16: explicit empty chronicleFiles=[] must NOT add 3 phantom files
+    });
+
+    const bundle = CommandCenterCore.buildColleagueShareBundle(pack, {
+      triageCore: TriageCore,
+      dateISO: "2026-12-30",
+      includeObjectives: true,
+      includeQdc: true,
+      includeHtml: true,
+      includeJson: true,
+      extraAssets: virtualAssets,
+      analyticsFiles,
+      chronicleFiles: [],
+      structuredLayout: true,
+      irbScrubber: syncScrubber,
+      irbOmittedFiles: ["Bara_Newman2019_Scan.pdf"],
+    });
+
+    // 1. Promised count === actual written count (B6-S1-F01 + B6-S3-F16)
+    assert.equal(bundle.files.length, previewTree.totalFiles);
+    assert.ok(bundle.files.some((f) => f.startsWith("04_Triaged_Studies/") && f.endsWith(".svg")));
+    assert.ok(bundle.files.some((f) => f.startsWith("04_Triaged_Studies/") && f.endsWith(".md")));
+
+    // 2. Zero real tokens anywhere in zip entry names, 00_Contents.md, or Executive_Poster.pdf bytes (B6-S1-F02 + F03)
+    for (const entry of bundle.entries) {
+      assert.equal(/dillion|newman/i.test(entry.name), false, `entry name leaked PII: ${entry.name}`);
+      const ascii = Buffer.from(entry.data).toString("latin1");
+      assert.equal(/dillion|newman/i.test(ascii), false, `entry payload leaked PII in ${entry.name}`);
+    }
+
+    // 3. 00_Contents.md documents IRB-omitted binary attachment (B6-S1-F11)
+    const contentsEntry = bundle.entries.find((e) => e.name === "00_Contents.md");
+    assert.ok(contentsEntry);
+    const contentsMd = Buffer.from(contentsEntry.data).toString("utf8");
+    assert.match(contentsMd, /## 🛡️ IRB-Omitted Binaries/);
+    assert.match(contentsMd, /Bara_P-ALPHA-012019_Scan\.pdf/);
+  });
+});

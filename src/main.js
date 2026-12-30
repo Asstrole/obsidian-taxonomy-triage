@@ -50,6 +50,7 @@ const {
   Notice,
   Modal,
   Menu = null,
+  Scope = null,
   PluginSettingTab,
   Setting,
   FuzzySuggestModal,
@@ -8168,6 +8169,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         ItemView,
         Modal,
         Menu,
+        Scope,
         Notice,
         TFile,
         setIcon,
@@ -9523,8 +9525,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     try {
       if (!rawJson || !String(rawJson).trim()) throw new Error("File is empty");
       parsed = JSON.parse(String(rawJson));
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Root JSON must be an object");
-      if (parsed.entries !== undefined && !Array.isArray(parsed.entries)) throw new Error("entries field must be an array");
+      if (!parsed || typeof parsed !== "object") throw new Error("Root JSON must be an object or array");
+      if (!Array.isArray(parsed)) {
+        for (const arrKey of ["entries", "participants", "pseudonyms"]) {
+          if (parsed[arrKey] !== undefined && !Array.isArray(parsed[arrKey])) {
+            throw new Error(`${arrKey} field must be an array`);
+          }
+        }
+        for (const mapKey of ["realToPseudo", "pseudoToReal"]) {
+          if (parsed[mapKey] !== undefined && (!parsed[mapKey] || typeof parsed[mapKey] !== "object" || Array.isArray(parsed[mapKey]))) {
+            throw new Error(`${mapKey} field must be a plain object`);
+          }
+        }
+      }
     } catch (parseErr) {
       const err = new Error(
         `IRB Shield blocked external egress: ${keyPath} exists but is corrupt (${parseErr?.message || parseErr}). Repair or remove it before sending content externally.`
@@ -16010,7 +16023,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         tone: "l2",
         icon: "layout-dashboard",
         label: "Command Center",
-        role: "9-Tab Hub",
+        role: "8-Tab Hub + Share",
         pluginId: "taxonomy-pdf-triage",
         viewTypes: [VIEW_TYPE_COMMAND_CENTER, "tpt-command-center"],
       },
@@ -16459,6 +16472,38 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         }
       });
     }
+
+    const kitStoreForMenu =
+      typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function"
+        ? AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app)
+        : null;
+    const kitCntForMenu = kitStoreForMenu && Array.isArray(kitStoreForMenu.items) ? kitStoreForMenu.items.length : 0;
+    menu.addItem((item) => {
+      this.decorateStatusBarMenuRow(item, {
+        pill: "KIT",
+        widePill: true,
+        tone: "l5",
+        icon: "gift",
+        label: "Share Kit & Package Builder",
+        role: kitCntForMenu > 0 ? `${kitCntForMenu} Staged · 6-Bay .zip` : "6-Bay .zip & Cart",
+        ledLight: kitCntForMenu > 0 ? "green" : "",
+      });
+      item.onClick((evt) => {
+        if (
+          evt &&
+          (evt.shiftKey || evt.altKey) &&
+          typeof AporiaPipelineGuideUI !== "undefined" &&
+          typeof AporiaPipelineGuideUI.openCaptureCartDrawer === "function"
+        ) {
+          AporiaPipelineGuideUI.openCaptureCartDrawer(this.app, {
+            initialCompartment: "share",
+            sourceEl: anchorEl,
+          });
+          return;
+        }
+        this.activateCommandCenterView("package-builder");
+      });
+    });
 
     menu.addItem((item) => {
       this.decorateStatusBarMenuRow(item, {
@@ -18372,14 +18417,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (chartId) {
       const cid = CommandCenterCore.normalizeAnalyticsChartId(chartId);
       if (format === "pdf") {
-        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, stats, {
-          taxonomy: tax,
+        const irbDirect = await this.loadDirectIrbStoreFailClosed();
+        const irbOn = Boolean(irbDirect && irbDirect.active && irbDirect.store);
+        const syncScrub = irbOn
+          ? (txt) => IrbShieldCore.scrubTextWithShield(String(txt == null ? "" : txt), irbDirect.store, { force: true }).text
+          : null;
+        const scrubObj = (v) => {
+          if (!syncScrub) return v;
+          if (typeof v === "string") return syncScrub(v);
+          if (Array.isArray(v)) return v.map(scrubObj);
+          if (v && typeof v === "object" && !(v instanceof Uint8Array)) {
+            const o = {};
+            for (const [k, val] of Object.entries(v)) o[k] = scrubObj(val);
+            return o;
+          }
+          return v;
+        };
+        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, irbOn ? scrubObj(stats) : stats, {
+          taxonomy: irbOn ? scrubObj(tax) : tax,
           theme,
-          scopeName: safeScope,
+          scopeName: irbOn ? syncScrub(safeScope) : safeScope,
           dateISO,
           bucket,
-          irrResult,
-          constellation,
+          irrResult: irbOn ? scrubObj(irrResult) : irrResult,
+          constellation: irbOn ? scrubObj(constellation) : constellation,
+          irbScrubber: syncScrub,
         });
         return this.writeVaultBinaryFileWithExt(vbFolder, pdfRes.fileName.replace(/\.pdf$/i, ""), ".pdf", pdfRes.bytes);
       }
@@ -19878,6 +19940,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       chronicleFiles = [],
       qualitativeCodebook = null,
       structuredLayout = false,
+      expectedFileCount = 0,
     } = {}
   ) {
     const baseFolder = normalizePath(String(this.settings.objectivesFolder || "_Research_Objectives").trim());
@@ -19886,7 +19949,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const rawVaultName = this.app?.vault?.getName?.() || "";
     const dateISO = new Date().toISOString().slice(0, 10);
 
-    // Fail-closed IRB Shield pre-flight (B2-W2-FA-06 + B3-W2-FA-11)
+    // Fail-closed IRB Shield pre-flight (B2-W2-FA-06 + B3-W2-FA-11 + B6-S1-F01..F03)
     const irbState = await this.loadDirectIrbStoreFailClosed();
     const irbActive = Boolean(irbState && irbState.active);
     const scrubShareStr = async (v) => {
@@ -19894,6 +19957,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       if (!s) return s;
       return (await this.scrubTextForIrbIfExternal(s, "share-kit")).text;
     };
+    const syncIrbScrubber =
+      irbActive && irbState.store && IrbShieldCore && typeof IrbShieldCore.scrubTextWithShield === "function"
+        ? (txt) => IrbShieldCore.scrubTextWithShield(String(txt == null ? "" : txt), irbState.store, { force: true }).text
+        : null;
     const vaultName = irbActive && rawVaultName ? await scrubShareStr(rawVaultName) : rawVaultName;
     const scrubShareDeep = async (val) => {
       if (typeof val === "string") return scrubShareStr(val);
@@ -19916,20 +19983,63 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const safeMethodsMd = irbActive && methodsMarkdown ? await scrubShareStr(methodsMarkdown) : methodsMarkdown;
     const safeExtraPacks = irbActive && Array.isArray(extraPacks) ? await scrubShareDeep(extraPacks) : extraPacks;
     const safeNlmPrompts = irbActive && Array.isArray(notebookLMPrompts) ? await scrubShareDeep(notebookLMPrompts) : notebookLMPrompts;
-    const safeAnalyticsFiles = irbActive && Array.isArray(analyticsFiles) ? await scrubShareDeep(analyticsFiles) : analyticsFiles;
+    const rawSafeAnalyticsFiles = irbActive && Array.isArray(analyticsFiles) ? await scrubShareDeep(analyticsFiles) : analyticsFiles;
+    const safeAnalyticsFiles = [];
+    for (const af of Array.isArray(rawSafeAnalyticsFiles) ? rawSafeAnalyticsFiles : []) {
+      if (!af) continue;
+      if (irbActive && af.posterSpec && typeof CommandCenterCore?.renderAnalyticsChartPDF === "function") {
+        const regen = CommandCenterCore.renderAnalyticsChartPDF(
+          af.posterSpec.chartId || "executive_one_pager",
+          af.posterSpec.stats || null,
+          Object.assign({}, af.posterSpec.opts || {}, { irbScrubber: syncIrbScrubber })
+        );
+        safeAnalyticsFiles.push(Object.assign({}, af, { bytes: regen && regen.bytes ? regen.bytes : af.bytes }));
+      } else {
+        safeAnalyticsFiles.push(af);
+      }
+    }
     const safeChronicleFiles = irbActive && Array.isArray(chronicleFiles) ? await scrubShareDeep(chronicleFiles) : chronicleFiles;
     const safeQualCodebook = irbActive && qualitativeCodebook ? await scrubShareDeep(qualitativeCodebook) : qualitativeCodebook;
 
     if (format === "zip") {
       const preparedAssets = [];
-      let omittedBinaryCount = 0;
+      const irbOmittedFiles = [];
+      const omittedOtherFiles = [];
       const textExts = new Set([".md", ".excalidraw.md", ".txt", ".csv", ".tsv", ".html", ".htm", ".svg", ".json", ".qdc", ".base", ".tex", ".qmd", ".typ", ".bib", ".xml"]);
       for (const a of Array.isArray(selectedAssets) ? selectedAssets : []) {
-        if (!a || !a.path) continue;
-        if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(a.path || a.fileName)) continue;
+        if (!a) continue;
+        const candidateRef = a.path || a.fileName || a.title || a.id || "";
+        if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(candidateRef)) continue;
+        if (typeof AporiaPipelineGuideCore !== "undefined" && typeof AporiaPipelineGuideCore.isShareKitBlockedIrbPath === "function" && AporiaPipelineGuideCore.isShareKitBlockedIrbPath(candidateRef)) continue;
+
+        // Branch 1: Virtual / Live-Harvested in-memory deliverable (B6-S1-F01)
+        const virtualRec =
+          (!a.path && (typeof a.content === "string" || typeof a.virtualTextContent === "string"))
+            ? a
+            : (!a.path && a.id && this._sharedCartVirtualAssets instanceof Map && this._sharedCartVirtualAssets.has(a.id))
+            ? this._sharedCartVirtualAssets.get(a.id)
+            : null;
+        if (virtualRec && (typeof virtualRec.content === "string" || typeof virtualRec.virtualTextContent === "string")) {
+          const rawVirtualText =
+            typeof virtualRec.content === "string" ? virtualRec.content : String(virtualRec.virtualTextContent || "");
+          const vExt = String(a.ext || virtualRec.ext || ".md");
+          const rawVName = a.fileName || virtualRec.fileName || `${a.title || virtualRec.title || a.id || "deliverable"}${vExt.startsWith(".") ? vExt : "." + vExt}`;
+          const textContent = irbActive ? await scrubShareStr(rawVirtualText) : rawVirtualText;
+          const safeFileName = irbActive ? await scrubShareStr(rawVName) : rawVName;
+          preparedAssets.push({ path: safeFileName, fileName: safeFileName, textContent });
+          continue;
+        }
+
+        if (!a.path) {
+          if (a.fileName || a.title || a.id) omittedOtherFiles.push(String(a.fileName || a.title || a.id));
+          continue;
+        }
         const tf = this.app.vault.getAbstractFileByPath(a.path);
-        if (!(tf instanceof TFile)) continue;
-        const extLow = String(a.ext || `.${tf.extension || ""}`).toLowerCase();
+        if (!(tf instanceof TFile)) {
+          omittedOtherFiles.push(String(a.fileName || a.path));
+          continue;
+        }
+        const extLow = String(a.ext || (a.path.toLowerCase().endsWith(".excalidraw.md") ? ".excalidraw.md" : `.${tf.extension || ""}`)).toLowerCase();
         try {
           if (textExts.has(extLow)) {
             const rawText = await this.app.vault.cachedRead(tf);
@@ -19938,18 +20048,21 @@ class TaxonomyPdfTriagePlugin extends Plugin {
             const safeAssetPath = irbActive ? await scrubShareStr(a.path) : a.path;
             preparedAssets.push({ path: safeAssetPath, fileName: safeFileName, textContent });
           } else if (irbActive) {
-            omittedBinaryCount++;
+            const safeOmittedName = await scrubShareStr(a.fileName || tf.name || a.path);
+            irbOmittedFiles.push(safeOmittedName);
           } else {
             const ab = await this.app.vault.readBinary(tf);
             preparedAssets.push({ path: a.path, fileName: a.fileName || tf.name, bytes: new Uint8Array(ab) });
           }
         } catch (assetErr) {
           if (assetErr && assetErr.isIrbShieldBlock) throw assetErr;
+          omittedOtherFiles.push(String(a.fileName || a.path));
         }
       }
+      const omittedBinaryCount = irbOmittedFiles.length;
       if (omittedBinaryCount > 0) {
         new Notice(
-          `IRB Shield omitted ${omittedBinaryCount} binary attachment(s) from the Share Kit .zip to prevent unredacted egress.`,
+          `IRB Shield omitted ${omittedBinaryCount} binary attachment(s) from the Share Kit .zip to prevent unredacted egress (recorded in 00_Contents.md).`,
           6500
         );
       }
@@ -19971,8 +20084,23 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         qualitativeCodebook: safeQualCodebook,
         structuredLayout,
         vaultName,
+        irbScrubber: syncIrbScrubber,
+        irbOmittedFiles,
+        omittedFiles: omittedOtherFiles,
       });
-      if (omittedBinaryCount > 0) bundle.irbOmittedBinaries = omittedBinaryCount;
+      if (omittedBinaryCount > 0) {
+        bundle.irbOmittedBinaries = omittedBinaryCount;
+        bundle.irbOmittedFiles = irbOmittedFiles.slice();
+      }
+      const expectedAfterKnownOmissions =
+        expectedFileCount > 0 ? Math.max(0, expectedFileCount - omittedBinaryCount - omittedOtherFiles.length) : 0;
+      if (expectedAfterKnownOmissions > 0 && bundle.files.length !== expectedAfterKnownOmissions) {
+        bundle.countMismatch = { expected: expectedAfterKnownOmissions, actual: bundle.files.length };
+        new Notice(
+          `⚠️ Share Kit packaged ${bundle.files.length} of ${expectedAfterKnownOmissions} expected file(s) — check 00_Contents.md manifest.`,
+          6500
+        );
+      }
       const safeZipName = irbActive ? await scrubShareStr(bundle.fileName) : bundle.fileName;
       const fullPath = normalizePath(`${shareFolder}/${safeZipName}`);
       const existing = this.app.vault.getAbstractFileByPath(fullPath);
