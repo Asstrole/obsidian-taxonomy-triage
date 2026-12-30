@@ -160,4 +160,76 @@ describe("Universal 2-Compartment Atelier Cart (Obsidian + Shared Core)", () => 
     assert.equal(shareStore.items.length, 0);
     assert.equal(capStore.items.length, 1, "Clearing Share Kit never touches Diagnostic Snaps");
   });
+
+  it("B5-S3-F01, B5-S3-F02, B5-S2-F02 & B5-S1-F09: blocks _IRB_Key_Local_Only/*, scrubs IRB pseudonyms (incl. realToPseudo), fails closed on corrupt IRB JSON, honors explicit stageId (l0/l1_5/l3_5), and tokenizes multi-backticks", async () => {
+    // 1. _IRB_Key_Local_Only/* directory block (any filename inside)
+    assert.equal(pipeCore.isShareKitBlockedIrbPath("_IRB_Key_Local_Only/notes_roster.md"), true);
+    assert.equal(pipeCore.isShareKitBlockedIrbPath("Study_A/_IRB_Key_Local_Only/interview_schedule.txt"), true);
+
+    // 2. Explicit stageId precedence (both dot and underscore forms) over title keyword heuristics
+    assert.equal(
+      pipeCore.inferShareKitStageMeta({ stageId: "l0", title: "Living Frontier: Qualitative Trust", sourceLabel: "Living Frontier" }).stageCode,
+      "L0"
+    );
+    assert.equal(
+      pipeCore.inferShareKitStageMeta({ stageId: "l1_5", title: "Exported Archive", sourceLabel: "Qualitative Studio" }).stageCode,
+      "L1.5"
+    );
+    assert.equal(
+      pipeCore.inferShareKitStageMeta({ stageId: "l3_5", title: "Compiled Manuscript", sourceLabel: "Evidence Loom" }).stageCode,
+      "L3.5"
+    );
+
+    // 3. Multi-backtick code span tokenization (0 raw backticks leaked on both ```code``` and `` ```json ``)
+    const toks = pipeCore.tokenizeGuideRichText("Fenced ```code``` blocks, `` ```json ``, and **bold** labels.");
+    const codeToks = toks.filter((t) => t.type === "code").map((t) => t.value);
+    assert.deepEqual(codeToks, ["code", "```json"]);
+    assert.ok(!toks.some((t) => t.type === "text" && t.value.includes("`")));
+
+    // 4. Active IRB pseudonym scrubbing + corrupt JSON fail-closed abort in Universal Share Kit
+    const ui = loadPipelineGuideUIWithMockObsidian();
+    const files = new Map([
+      ["_IRB_Key_Local_Only/pseudonyms.json", JSON.stringify({ enabled: true, realToPseudo: { "Dr. Maria Alvarez": "Participant_P07" } })],
+      ["_IRB_Key_Local_Only/notes_roster.md", "Dr. Maria Alvarez = P07"],
+      ["_Manuscripts/Interview_Dr. Maria Alvarez.md", "# Session with Dr. Maria Alvarez\n\nDr. Maria Alvarez described custodial provenance."],
+    ]);
+    const fakeApp = {
+      vault: {
+        getAbstractFileByPath: (p) => (files.has(p) ? { path: p, stat: { size: files.get(p).length } } : null),
+        cachedRead: async (af) => files.get(af.path) || "",
+      },
+      plugins: { plugins: {} },
+    };
+    const shareStore = ui.getObsidianShareKitCartStore(fakeApp);
+    shareStore.items.length = 0;
+
+    // Attempt to stage _IRB_Key_Local_Only/notes_roster.md -> blocked fail-closed
+    const rosterAttempt = await ui.stageUniversalShareKitAssets(fakeApp, ["_IRB_Key_Local_Only/notes_roster.md"], { silent: true });
+    assert.equal(rosterAttempt.ok, false);
+    assert.equal(shareStore.items.length, 0);
+
+    // Stage real manuscript while IRB Shield is armed -> actively scrubbed in store!
+    const okRes = await ui.stageUniversalShareKitAssets(fakeApp, ["_Manuscripts/Interview_Dr. Maria Alvarez.md"], {
+      stageId: "l3_5",
+      sourceLabel: "Evidence Loom",
+      silent: true,
+    });
+    assert.equal(okRes.ok, true);
+    assert.equal(shareStore.items.length, 1);
+    assert.ok(!shareStore.items[0].title.includes("Maria Alvarez"), "title scrubbed");
+    assert.ok(!shareStore.items[0].fileName.includes("Maria Alvarez"), "fileName scrubbed");
+    assert.ok(!shareStore.items[0].content.includes("Maria Alvarez"), "content scrubbed");
+    assert.ok(shareStore.items[0].content.includes("Participant_P07"), "pseudonym applied");
+
+    // Corrupt _IRB_Key_Local_Only/pseudonyms.json -> fail-closed abort!
+    files.set("_IRB_Key_Local_Only/pseudonyms.json", "{ broken json !!!");
+    shareStore.items.length = 0;
+    const corruptRes = await ui.stageUniversalShareKitAssets(
+      fakeApp,
+      [{ id: "v1", title: "Memo", fileName: "Memo.md", content: "Notes on Dr. Maria Alvarez" }],
+      { silent: true }
+    );
+    assert.equal(corruptRes.ok, false, "must fail closed when pseudonyms.json is malformed");
+    assert.equal(shareStore.items.length, 0, "zero items may stage when IRB key is corrupt");
+  });
 });

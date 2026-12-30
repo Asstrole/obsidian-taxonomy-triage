@@ -2494,9 +2494,64 @@ function createCommandCenterViewClass(deps) {
     }
 
     stageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
-      const list = (Array.isArray(ids) ? ids : [ids])
-        .map((x) => String(x || "").trim())
-        .filter((x) => Boolean(x) && !(typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(x)));
+      const rawInputs = Array.isArray(ids) ? ids : [ids];
+      const forwardList = [];
+      const list = rawInputs
+        .map((x) => {
+          if (!x) return "";
+          if (typeof x === "object") {
+            const p = String(x.path || x.filePath || "").trim();
+            if (p) {
+              forwardList.push(p);
+              return p;
+            }
+            const vText = typeof x.content === "string" ? x.content : (typeof x.virtualTextContent === "string" ? x.virtualTextContent : null);
+            const rawId = String(x.id || "").trim();
+            if (vText !== null) {
+              const safeExt = String(x.ext || ".md").startsWith(".") ? String(x.ext || ".md") : `.${x.ext}`;
+              const safeFn = String(x.fileName || x.filename || `${x.title || rawId || "deliverable"}${safeExt}`).trim();
+              const vId = rawId || `virtual_${safeFn.replace(/[^A-Za-z0-9._-]+/g, "_")}`;
+              if (this.plugin) {
+                if (!(this.plugin._sharedCartVirtualAssets instanceof Map)) this.plugin._sharedCartVirtualAssets = new Map();
+                this.plugin._sharedCartVirtualAssets.set(vId, Object.assign({}, x, {
+                  id: vId,
+                  fileName: safeFn,
+                  ext: safeExt,
+                  content: vText,
+                }));
+              }
+              if (Array.isArray(this.researchAssets) && !this.researchAssets.some((a) => a && a.id === vId)) {
+                const classified = CommandCenterCore.classifyResearchAsset({
+                  id: vId,
+                  path: "",
+                  itemKind: "virtual",
+                  fileName: safeFn,
+                  title: String(x.title || safeFn),
+                  ext: safeExt,
+                  sizeBytes: Number(x.sizeBytes) || vText.length,
+                  mtime: Date.now(),
+                  dateISO: new Date().toISOString().slice(0, 10),
+                  tags: Array.isArray(x.tags) ? [...x.tags] : ["#aporia-staged"],
+                });
+                classified.isSuiteAsset = true;
+                classified.itemKind = "virtual";
+                classified.virtualTextContent = vText;
+                this.researchAssets = [...this.researchAssets, classified];
+              }
+              forwardList.push(Object.assign({}, x, { id: vId, fileName: safeFn, ext: safeExt, content: vText }));
+              return vId;
+            }
+            if (rawId) {
+              forwardList.push(rawId);
+              return rawId;
+            }
+            return "";
+          }
+          const s = String(x || "").trim();
+          if (s) forwardList.push(s);
+          return s;
+        })
+        .filter((x) => Boolean(x) && x !== "[object Object]" && !(typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(x)));
       if (this.plugin && !this.plugin._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds = new Set();
       for (const id of list) {
         this.selectedAssetIds.add(id);
@@ -2505,12 +2560,12 @@ function createCommandCenterViewClass(deps) {
       this.shareCart = CommandCenterCore.stageAssetsInCart(this.shareCart, list);
       if (
         !skipUniversalSync &&
-        list.length > 0 &&
+        forwardList.length > 0 &&
         !(this.plugin && this.plugin._syncingUniversalShareCart) &&
         typeof AporiaPipelineGuideUI !== "undefined" &&
         typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function"
       ) {
-        void AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app || this.plugin?.app, list, {
+        void AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app || this.plugin?.app, forwardList, {
           _fromTriageSync: true,
           silent: true,
         });
@@ -2523,6 +2578,7 @@ function createCommandCenterViewClass(deps) {
       for (const id of list) {
         this.selectedAssetIds.delete(id);
         if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.delete(id);
+        if (this.plugin?._sharedCartVirtualAssets instanceof Map) this.plugin._sharedCartVirtualAssets.delete(id);
       }
       this.shareCart = CommandCenterCore.unstageAssetsFromCart(this.shareCart, list);
       if (
@@ -2542,6 +2598,7 @@ function createCommandCenterViewClass(deps) {
     clearStagedAssets({ skipRender = false, skipUniversalSync = false } = {}) {
       this.selectedAssetIds.clear();
       if (this.plugin?._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds.clear();
+      if (this.plugin?._sharedCartVirtualAssets instanceof Map) this.plugin._sharedCartVirtualAssets.clear();
       this.shareCart = Object.assign({}, this.shareCart, { stagedAssetIds: [] });
       if (
         !skipUniversalSync &&
@@ -2867,6 +2924,20 @@ function createCommandCenterViewClass(deps) {
           this.vaultPacks = [];
         }
         try {
+          if (this.plugin?._sharedCartStagedAssetIds instanceof Set) {
+            for (const sid of this.plugin._sharedCartStagedAssetIds) {
+              if (sid) this.selectedAssetIds.add(String(sid));
+            }
+          }
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function") {
+            const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app || this.plugin?.app);
+            if (uStore && Array.isArray(uStore.items)) {
+              for (const uIt of uStore.items) {
+                const key = uIt && (uIt.path || uIt.id);
+                if (key) this.selectedAssetIds.add(String(key));
+              }
+            }
+          }
           this.researchAssets = await this.plugin.scanVaultResearchAssets();
           const validIds = new Set(this.researchAssets.map((a) => a.id));
           for (const id of [...this.selectedAssetIds]) {
@@ -7101,6 +7172,16 @@ function createCommandCenterViewClass(deps) {
           ? "tpt-cc-badge tpt-cc-badge-warn"
           : "tpt-cc-badge";
       const zBadge = zLeft.createSpan({ cls: zCls, text: this.zoteroPing.label });
+      if (this.zoteroPing && this.zoteroPing.suiteHttpError) {
+        const suiteErrBadge = zLeft.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-warn",
+          text: `⚠ ${this.zoteroPing.suiteHttpError}`,
+        });
+        setObsTip(
+          suiteErrBadge,
+          "Zotero Local API responded on /api, but /aporia-atelier/suite returned an error (for example, a fail-closed IRB Shield guard or bridge fault)."
+        );
+      }
       if (this.zoteroPing.status === "limited") {
         setObsTip(
           zBadge,
@@ -7128,7 +7209,7 @@ function createCommandCenterViewClass(deps) {
           const text = missingBratSlugs.join("\n");
           const doc = copyMissingBtn.ownerDocument || document;
           if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.copyTextInHostWindow === "function") {
-            void AporiaPipelineGuideUI.copyTextInHostWindow(text, doc);
+            void AporiaPipelineGuideUI.copyTextInHostWindow(doc, text);
             AporiaPipelineGuideUI.showWindowAwareNotice(doc, `Copied ${missingBratSlugs.length} BRAT slug(s) to clipboard.`, 3000);
           } else if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
             void navigator.clipboard.writeText(text);

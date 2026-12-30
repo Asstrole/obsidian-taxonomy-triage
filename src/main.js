@@ -15512,6 +15512,20 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (!reg) return;
     try {
       reg.unregisterPlugin("taxonomy-pdf-triage");
+      if (reg.stageAssetsInShareKit && !reg.stageAssetsInShareKit.__aaIsUniversalFallback) {
+        if (typeof reg.stageUniversalShareKitAssets === "function") {
+          const fallbackFn = (p, o) => reg.stageUniversalShareKitAssets(p, o);
+          fallbackFn.__aaIsUniversalFallback = true;
+          reg.stageAssetsInShareKit = fallbackFn;
+        } else if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function") {
+          const appRef = this.app;
+          const fallbackFn = (p, o) => AporiaPipelineGuideUI.stageUniversalShareKitAssets(appRef, p, o);
+          fallbackFn.__aaIsUniversalFallback = true;
+          reg.stageAssetsInShareKit = fallbackFn;
+        } else {
+          delete reg.stageAssetsInShareKit;
+        }
+      }
     } catch (_) {}
   }
 
@@ -15583,6 +15597,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       view.selectTab(tab || view.activeTab || "objectives", opts);
     }
     return view;
+  }
+
+  openCommandCenter(tab = null, opts = null) {
+    return this.activateCommandCenterView(tab, opts);
   }
 
   findSidebarTabGroup(splitRoot) {
@@ -15688,6 +15706,10 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
     }
     return view;
+  }
+
+  openCommandCenter(tab = null, opts = null) {
+    return this.activateCommandCenterView(tab, opts);
   }
 
   resolveChronicleRuntime() {
@@ -17672,46 +17694,121 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const rawList = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
     if (!rawList.length) return { ok: false, stagedPaths: [], totalStagedCount: 0 };
 
-    const cleanPaths = [
-      ...new Set(
-        rawList
-          .map((p) => {
-            if (typeof p === "string") return normalizePath(p.trim());
-            if (p && typeof p === "object" && (p.path || p.filePath)) return normalizePath(String(p.path || p.filePath).trim());
-            return "";
-          })
-          .filter((p) => Boolean(p) && !(typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(p)))
-      ),
-    ];
+    if (!(this._sharedCartVirtualAssets instanceof Map)) {
+      this._sharedCartVirtualAssets = new Map();
+    }
 
     let universalTotal = 0;
     let universalStagedIds = [];
+    let handledByUniversalCart = false;
     if (
       !this._syncingUniversalShareCart &&
       typeof AporiaPipelineGuideUI !== "undefined" &&
       typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function" &&
       this.app
     ) {
+      handledByUniversalCart = true;
+      const uRes = await AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app, rawList, {
+        _fromTriageSync: true,
+        sourceLabel,
+        silent,
+      });
+      if (!uRes || !uRes.ok) {
+        return {
+          ok: false,
+          irbError: (uRes && uRes.irbError) || "",
+          blockedIrbCount: (uRes && uRes.blockedIrbCount) || 0,
+          stagedPaths: [],
+          totalStagedCount: (uRes && Number(uRes.totalStagedCount)) || 0,
+        };
+      }
+      universalTotal = Number(uRes.totalStagedCount) || 0;
+      universalStagedIds = Array.isArray(uRes.stagedPaths) ? uRes.stagedPaths : [];
       try {
-        const uRes = await AporiaPipelineGuideUI.stageUniversalShareKitAssets(this.app, rawList, {
-          _fromTriageSync: true,
-          sourceLabel,
-          silent: true,
-        });
-        if (uRes && uRes.ok) {
-          universalTotal = Number(uRes.totalStagedCount) || 0;
-          universalStagedIds = Array.isArray(uRes.stagedPaths) ? uRes.stagedPaths : [];
+        const uStore = typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function"
+          ? AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app)
+          : null;
+        const storeItems = (uStore && Array.isArray(uStore.items)) ? uStore.items : [];
+        const stagedSet = new Set(universalStagedIds);
+        for (const sIt of storeItems) {
+          if (!sIt || !stagedSet.has(sIt.id)) continue;
+          if (!sIt.path && typeof sIt.content === "string") {
+            this._sharedCartVirtualAssets.set(sIt.id, {
+              id: sIt.id,
+              title: sIt.title || sIt.fileName || sIt.id,
+              fileName: sIt.fileName || `${sIt.id}${sIt.ext || ".md"}`,
+              ext: sIt.ext || ".md",
+              stageId: sIt.stageId || "",
+              sourceLabel: sIt.sourceLabel || sourceLabel || "",
+              content: sIt.content,
+            });
+          }
         }
       } catch (_) {}
     }
 
-    if (!cleanPaths.length && !universalStagedIds.length) {
+    const cleanPaths = [];
+    const virtualIds = [];
+    if (!handledByUniversalCart) {
+      // Fallback when _syncingUniversalShareCart === true (already scrubbed by pipeline-guide-ui.js) or headless test without AporiaPipelineGuideUI
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.loadObsidianIrbShieldFailClosed === "function" && this.app) {
+        const irbCheck = await AporiaPipelineGuideUI.loadObsidianIrbShieldFailClosed(this.app);
+        if (irbCheck && irbCheck.error) {
+          return { ok: false, irbError: irbCheck.error, stagedPaths: [], totalStagedCount: 0 };
+        }
+      }
+      for (const entry of rawList) {
+        if (typeof entry === "string") {
+          const np = normalizePath(entry.trim());
+          if (
+            np &&
+            !(typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(np)) &&
+            !(typeof AporiaPipelineGuideCore !== "undefined" && typeof AporiaPipelineGuideCore.isShareKitBlockedIrbPath === "function" && AporiaPipelineGuideCore.isShareKitBlockedIrbPath(np))
+          ) {
+            cleanPaths.push(np);
+          }
+        } else if (entry && typeof entry === "object") {
+          const rawP = String(entry.path || entry.filePath || "").trim();
+          if (rawP) {
+            const np = normalizePath(rawP);
+            if (
+              np &&
+              !(typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(np)) &&
+              !(typeof AporiaPipelineGuideCore !== "undefined" && typeof AporiaPipelineGuideCore.isShareKitBlockedIrbPath === "function" && AporiaPipelineGuideCore.isShareKitBlockedIrbPath(np))
+            ) {
+              cleanPaths.push(np);
+            }
+          } else if (typeof entry.content === "string" || typeof entry.virtualTextContent === "string") {
+            const ext = String(entry.ext || ".md").startsWith(".") ? String(entry.ext || ".md") : `.${entry.ext}`;
+            const fn = String(entry.fileName || entry.filename || `${entry.title || entry.id || "deliverable"}${ext}`).trim();
+            const vId = String(entry.id || `virtual_${fn.replace(/[^A-Za-z0-9._-]+/g, "_")}`).trim();
+            if (
+              vId &&
+              !(typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(fn)) &&
+              !(typeof AporiaPipelineGuideCore !== "undefined" && typeof AporiaPipelineGuideCore.isShareKitBlockedIrbPath === "function" && AporiaPipelineGuideCore.isShareKitBlockedIrbPath(fn))
+            ) {
+              this._sharedCartVirtualAssets.set(vId, Object.assign({}, entry, {
+                id: vId,
+                fileName: fn,
+                ext,
+                content: typeof entry.content === "string" ? entry.content : entry.virtualTextContent,
+              }));
+              virtualIds.push(vId);
+            }
+          }
+        }
+      }
+    }
+    const dedupPaths = [...new Set(cleanPaths)];
+
+    const allStagedIds = [...new Set([...dedupPaths, ...virtualIds, ...universalStagedIds])];
+    if (!allStagedIds.length) {
       return { ok: false, stagedPaths: [], totalStagedCount: 0 };
     }
     if (!this._sharedCartStagedAssetIds) this._sharedCartStagedAssetIds = new Set();
-    for (const p of cleanPaths) this._sharedCartStagedAssetIds.add(p);
+    for (const sid of allStagedIds) this._sharedCartStagedAssetIds.add(sid);
 
-    const scanRes = cleanPaths.length ? await this.scanVaultResearchAssets().catch(() => null) : null;
+    const scanRes = await this.scanVaultResearchAssets().catch(() => null);
     const scannedAssets = Array.isArray(scanRes)
       ? scanRes
       : scanRes && Array.isArray(scanRes.assets)
@@ -17729,9 +17826,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         view.researchAssets = scannedAssets;
         if (typeof view.recomputeTriageAnalytics === "function") view.recomputeTriageAnalytics();
       }
-      if (cleanPaths.length) {
-        view.stageAssets(cleanPaths, { skipUniversalSync: true });
-      }
+      view.stageAssets(allStagedIds, { skipUniversalSync: true });
       if (view.shareCart) {
         totalStagedCount = Math.max(
           totalStagedCount,
@@ -17745,7 +17840,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     if (shouldOpenShare && typeof this.openCommandCenter === "function") {
       await this.openCommandCenter("share");
     }
-    const reportedPaths = cleanPaths.length ? cleanPaths : universalStagedIds;
+    const reportedPaths = allStagedIds;
     if (!silent) {
       const leafNames = reportedPaths.map((p) => String(p).split("/").pop() || String(p));
       const summary = leafNames.length === 1 ? leafNames[0] : `${leafNames.length} file(s)`;
@@ -17912,6 +18007,51 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       rawAssets.push(classified);
     }
 
+    // Merge staged virtual deliverables from the universal [🛒] Colleague Share Kit Cart
+    try {
+      const seenVirtualIds = new Set(rawAssets.map((a) => String(a.id)));
+      const todayISO = new Date().toISOString().slice(0, 10);
+      const virtualPool = [];
+      if (this._sharedCartVirtualAssets instanceof Map) {
+        for (const vRec of this._sharedCartVirtualAssets.values()) {
+          if (vRec && vRec.id) virtualPool.push(vRec);
+        }
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function") {
+        const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app);
+        if (uStore && Array.isArray(uStore.items)) {
+          for (const uIt of uStore.items) {
+            if (uIt && uIt.id && !uIt.path) virtualPool.push(uIt);
+          }
+        }
+      }
+      for (const vIt of virtualPool) {
+        const vId = String(vIt.id || "").trim();
+        if (!vId || seenVirtualIds.has(vId)) continue;
+        seenVirtualIds.add(vId);
+        const safeExt = String(vIt.ext || ".md").startsWith(".") ? String(vIt.ext || ".md") : `.${vIt.ext}`;
+        const safeText = String(vIt.content ?? vIt.virtualTextContent ?? "");
+        const safeFn = String(vIt.fileName || `${vId}${safeExt}`);
+        if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(safeFn)) continue;
+        const classifiedVirtual = CommandCenterCore.classifyResearchAsset({
+          id: vId,
+          path: "",
+          itemKind: "virtual",
+          fileName: safeFn,
+          title: String(vIt.title || safeFn),
+          ext: safeExt,
+          sizeBytes: Number(vIt.sizeBytes) || safeText.length,
+          mtime: Number(vIt.stagedAt) || Date.now(),
+          dateISO: todayISO,
+          tags: Array.isArray(vIt.tags) ? [...vIt.tags] : ["#aporia-staged"],
+        });
+        classifiedVirtual.isSuiteAsset = true;
+        classifiedVirtual.itemKind = "virtual";
+        classifiedVirtual.virtualTextContent = safeText;
+        rawAssets.push(classifiedVirtual);
+      }
+    } catch (_) {}
+
     const enriched = CommandCenterCore.detectSupersededAssets(rawAssets);
     this._lastVaultResearchAssets = enriched;
     this._lastVaultArchivedAssetCount = archivedCount;
@@ -18039,7 +18179,22 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const prepared = [];
     let omittedBinaryCount = 0;
     for (const a of list) {
-      if (!a || !a.path) continue;
+      if (!a) continue;
+      if (!a.path && a.itemKind === "virtual" && typeof a.virtualTextContent === "string") {
+        const rawVName = String(a.fileName || `${a.id || "deliverable"}${a.ext || ".md"}`);
+        if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(rawVName)) continue;
+        const safeVText = irbActive ? await scrubShareStr(a.virtualTextContent) : a.virtualTextContent;
+        const safeVName = irbActive ? await scrubShareStr(rawVName) : rawVName;
+        prepared.push(
+          Object.assign({}, a, {
+            fileName: safeVName,
+            name: safeVName,
+            data: new TextEncoder().encode(safeVText),
+          })
+        );
+        continue;
+      }
+      if (!a.path) continue;
       if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(a.path || a.fileName)) continue;
       const file = this.app?.vault?.getAbstractFileByPath?.(a.path);
       if (!(file instanceof TFile)) continue;
@@ -18974,6 +19129,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       });
       if (res.status >= 200 && res.status < 300) {
         let suitePlugins = [];
+        let suiteHttpError = "";
         try {
           const suiteRes = await httpObsidian({
             url: `http://localhost:${port}/aporia-atelier/suite?limit=0&include_segments=0`,
@@ -18982,13 +19138,25 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           });
           if (suiteRes.status >= 200 && suiteRes.status < 300 && suiteRes.json && Array.isArray(suiteRes.json.plugins)) {
             suitePlugins = suiteRes.json.plugins;
+          } else if (suiteRes.status >= 400 && suiteRes.status !== 404) {
+            const detail = suiteRes.json && (suiteRes.json.error || suiteRes.json.message)
+              ? `: ${String(suiteRes.json.error || suiteRes.json.message).slice(0, 96)}`
+              : "";
+            suiteHttpError = `/aporia-atelier/suite HTTP ${suiteRes.status}${detail}`;
           }
-        } catch (_) {}
+        } catch (suiteErr) {
+          const errMsg = String((suiteErr && suiteErr.message) || suiteErr || "");
+          const statusMatch = /\bstatus\s+(\d{3})\b/i.exec(errMsg);
+          if (statusMatch && Number(statusMatch[1]) >= 400 && Number(statusMatch[1]) !== 404) {
+            suiteHttpError = `/aporia-atelier/suite HTTP ${statusMatch[1]}`;
+          }
+        }
         return {
           status: "online",
           label: `✓ Online (Zotero Local API Ready :${port})`,
           itemCount: Array.isArray(res.json) ? res.json.length : 0,
           suitePlugins,
+          suiteHttpError,
         };
       }
       // API endpoint responded non-2xx (often 403 when Local API toggle is off) — confirm whether Zotero itself is running
@@ -19516,6 +19684,14 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     };
     const specs = [
       {
+        id: "zotero-library-sentinel",
+        name: "Zotero Library Sentinel",
+        layer: 0,
+        layerLabel: "Zotero · Layer 0",
+        description: "APA 7 title-casing linter, preprint→published upgrader, Living Frontier, In-Reader Citation Chaser, Tag Collision Merger & PDF Filename Linter",
+        repo: "https://github.com/Asstrole/zotero-library-sentinel",
+      },
+      {
         id: "zotero-taxonomy-notetaker",
         name: "Zotero Taxonomy Note-Taker",
         layerLabel: "Zotero · Layer 1",
@@ -19556,13 +19732,6 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         layerLabel: "Zotero · Layer 4",
         description: "Offline verbatim quote & .docx/.odt CSL_CITATION auditing, Item-Pane Provenance Shield & Retraction Watch checks",
         repo: "https://github.com/Asstrole/zotero-citation-provenance",
-      },
-      {
-        id: "zotero-library-sentinel",
-        name: "Zotero Library Sentinel",
-        layerLabel: "Zotero · Hygiene",
-        description: "APA 7 title-casing linter, preprint→published upgrader, In-Reader Citation Chaser, Tag Collision Merger & PDF Filename Linter",
-        repo: "https://github.com/Asstrole/zotero-library-sentinel",
       },
       {
         id: "zotero-atelier-organon",
