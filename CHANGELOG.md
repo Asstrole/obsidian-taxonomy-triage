@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.8] - 2026-12-30
+
+- Promoted global 📦 Package & Share console CTA (8 clean single-row domain tabs), 6-Bay Avionics Package Builder (virtual deliverable .zip parity, BAY 04 rocker, pre-scrub Executive Poster PDF, Avionics Co-Author Diff dropzone), itemized 00_Contents.md HTML Preview Guide, and Research Radar Ego-Graph pan/zoom HUD.
+
 ## [1.33.7] - 2026-12-30
 
 - Added interactive Pop-Out Chart Lightbox, inline pan/zoom HUD, and one-click Share Kit vector chart staging across Command Center Analytics and suite chart stages.
