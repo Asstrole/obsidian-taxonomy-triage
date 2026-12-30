@@ -2,6 +2,7 @@
  * Ambient, zero-context-switch intelligence for the active Markdown note, PDF, or Visual Book.
  * Pure Obsidian + Web DOM APIs (Desktop & Mobile; DOMParser SVG import, safe workspace APIs).
  */
+/* global AporiaPipelineGuideUI */
 "use strict";
 
 function createResearchRadarViewClass({
@@ -338,13 +339,22 @@ function createResearchRadarViewClass({
           return { available: true, zot, libs, rows, libTrees, recentIds };
         }
 
-        async pickItem(item, openInEditor = false) {
+        async pickItem(item, openInEditor = false, opts = {}) {
           if (!item) return;
+          const paneMode = opts && opts.newWindow ? "window" : "tab";
           if (item.file instanceof TFile) {
             this.close();
             this.radarView.setTargetFile(item.file);
             if (openInEditor) {
-              const leaf = this.app?.workspace?.getLeaf?.("tab");
+              if (paneMode === "window" && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openObsidianFileTarget === "function") {
+                await AporiaPipelineGuideUI.openObsidianFileTarget(this.app, item.file, { newWindow: true });
+                return;
+              }
+              let leaf = null;
+              if (paneMode === "window") {
+                try { leaf = this.app?.workspace?.getLeaf?.("window"); } catch (_) { leaf = null; }
+              }
+              if (!leaf) leaf = this.app?.workspace?.getLeaf?.("tab");
               if (leaf && typeof leaf.openFile === "function") await leaf.openFile(item.file);
             }
             return;
@@ -365,13 +375,13 @@ function createResearchRadarViewClass({
                 parentKey: item.key,
                 filename: item.primaryPdf.filename,
                 title: item.title,
-              }, "tab");
+              }, paneMode);
               new Notice(`Opened "${item.title.slice(0, 48)}" in Zotero Desk PDF Reader.`);
               return;
             }
             if (zot && typeof zot.openOrCreateNoteForItem === "function") {
               this.close();
-              const created = await zot.openOrCreateNoteForItem(item.libraryScope, item.key, "tab");
+              const created = await zot.openOrCreateNoteForItem(item.libraryScope, item.key, paneMode);
               if (created instanceof TFile) {
                 this.radarView.setTargetFile(created);
               }
@@ -604,6 +614,14 @@ function createResearchRadarViewClass({
                   ev.stopPropagation();
                   this.pickItem(it, true).catch(() => {});
                 });
+                if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+                  const cluster = AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+                    openBtn,
+                    () => this.pickItem(it, true, { newWindow: true }).catch(() => {}),
+                    { title: it.file ? "Open note in a floating pop-out window" : "Open PDF in a floating pop-out Reader window" }
+                  );
+                  if (cluster) cluster.addEventListener("click", (ev) => ev.stopPropagation());
+                }
 
                 setObsTip(row, it.path || it.notePath || it.title);
                 row.addEventListener("click", () => {
@@ -1590,17 +1608,25 @@ function createResearchRadarViewClass({
           });
         }
         if (hasPdf && zotPlugin && zRow.primaryPdf && typeof zotPlugin.openPdfInReaderTab === "function") {
+          const buildZotPdfSpec = () => ({
+            libraryScope: zRow.libraryScope || "users/0",
+            attachmentKey: zRow.primaryPdf.key,
+            parentKey: zRow.key,
+            filename: zRow.primaryPdf.filename,
+            title: zRow.title,
+          });
           const openPdfBtn = actRow.createEl("button", { cls: "tpt-radar-btn", text: "📖 Read PDF" });
           openPdfBtn.type = "button";
           openPdfBtn.addEventListener("click", () => {
-            zotPlugin.openPdfInReaderTab({
-              libraryScope: zRow.libraryScope || "users/0",
-              attachmentKey: zRow.primaryPdf.key,
-              parentKey: zRow.key,
-              filename: zRow.primaryPdf.filename,
-              title: zRow.title,
-            }, "tab");
+            zotPlugin.openPdfInReaderTab(buildZotPdfSpec(), "tab");
           });
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+            AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+              openPdfBtn,
+              () => zotPlugin.openPdfInReaderTab(buildZotPdfSpec(), "window"),
+              { title: "Read PDF in a floating pop-out Reader window" }
+            );
+          }
         }
         return;
       }
@@ -1712,6 +1738,17 @@ function createResearchRadarViewClass({
           });
           srcBtn.type = "button";
           srcBtn.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
+          if (
+            (snap.sourcePdfPath || /^zotero:\/\/open-pdf\//i.test(String(snap.zoteroUri || ""))) &&
+            typeof AporiaPipelineGuideUI !== "undefined" &&
+            typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function"
+          ) {
+            AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+              srcBtn,
+              () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile, { newWindow: true }),
+              { title: "Open Source PDF in a floating pop-out window" }
+            );
+          }
         }
         return;
       }
@@ -2133,6 +2170,17 @@ function createResearchRadarViewClass({
         btnSrc.type = "button";
         setObsTip(btnSrc, snap.sourcePdfPath ? "Open linked source PDF" : "Select item in Zotero");
         btnSrc.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
+        if (
+          (snap.sourcePdfPath || /^zotero:\/\/open-pdf\//i.test(String(snap.zoteroUri || ""))) &&
+          typeof AporiaPipelineGuideUI !== "undefined" &&
+          typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function"
+        ) {
+          AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+            btnSrc,
+            () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile, { newWindow: true }),
+            { title: "Open Source PDF in a floating pop-out window" }
+          );
+        }
       }
 
       const btnNlm = strip.createEl("button", { cls: "tpt-radar-btn", text: "📓 NotebookLM" });

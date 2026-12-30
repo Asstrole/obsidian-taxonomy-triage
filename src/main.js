@@ -3931,6 +3931,22 @@ class BatchTriageModal extends Modal {
         await this.app.workspace.openLinkText(this.lastSavedReportPath, "", true);
       }
     });
+    this.btnOpenReportCluster =
+      typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function"
+        ? AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+            this.btnOpenReport,
+            async () => {
+              if (!this.lastSavedReportPath) return;
+              if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openObsidianFileTarget === "function") {
+                await AporiaPipelineGuideUI.openObsidianFileTarget(this.app, this.lastSavedReportPath, { newWindow: true });
+              } else {
+                await this.app.workspace.openLinkText(this.lastSavedReportPath, "", "window");
+              }
+            },
+            { title: "Open Triage Report in a floating pop-out window" }
+          )
+        : null;
+    if (this.btnOpenReportCluster) this.btnOpenReportCluster.hidden = true;
 
     this.btnOpenMatrix = leftActs.createEl("button", { text: "🗂️ Open Matrix (.base)" });
     this.btnOpenMatrix.hidden = true;
@@ -3940,6 +3956,22 @@ class BatchTriageModal extends Modal {
         await this.app.workspace.openLinkText(this.lastSavedBasePath, "", true);
       }
     });
+    this.btnOpenMatrixCluster =
+      typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function"
+        ? AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+            this.btnOpenMatrix,
+            async () => {
+              if (!this.lastSavedBasePath) return;
+              if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openObsidianFileTarget === "function") {
+                await AporiaPipelineGuideUI.openObsidianFileTarget(this.app, this.lastSavedBasePath, { newWindow: true });
+              } else {
+                await this.app.workspace.openLinkText(this.lastSavedBasePath, "", "window");
+              }
+            },
+            { title: "Open Literature Matrix (.base) in a floating pop-out window" }
+          )
+        : null;
+    if (this.btnOpenMatrixCluster) this.btnOpenMatrixCluster.hidden = true;
 
     this.btnExportNotebookLM = leftActs.createEl("button", { text: "📚 NotebookLM Packet (.md)" });
     this.btnExportNotebookLM.hidden = true;
@@ -5297,7 +5329,9 @@ class BatchTriageModal extends Modal {
     this.btnStop.hidden = false;
     this.btnRetry.hidden = true;
     if (this.btnOpenReport) this.btnOpenReport.hidden = true;
+    if (this.btnOpenReportCluster) this.btnOpenReportCluster.hidden = true;
     if (this.btnOpenMatrix) this.btnOpenMatrix.hidden = true;
+    if (this.btnOpenMatrixCluster) this.btnOpenMatrixCluster.hidden = true;
     if (this.btnExportNotebookLM) this.btnExportNotebookLM.hidden = true;
     if (this.btnExportHtmlBrief) this.btnExportHtmlBrief.hidden = true;
     if (this.btnExportDefenseQA) this.btnExportDefenseQA.hidden = true;
@@ -6237,6 +6271,7 @@ class BatchTriageModal extends Modal {
           if (savedReportFile && this.btnOpenReport) {
             this.lastSavedReportPath = savedReportFile.path;
             this.btnOpenReport.hidden = false;
+            if (this.btnOpenReportCluster) this.btnOpenReportCluster.hidden = false;
           }
         } catch (e) {
           console.warn("[Taxonomy Triage] Failed saving batch report:", e);
@@ -6313,6 +6348,7 @@ class BatchTriageModal extends Modal {
           if (matRes?.baseFile && this.btnOpenMatrix) {
             this.lastSavedBasePath = matRes.baseFile.path;
             this.btnOpenMatrix.hidden = false;
+            if (this.btnOpenMatrixCluster) this.btnOpenMatrixCluster.hidden = false;
           }
         } catch (e) {
           console.warn("[Taxonomy Triage] Failed saving Literature Matrix / PRISMA SVG:", e);
@@ -14338,9 +14374,19 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     );
     const ws = this.app?.workspace;
     try {
-      const leaf =
-        (paneMode === "split" ? (ws?.getLeaf?.("split") || ws?.getLeaf?.("tab")) : ws?.getLeaf?.("tab"))
-        || ws?.getLeaf?.(false);
+      let leaf = null;
+      if (paneMode === "window") {
+        try {
+          leaf = ws?.getLeaf?.("window") || null;
+        } catch (_) {
+          leaf = null;
+        }
+        if (!leaf) leaf = ws?.getLeaf?.("tab") || ws?.getLeaf?.(false);
+      } else {
+        leaf =
+          (paneMode === "split" ? (ws?.getLeaf?.("split") || ws?.getLeaf?.("tab")) : ws?.getLeaf?.("tab"))
+          || ws?.getLeaf?.(false);
+      }
       if (leaf && isExcalidrawMd && hasExcalidrawView && typeof leaf.setViewState === "function") {
         // Directly activate Excalidraw view to avoid Obsidian's async metadataCache race on newly created .excalidraw.md files
         await leaf.setViewState({
@@ -17139,7 +17185,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return true;
   }
 
-  async openRadarSourcePdfOrZotero(snap, activeFile = null) {
+  async openRadarSourcePdfOrZotero(snap, activeFile = null, opts = {}) {
+    const useWin = Boolean(opts && opts.newWindow);
     const pdfPath = String((snap && snap.sourcePdfPath) || "").trim();
     if (pdfPath) {
       let pdfFile = this.app?.vault?.getAbstractFileByPath?.(pdfPath);
@@ -17147,9 +17194,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         pdfFile = this.app.metadataCache.getFirstLinkpathDest(pdfPath, activeFile instanceof TFile ? activeFile.path : "");
       }
       if (pdfFile instanceof TFile) {
+        if (useWin && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openObsidianFileTarget === "function") {
+          return await AporiaPipelineGuideUI.openObsidianFileTarget(this.app, pdfFile, { newWindow: true });
+        }
         const ws = this.app?.workspace;
         if (ws && typeof ws.getLeaf === "function") {
-          const leaf = ws.getLeaf("tab");
+          let leaf = null;
+          if (useWin) {
+            try { leaf = ws.getLeaf("window"); } catch (_) { leaf = null; }
+          }
+          if (!leaf) leaf = ws.getLeaf("tab");
           if (leaf && typeof leaf.openFile === "function") {
             await leaf.openFile(pdfFile);
             return true;
@@ -17158,6 +17212,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       }
     }
     const zUri = String((snap && snap.zoteroUri) || "").trim();
+    if (useWin && zUri && /^zotero:\/\/open-pdf\//i.test(zUri)) {
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openObsidianPdfTarget === "function") {
+        const ok = await AporiaPipelineGuideUI.openObsidianPdfTarget(this.app, zUri, { newWindow: true });
+        if (ok) return true;
+      }
+    }
     if (zUri && /^(?:https?:|zotero:|obsidian:)\/\//i.test(zUri) && typeof window !== "undefined" && typeof window.open === "function") {
       window.open(zUri, "_blank", "noopener,noreferrer");
       return true;
@@ -18153,7 +18213,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     return enriched;
   }
 
-  async openResearchAssetFile(asset) {
+  async openResearchAssetFile(asset, opts = {}) {
     if (!asset || !asset.path) return false;
     const file = this.app?.vault?.getAbstractFileByPath?.(asset.path);
     if (!(file instanceof TFile)) {
@@ -18163,7 +18223,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const ext = String(asset.ext || "").toLowerCase();
     const openInObsidian = [".md", ".excalidraw.md", ".base", ".pdf", ".svg", ".csv"].includes(ext);
     if (openInObsidian) {
-      return this.openFilePreferringExcalidraw(file, "tab");
+      return this.openFilePreferringExcalidraw(file, opts && opts.newWindow ? "window" : "tab");
     }
     // External formats (.html, .qdpx, .qdc, .tsv, .zip): Desktop default app, or Mobile path copy / blob download
     if (typeof this.app?.openWithDefaultApp === "function") {

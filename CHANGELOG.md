@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.9] - 2026-12-31
+
+- Suite-wide Dual-Open ([Open ... | ⧉]) pop-out window parity across Triage Reports, Matrix (.base), Research Radar, Command Center Assets & Study Chronicle, plus atomic .tmp/.bak cross-session Atelier Cart persistence.
+
 ## [1.33.8] - 2026-12-30
 
 - Promoted global 📦 Package & Share console CTA (8 clean single-row domain tabs), 6-Bay Avionics Package Builder (virtual deliverable .zip parity, BAY 04 rocker, pre-scrub Executive Poster PDF, Avionics Co-Author Diff dropzone), itemized 00_Contents.md HTML Preview Guide, and Research Radar Ego-Graph pan/zoom HUD.

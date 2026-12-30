@@ -1,6 +1,7 @@
 /* Aporia Atelier Command Center — Obsidian ItemView (MIT).
  * Safe Obsidian DOM helpers only; modern workspace leaf API; pure Web & Obsidian runtime; custom dark tooltips.
  */
+/* global AporiaPipelineGuideUI */
 "use strict";
 
 function createCommandCenterViewClass(deps) {
@@ -1090,6 +1091,14 @@ function createCommandCenterViewClass(deps) {
         });
         const openBtn = right.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "Open" });
         openBtn.addEventListener("click", () => this.view.plugin.openResearchAssetFile(asset));
+        const isExtAsset = [".html", ".htm", ".qdpx", ".qdc", ".tsv", ".zip"].includes(String(asset.ext || "").toLowerCase());
+        if (!isExtAsset && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+          AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+            openBtn,
+            () => this.view.plugin.openResearchAssetFile(asset, { newWindow: true }),
+            { title: "Open asset in a floating pop-out window" }
+          );
+        }
       }
 
       const acts = contentEl.createDiv({ cls: "tpt-cc-btn-row tpt-cc-modal-end" });
@@ -2228,10 +2237,17 @@ function createCommandCenterViewClass(deps) {
           const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app || plugin?.app);
           if (uStore && Array.isArray(uStore.items)) {
             if (plugin && !plugin._sharedCartStagedAssetIds) plugin._sharedCartStagedAssetIds = new Set();
+            if (plugin && (!plugin._sharedCartVirtualAssets || typeof plugin._sharedCartVirtualAssets.set !== "function")) {
+              plugin._sharedCartVirtualAssets = new Map();
+            }
             for (const uIt of uStore.items) {
-              if (uIt && uIt.path) {
-                this.selectedAssetIds.add(uIt.path);
-                if (plugin?._sharedCartStagedAssetIds) plugin._sharedCartStagedAssetIds.add(uIt.path);
+              const key = uIt && (uIt.path || uIt.id);
+              if (key) {
+                this.selectedAssetIds.add(key);
+                if (plugin?._sharedCartStagedAssetIds) plugin._sharedCartStagedAssetIds.add(key);
+                if (!uIt.path && uIt.id && plugin?._sharedCartVirtualAssets) {
+                  plugin._sharedCartVirtualAssets.set(uIt.id, Object.assign({}, uIt));
+                }
               }
             }
           }
@@ -3021,9 +3037,19 @@ function createCommandCenterViewClass(deps) {
           if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function") {
             const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app || this.plugin?.app);
             if (uStore && Array.isArray(uStore.items)) {
+              if (this.plugin && !this.plugin._sharedCartStagedAssetIds) this.plugin._sharedCartStagedAssetIds = new Set();
+              if (this.plugin && (!this.plugin._sharedCartVirtualAssets || typeof this.plugin._sharedCartVirtualAssets.set !== "function")) {
+                this.plugin._sharedCartVirtualAssets = new Map();
+              }
               for (const uIt of uStore.items) {
                 const key = uIt && (uIt.path || uIt.id);
-                if (key) this.selectedAssetIds.add(String(key));
+                if (key) {
+                  this.selectedAssetIds.add(String(key));
+                  this.plugin?._sharedCartStagedAssetIds?.add(String(key));
+                  if (!uIt.path && uIt.id) {
+                    this.plugin?._sharedCartVirtualAssets?.set(uIt.id, Object.assign({}, uIt));
+                  }
+                }
               }
             }
           }
@@ -7235,10 +7261,11 @@ function createCommandCenterViewClass(deps) {
                   title: singleArtifactPreview.fileName,
                   fileName: singleArtifactPreview.fileName,
                   ext: singleArtifactPreview.ext,
+                  content: singleArtifactPreview.content,
                   virtualTextContent: singleArtifactPreview.content,
                   sizeBytes: singleArtifactPreview.content.length,
                 },
-                { targetDoc: this.contentEl && this.contentEl.ownerDocument }
+                this.contentEl && this.contentEl.ownerDocument
               );
             });
           }
@@ -9610,6 +9637,13 @@ function createCommandCenterViewClass(deps) {
           : "Open in a new Obsidian workspace tab"
       );
       openBtn.addEventListener("click", () => this.plugin.openResearchAssetFile(asset));
+      if (!isExternal && typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+        AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+          openBtn,
+          () => this.plugin.openResearchAssetFile(asset, { newWindow: true }),
+          { title: "Open asset in a floating pop-out window" }
+        );
+      }
 
       let hasRow2 = false;
       if (asset.category === "triage_report" || asset.category === "constellation") {
@@ -11122,22 +11156,21 @@ function createCommandCenterViewClass(deps) {
         });
 
         const openStageMap = {
-          L0: ["taxonomy-zotero-sync:open-command-center", "Zotero Desk"],
-          L1: ["taxonomy-notetaker:taxonomy-open-floating-palette", "Taxonomy Note-Taker", "taxonomy-notetaker:taxonomy-quick-start-guide"],
-          "L1.5": ["qualitative-studio:open-qualitative-studio", "Qualitative Studio"],
-          L2: ["taxonomy-pdf-triage:batch-analyze-vault-pdfs", "Batch Triage"],
-          L3: ["taxonomy-constellation:open-constellation", "Constellation"],
-          "L3.5": ["evidence-loom:open-evidence-loom", "Evidence Loom"],
-          L4: ["citation-provenance:open-sidebar", "Provenance Auditor"],
-          L5: ["atelier-organon:open-workbench", "Atelier Organon"],
+          L0: ["taxonomy-zotero-sync:open-command-center", "Zotero Desk", null, "zotero-sync-command-center"],
+          L1: ["taxonomy-notetaker:taxonomy-open-floating-palette", "Taxonomy Note-Taker", "taxonomy-notetaker:taxonomy-quick-start-guide", null],
+          "L1.5": ["qualitative-studio:open-qualitative-studio", "Qualitative Studio", null, "qualitative-studio-view"],
+          L2: ["taxonomy-pdf-triage:batch-analyze-vault-pdfs", "Batch Triage", null, null],
+          L3: ["taxonomy-constellation:open-constellation", "Constellation", null, "taxonomy-constellation-view"],
+          "L3.5": ["evidence-loom:open-evidence-loom", "Evidence Loom", null, "evidence-loom-workspace"],
+          L4: ["citation-provenance:open-sidebar", "Provenance Auditor", null, "citation-provenance-audit"],
+          L5: ["atelier-organon:open-workbench", "Atelier Organon", null, "atelier-organon-workbench"],
         };
         const stageLaunch = openStageMap[spec.code];
         const stagePrimaryCmd = stageLaunch && appRef?.commands?.commands?.[stageLaunch[0]] ? stageLaunch[0] : null;
         const stageFallbackCmd = stageLaunch && stageLaunch[2] && appRef?.commands?.commands?.[stageLaunch[2]] ? stageLaunch[2] : null;
+        const stageViewType = stageLaunch && stageLaunch[3] && appRef?.viewRegistry?.viewByType?.[stageLaunch[3]] ? stageLaunch[3] : null;
         if (stageLaunch && (stagePrimaryCmd || stageFallbackCmd)) {
-          const openStBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "↗ Open" });
-          setObsTip(openStBtn, `Open ${stageLaunch[1]} (${spec.code})`);
-          openStBtn.addEventListener("click", () => {
+          const runStageDefault = () => {
             try {
               if (spec.code === "L1" && stagePrimaryCmd && stageFallbackCmd) {
                 const tnt = appRef?.plugins?.plugins?.["taxonomy-notetaker"];
@@ -11147,7 +11180,29 @@ function createCommandCenterViewClass(deps) {
               }
               appRef.commands.executeCommandById(stagePrimaryCmd || stageFallbackCmd);
             } catch (_) {}
-          });
+          };
+          const openStBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "↗ Open" });
+          setObsTip(openStBtn, `Open ${stageLaunch[1]} (${spec.code})`);
+          openStBtn.addEventListener("click", runStageDefault);
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+            AporiaPipelineGuideUI.pairButtonWithDualOpenPopout(
+              openStBtn,
+              async () => {
+                try {
+                  if (stageViewType && appRef?.workspace && typeof appRef.workspace.getLeaf === "function") {
+                    const winLeaf = appRef.workspace.getLeaf("window");
+                    if (winLeaf && typeof winLeaf.setViewState === "function") {
+                      await winLeaf.setViewState({ type: stageViewType, active: true });
+                      appRef.workspace.revealLeaf?.(winLeaf);
+                      return;
+                    }
+                  }
+                } catch (_) {}
+                runStageDefault();
+              },
+              { title: `Open ${stageLaunch[1]} (${spec.code}) in a floating pop-out window` }
+            );
+          }
         }
 
         const saveOneBtn = cActs.createEl("button", { type: "button", cls: "tpt-cc-btn", text: `💾 Save ${spec.code}.md` });
