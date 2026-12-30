@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.7] - 2026-12-30
+
+- Added interactive Pop-Out Chart Lightbox, inline pan/zoom HUD, and one-click Share Kit vector chart staging across Command Center Analytics and suite chart stages.
+
 ## [1.33.6] - 2026-12-29
 
 - Battery 05 bidirectional Share Kit virtual-asset sync, standalone unload fallback, Cockpit L0 ordering, and cohesive telemetry polish.

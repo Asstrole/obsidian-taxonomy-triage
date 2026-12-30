@@ -7718,14 +7718,14 @@ function createCommandCenterViewClass(deps) {
 
       const captionBar = deckBody.createDiv({ cls: "tpt-cc-chart-caption-row" });
       captionBar.createSpan({ cls: "tpt-cc-muted", text: `${activeChartMeta.title} — ${activeChartMeta.caption}` });
+      const rightControls = captionBar.createDiv({ cls: "tpt-cc-pill-group" });
       if (activeChartId === "velocity_sparkline") {
-        const bktGrp = captionBar.createDiv({ cls: "tpt-cc-pill-group" });
         for (const [bId, bLbl] of [
           ["auto", "Auto"],
           ["daily", "Daily"],
           ["weekly", "Weekly"],
         ]) {
-          const bBtn = bktGrp.createEl("button", {
+          const bBtn = rightControls.createEl("button", {
             type: "button",
             cls: `tpt-cc-pill${this.analyticsVelocityBucket === bId ? " is-active" : ""}`,
             text: bLbl,
@@ -7739,18 +7739,78 @@ function createCommandCenterViewClass(deps) {
         }
       }
 
-      const svgRes = CommandCenterCore.renderAnalyticsChartSVG(activeChartId, stats, {
-        taxonomy: this.plugin.resolveActiveTaxonomy(),
-        theme: this.analyticsTheme,
-        scopeName: scopeLabel,
-        bucket: this.analyticsVelocityBucket,
-        irrResult: liveIrr,
-        constellation: liveConstellation,
+      const renderChartForTheme = (th) =>
+        CommandCenterCore.renderAnalyticsChartSVG(activeChartId, stats, {
+          taxonomy: this.plugin.resolveActiveTaxonomy(),
+          theme: th || this.analyticsTheme,
+          scopeName: scopeLabel,
+          bucket: this.analyticsVelocityBucket,
+          irrResult: liveIrr,
+          constellation: liveConstellation,
+        });
+
+      const svgRes = renderChartForTheme(this.analyticsTheme);
+      const chartBaseSlug = `cc-${activeChartId.replace(/_/g, "-")}`;
+      const chartStageMeta = {
+        title: `${activeChartMeta.title} (${scopeLabel})`,
+        fileNameBase: chartBaseSlug,
+        stageId: "l2",
+        collection: "Command Center Analytics",
+        getSvgForTheme: (th) => renderChartForTheme(th).svg,
+      };
+
+      let svgStage = null;
+      const lbBtn = rightControls.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-pill",
+        text: "⤢ Pop-Out Lightbox",
       });
-      const svgStage = deckBody.createDiv({
+      setObsTip(lbBtn, "Open interactive full-screen Chart Lightbox (wheel zoom, drag pan, Slate/Paper toggle, 2× PNG)");
+      lbBtn.addEventListener("click", () => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openAporiaChartLightbox === "function") {
+          AporiaPipelineGuideUI.openAporiaChartLightbox(
+            this.app,
+            Object.assign({}, chartStageMeta, {
+              sourceEl: svgStage || lbBtn,
+              targetDoc: deckBody.ownerDocument,
+            })
+          );
+        }
+      });
+
+      const kitBtn = rightControls.createEl("button", {
+        type: "button",
+        cls: "tpt-cc-pill",
+        text: "🎁 + Share Kit",
+      });
+      setObsTip(kitBtn, "Stage active vector chart (.svg) in the Universal Share Kit Cart");
+      kitBtn.addEventListener("click", () => {
+        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function") {
+          void AporiaPipelineGuideUI.stageUniversalShareKitAssets(
+            this.app,
+            [
+              {
+                id: `cc-chart::${activeChartId}`,
+                title: chartStageMeta.title,
+                fileName: `${chartBaseSlug}.svg`,
+                ext: ".svg",
+                stageId: "l2",
+                collection: "Command Center Analytics",
+                content: renderChartForTheme(this.analyticsTheme).svg,
+              },
+            ],
+            { sourceDoc: deckBody.ownerDocument }
+          );
+        }
+      });
+
+      svgStage = deckBody.createDiv({
         cls: `tpt-cc-svg-stage${activeChartId === "executive_one_pager" ? " is-wide-poster" : ""}`,
       });
       appendSvgNodeSafely(svgStage, svgRes.svg);
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.enhanceAporiaChartStage === "function") {
+        AporiaPipelineGuideUI.enhanceAporiaChartStage(this.app, svgStage, chartStageMeta);
+      }
     }
 
     renderShareKitCartDrawer(parent, allAssets, profiles, packs) {
