@@ -8218,6 +8218,12 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "open-package-builder",
+      name: "Open 6-bay colleague package builder and share kit",
+      callback: () => this.activateCommandCenterView("package-builder"),
+    });
+
+    this.addCommand({
       id: "open-quick-start-guide",
       name: "Open quick-start guide",
       callback: () => new QuickStartModal(this.app, this, this.getActiveHostDoc()).open(),
@@ -18007,7 +18013,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       rawAssets.push(classified);
     }
 
-    // Merge staged virtual deliverables from the universal [🛒] Colleague Share Kit Cart
+    // Merge staged deliverables (both virtual AND non-suite-folder vault files) from the universal [🛒] Colleague Share Kit Cart
     try {
       const seenVirtualIds = new Set(rawAssets.map((a) => String(a.id)));
       const todayISO = new Date().toISOString().slice(0, 10);
@@ -18017,12 +18023,54 @@ class TaxonomyPdfTriagePlugin extends Plugin {
           if (vRec && vRec.id) virtualPool.push(vRec);
         }
       }
-      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function") {
-        const uStore = AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app);
-        if (uStore && Array.isArray(uStore.items)) {
-          for (const uIt of uStore.items) {
-            if (uIt && uIt.id && !uIt.path) virtualPool.push(uIt);
+      const uStore =
+        typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianShareKitCartStore === "function"
+          ? AporiaPipelineGuideUI.getObsidianShareKitCartStore(this.app)
+          : this.app && (this.app.__aporiaShareKitCartStore || this.app._aporiaShareKitCartStore);
+      if (uStore && Array.isArray(uStore.items)) {
+        for (const uIt of uStore.items) {
+          if (!uIt) continue;
+          const uPath = uIt.path ? String(uIt.path).replace(/\\/g, "/").trim() : "";
+          if (uPath) {
+            if (seenVirtualIds.has(uPath)) {
+              const existing = rawAssets.find((a) => a && a.id === uPath);
+              if (existing) {
+                existing.fromGlobalCart = true;
+                if (uIt.stageId && !existing.stageId) existing.stageId = uIt.stageId;
+              }
+              continue;
+            }
+            if (typeof CommandCenterCore?.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(uPath)) continue;
+            const vf = this.app?.vault?.getAbstractFileByPath?.(uPath);
+            if (vf && !vf.children) {
+              seenVirtualIds.add(uPath);
+              const vfLower = uPath.toLowerCase();
+              const vfExt = vfLower.endsWith(".excalidraw.md")
+                ? ".excalidraw.md"
+                : vf.extension
+                ? `.${String(vf.extension).toLowerCase()}`
+                : "";
+              const vfCache = this.app?.metadataCache?.getFileCache?.(vf) || null;
+              const vfFm = vfCache?.frontmatter || null;
+              const classifiedCartFile = CommandCenterCore.classifyResearchAsset({
+                id: uPath,
+                path: uPath,
+                fileName: vf.name || uPath.split("/").pop(),
+                title: uIt.title || vf.basename || vf.name,
+                ext: vfExt,
+                sizeBytes: Number(vf.stat?.size || uIt.sizeBytes || 0),
+                mtime: Number(vf.stat?.mtime || uIt.stagedAt || Date.now()),
+                tags: ["#aporia-staged"],
+                frontmatter: vfFm,
+              });
+              classifiedCartFile.isSuiteAsset = true;
+              classifiedCartFile.fromGlobalCart = true;
+              classifiedCartFile.stageId = uIt.stageId || "";
+              rawAssets.push(classifiedCartFile);
+              continue;
+            }
           }
+          if (uIt.id) virtualPool.push(uIt);
         }
       }
       for (const vIt of virtualPool) {
@@ -18047,6 +18095,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         });
         classifiedVirtual.isSuiteAsset = true;
         classifiedVirtual.itemKind = "virtual";
+        classifiedVirtual.fromGlobalCart = true;
+        classifiedVirtual.stageId = vIt.stageId || "";
         classifiedVirtual.virtualTextContent = safeText;
         rawAssets.push(classifiedVirtual);
       }

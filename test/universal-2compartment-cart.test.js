@@ -93,10 +93,12 @@ describe("Universal 2-Compartment Atelier Cart (Obsidian + Shared Core)", () => 
     ];
     const manifest = pipeCore.buildShareKitManifestMarkdown(items, { hostName: "Obsidian" });
     assert.ok(manifest.includes("Colleague Share Kit Manifest"));
+    assert.ok(manifest.includes("Itemized Deliverable Guide"));
+    assert.ok(manifest.includes("Opens with:"));
     assert.ok(manifest.includes("Audit.md"));
 
     const zipBytes = pipeCore.buildPureStoreZipBytes([
-      { name: "00_SHARE_KIT_MANIFEST.md", content: manifest },
+      { name: "00_Contents.md", content: manifest },
       { name: "01_Deliverables/L0_Audit.md", content: items[0].content },
     ]);
     assert.ok(zipBytes instanceof Uint8Array);
@@ -106,7 +108,7 @@ describe("Universal 2-Compartment Atelier Cart (Obsidian + Shared Core)", () => 
     assert.equal(zipBytes[2], 0x03);
     assert.equal(zipBytes[3], 0x04);
     const asAscii = Buffer.from(zipBytes).toString("utf8");
-    assert.ok(asAscii.includes("00_SHARE_KIT_MANIFEST.md"));
+    assert.ok(asAscii.includes("00_Contents.md"));
     assert.ok(asAscii.includes("01_Deliverables/L0_Audit.md"));
     assert.ok(asAscii.includes("Verified clean."));
   });

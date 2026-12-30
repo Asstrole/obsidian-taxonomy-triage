@@ -786,12 +786,22 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       ];
       view.recomputeTriageAnalytics();
 
-      // Verify all 9 tabs render cleanly
+      // Verify all 8 domain tabs + global Package & Share console render cleanly and toggle back
       const tabs = ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
       for (const tabId of tabs) {
         view.selectTab(tabId);
-        assert.equal(view.contentEl.querySelectorAll(".tpt-cc-tab-btn").length, 9, `Expected 9 tabs on ${tabId}`);
+        assert.equal(view.contentEl.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 domain tabs on ${tabId}`);
       }
+      view.selectTab("objectives");
+      const globalShareCta = view.contentEl.querySelector(".tpt-cc-share-cta");
+      assert.ok(globalShareCta, "Global Package & Share CTA must render in Command Center header");
+      assert.ok(!globalShareCta.classList.contains("is-active"));
+      globalShareCta.click();
+      assert.equal(view.activeTab, "share");
+      const activeShareCta = view.contentEl.querySelector(".tpt-cc-share-cta");
+      assert.ok(activeShareCta.classList.contains("is-active"), "Global Package & Share CTA latches .is-active when open");
+      activeShareCta.click();
+      assert.equal(view.activeTab, "objectives", "Clicking latched global Package & Share CTA returns to last domain tab");
 
       // Verify Assets tab renders Cart Drawer, Coverage chips, Select Latest Only & no embedded charts
       view.selectTab("assets");
@@ -2168,7 +2178,7 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       "taxonomy-zotero-sync": new Set(["open-command-center", "open-sentinel-sidebar"]),
       "taxonomy-notetaker": new Set(["taxonomy-open-floating-palette", "taxonomy-quick-start-guide"]),
       "qualitative-studio": new Set(["open-qualitative-studio"]),
-      "taxonomy-pdf-triage": new Set(["open-command-center", "open-research-radar", "batch-analyze-vault-pdfs"]),
+      "taxonomy-pdf-triage": new Set(["open-command-center", "open-package-builder", "open-research-radar", "batch-analyze-vault-pdfs"]),
       "taxonomy-constellation": new Set(["open-constellation"]),
       "evidence-loom": new Set(["open-evidence-loom"]),
       "citation-provenance": new Set(["open-sidebar"]),
@@ -2212,5 +2222,161 @@ describe("obsidian plugin load & taxonomy inheritance", () => {
       }
     }
     assert.ok(matchCount >= 20, `Verified ${matchCount} cross-plugin command references`);
+  });
+
+  it("Avionics Package Builder deep-links recipeId, toggles 2x2 LED bay rockers & live harvesters, and bridges non-suite-folder Global Cart notes", async () => {
+    function makePbEl(tag = "div", opts = {}) {
+      const classes = new Set();
+      if (opts && opts.cls) String(opts.cls).split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      const attrs = {};
+      if (opts && opts.attr) {
+        for (const [k, v] of Object.entries(opts.attr)) attrs[k] = String(v);
+      }
+      const listeners = {};
+      const el = {
+        tagName: String(tag).toUpperCase(),
+        children: [],
+        childNodes: [],
+        textContent: opts && opts.text != null ? String(opts.text) : "",
+        value: opts && opts.value != null ? String(opts.value) : "",
+        disabled: false,
+        style: { setProperty() {}, removeProperty() {} },
+        classList: {
+          add(...cs) { cs.forEach((c) => classes.add(String(c))); },
+          remove(...cs) { cs.forEach((c) => classes.delete(String(c))); },
+          contains(c) { return classes.has(String(c)); },
+          toggle(c, on) { if (on === undefined ? !classes.has(String(c)) : on) classes.add(String(c)); else classes.delete(String(c)); },
+        },
+        addClass(c) { el.classList.add(c); return el; },
+        removeClass(c) { el.classList.remove(c); return el; },
+        hasClass(c) { return classes.has(String(c)); },
+        setText(t) { el.textContent = String(t); return el; },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k]; },
+        empty() { el.children = []; el.childNodes = []; el.textContent = ""; },
+        remove() {},
+        appendChild(ch) { el.children.push(ch); el.childNodes.push(ch); return ch; },
+        insertBefore(ch, ref) {
+          const idx = ref ? el.children.indexOf(ref) : -1;
+          if (idx >= 0) { el.children.splice(idx, 0, ch); el.childNodes.splice(idx, 0, ch); }
+          else { el.children.unshift(ch); el.childNodes.unshift(ch); }
+          return ch;
+        },
+        append(...xs) { xs.forEach((x) => el.appendChild(x)); },
+        addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+        removeEventListener() {},
+        click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, target: el })); },
+        scrollIntoView() {},
+        getBoundingClientRect() { return { left: 0, top: 0, width: 1200, height: 800 }; },
+        createEl(t, o) { const c = makePbEl(t, o); el.appendChild(c); return c; },
+        createDiv(o) { return el.createEl("div", o); },
+        createSpan(o) { return el.createEl("span", o); },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const wantClass = sel.startsWith(".") ? sel.slice(1) : null;
+          const walk = (node) => {
+            for (const ch of node.children || []) {
+              if (wantClass ? ch.hasClass && ch.hasClass(wantClass) : ch.tagName === sel.toUpperCase()) out.push(ch);
+              walk(ch);
+            }
+          };
+          walk(el);
+          return out;
+        },
+      };
+      return el;
+    }
+
+    const stubObsidian = createStubObsidian();
+    const origLoad = Module._load;
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      body: { classList: { contains: () => false }, style: { setProperty() {}, removeProperty() {} } },
+      createElement: (t) => makePbEl(t),
+      importNode: (n) => n,
+    };
+    Module._load = function (request) {
+      if (request === "obsidian") return stubObsidian;
+      return origLoad.apply(this, arguments);
+    };
+
+    try {
+      delete require.cache[require.resolve("../main.js")];
+      const PluginClass = require("../main.js");
+      const looseFile = Object.assign(new stubObsidian.TFile(), {
+        path: "ScratchNotes/Field_Memo_Alpha.md",
+        name: "Field_Memo_Alpha.md",
+        basename: "Field_Memo_Alpha",
+        extension: "md",
+        stat: { size: 1536, mtime: Date.parse("2026-12-29T12:00:00Z") },
+      });
+      const mockApp = {
+        __aporiaShareKitCartStore: {
+          items: [{ id: looseFile.path, path: looseFile.path, title: "Field Memo Alpha", ext: ".md", sizeBytes: 1536 }],
+        },
+        vault: {
+          getName: () => "Dev",
+          getFiles: () => [looseFile],
+          getMarkdownFiles: () => [looseFile],
+          getAbstractFileByPath: (p) => (p === looseFile.path ? looseFile : null),
+          cachedRead: async () => "# Field Memo Alpha\nPlain reading note outside suite folders.",
+        },
+        workspace: { on: () => ({}), onLayoutReady: (cb) => cb(), getActiveFile: () => looseFile, getActiveViewOfType: () => null, getMostRecentLeaf: () => null },
+        metadataCache: { getFileCache: () => ({ frontmatter: { title: "Field Memo Alpha" } }) },
+        plugins: { plugins: {} },
+      };
+
+      const plugin = new PluginClass(mockApp, { id: "taxonomy-pdf-triage", version: "1.33.6" });
+      await plugin.onload();
+      assert.ok(plugin._commands && plugin._commands.some((c) => c.id === "open-package-builder"), "open-package-builder command registered");
+
+      // Split-brain fix: loose note staged via Global [🛒] Cart materializes into scanVaultResearchAssets!
+      const scanned = await plugin.scanVaultResearchAssets();
+      const bridged = scanned.find((a) => a.id === looseFile.path);
+      assert.ok(bridged, "Loose note from Global Share Cart must not be dropped by scanVaultResearchAssets");
+      assert.equal(bridged.fromGlobalCart, true);
+      assert.equal(bridged.isSuiteAsset, true);
+
+      const view = plugin._views["taxonomy-command-center"]({});
+      view.contentEl = makePbEl("div");
+      view.researchAssets = scanned;
+      view.selectedAssetIds = new Set([looseFile.path]);
+
+      // Deep-link selectTab("package-builder", { recipeId: "peer_review_appendix" }) -> resolves alias to "peer_review_supplement"
+      view.selectTab("package-builder", { recipeId: "peer_review_appendix" });
+      assert.equal(view.activeTab, "share");
+      assert.equal(view.shareSubTab, "builder");
+      assert.equal(view.shareCart.activeRecipe, "peer_review_supplement");
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-cockpit").length, 1);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-bay-lamp").length, 6);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-mission-card").length, 4);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-fmt-btn").length, 4);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-pb-harvest-btn").length, 6);
+      assert.equal(view.contentEl.querySelectorAll(".tpt-cc-rocker-btn").length, 12);
+
+      // Toggle LED Bay Rocker (Palette_Only.json)
+      const jsonRocker = view.contentEl.querySelectorAll(".tpt-cc-rocker-btn").find((b) =>
+        b.querySelectorAll("span").some((s) => s.textContent.includes("Palette_Only.json"))
+      );
+      assert.ok(jsonRocker, "Palette_Only.json LED rocker must render");
+      const wasJsonOn = Boolean(view.shareCart.ingredients.includeJson);
+      jsonRocker.click();
+      assert.equal(Boolean(view.shareCart.ingredients.includeJson), !wasJsonOn);
+      assert.equal(view.shareCart.activeRecipe, "custom_bundle");
+
+      // Toggle Live L2 Studio Harvester (9-Slot Balance .svg)
+      const balHarvester = view.contentEl.querySelectorAll(".tpt-cc-pb-harvest-btn").find((b) =>
+        b.querySelectorAll("span").some((s) => s.textContent.includes("9-Slot Balance"))
+      );
+      assert.ok(balHarvester, "9-Slot Balance live harvester must render");
+      balHarvester.click();
+      assert.equal(view.selectedAssetIds.has("pb_live_l2_balance_svg"), true);
+
+      plugin.onunload();
+    } finally {
+      Module._load = origLoad;
+      globalThis.document = origDoc;
+    }
   });
 });
