@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.10] - 2027-01-01
+
+- 4-Archetype Avionics modernization across Command Center, Package & Share Console, Study Chronicle & Triage modals, 100% Wayland zero-<select> custom Avionics selectors with Modal Escape isolation, wrapped modal action footers, and 41-module in-suite Component Picker.
+
 ## [1.33.9] - 2026-12-31
 
 - Suite-wide Dual-Open ([Open ... | ⧉]) pop-out window parity across Triage Reports, Matrix (.base), Research Radar, Command Center Assets & Study Chronicle, plus atomic .tmp/.bak cross-session Atelier Cart persistence.

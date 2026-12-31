@@ -495,6 +495,180 @@ function renderTptAporiaEmblemSVG(theme = "dark", size = 15) {
   ].join("");
 }
 
+function hasTptRealDomClassList(hostEl) {
+  const doc = (hostEl && hostEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  if (!doc || typeof doc.createElement !== "function") return false;
+  try {
+    return Boolean(doc.createElement("span").classList);
+  } catch (_) {
+    return false;
+  }
+}
+
+function mountTptAvionicsSelect(parentEl, opts = {}) {
+  if (
+    typeof AporiaPipelineGuideUI !== "undefined" &&
+    typeof AporiaPipelineGuideUI.createAvionicsSelect === "function" &&
+    hasTptRealDomClassList(parentEl)
+  ) {
+    return AporiaPipelineGuideUI.createAvionicsSelect(parentEl, opts);
+  }
+  const o = opts && typeof opts === "object" ? opts : {};
+  const normalizeList = (raw) =>
+    (Array.isArray(raw) ? raw : []).map((it) =>
+      Array.isArray(it)
+        ? { value: String(it[0] ?? ""), label: String(it[1] ?? it[0] ?? ""), disabled: false }
+        : {
+            value: String(it?.value ?? ""),
+            label: String(it?.label ?? it?.text ?? it?.value ?? ""),
+            disabled: Boolean(it?.disabled),
+          }
+    );
+  let options = normalizeList(o.options);
+  let curVal = o.value != null ? String(o.value) : options[0] ? options[0].value : "";
+  const extraHandlers = typeof o.onChange === "function" ? [o.onChange] : [];
+  const cls = ["aa-avio-select-btn", o.cls || ""].filter(Boolean).join(" ");
+  const btn =
+    parentEl && typeof parentEl.createEl === "function"
+      ? parentEl.createEl("button", { type: "button", cls })
+      : parentEl.ownerDocument.createElement("button");
+  if (!btn.type) btn.type = "button";
+  const syncLabel = () => {
+    const hit = options.find((x) => x.value === curVal) || (o.allowUnlistedValue ? null : options[0]) || null;
+    const txt = hit ? hit.label : curVal || o.placeholder || "Select…";
+    if (typeof btn.setText === "function") btn.setText(txt);
+    else btn.textContent = txt;
+  };
+  syncLabel();
+  Object.defineProperty(btn, "value", {
+    configurable: true,
+    enumerable: true,
+    get: () => curVal,
+    set: (v) => {
+      curVal = String(v == null ? "" : v);
+      syncLabel();
+    },
+  });
+  Object.defineProperty(btn, "options", {
+    configurable: true,
+    enumerable: true,
+    get: () => options.map((opt) => ({ value: opt.value, label: opt.label, text: opt.label })),
+  });
+  btn.selectEl = btn;
+  btn.setAvionicsOptions = (nextOpts, nextVal) => {
+    options = normalizeList(nextOpts);
+    if (nextVal !== undefined && nextVal !== null) curVal = String(nextVal);
+    else if (options.length && !options.some((x) => x.value === curVal) && !o.allowUnlistedValue) {
+      curVal = options[0].value;
+    }
+    syncLabel();
+    return btn;
+  };
+  btn.addOption = (val, lbl, ext) => {
+    const vStr = String(val == null ? "" : val);
+    const entry = { value: vStr, label: String(lbl == null ? vStr : lbl), disabled: Boolean(ext && ext.disabled) };
+    const idx = options.findIndex((x) => x.value === vStr);
+    if (idx >= 0) options[idx] = entry;
+    else options.push(entry);
+    if (!curVal && options.length === 1) curVal = vStr;
+    syncLabel();
+    return btn;
+  };
+  btn.setValue = (v) => {
+    btn.value = v;
+    return btn;
+  };
+  btn.getValue = () => curVal;
+  btn.onChange = (fn) => {
+    if (typeof fn === "function") extraHandlers.push(fn);
+    return btn;
+  };
+  btn.setDisabled = (d) => {
+    btn.disabled = Boolean(d);
+    return btn;
+  };
+  return btn;
+}
+
+function replaceTptSettingDropdown(setting, builderOrOpts, extraOpts = {}) {
+  if (!setting) return setting;
+  const host = setting.controlEl || setting.settingEl || setting;
+  if (
+    typeof AporiaPipelineGuideUI !== "undefined" &&
+    typeof AporiaPipelineGuideUI.replaceSettingDropdownWithAvionicsSelect === "function" &&
+    hasTptRealDomClassList(host)
+  ) {
+    return AporiaPipelineGuideUI.replaceSettingDropdownWithAvionicsSelect(setting, builderOrOpts, extraOpts);
+  }
+  if (typeof builderOrOpts === "function") {
+    const btn = mountTptAvionicsSelect(host, Object.assign({ cls: "aa-setting-avio-sel", options: [] }, extraOpts));
+    builderOrOpts(btn);
+    return setting;
+  }
+  mountTptAvionicsSelect(host, Object.assign({ cls: "aa-setting-avio-sel" }, extraOpts, builderOrOpts || {}));
+  return setting;
+}
+
+function mountTptAvionicsRocker(parentEl, opts = {}) {
+  if (
+    typeof AporiaPipelineGuideUI !== "undefined" &&
+    typeof AporiaPipelineGuideUI.createAvionicsRockerSwitch === "function" &&
+    hasTptRealDomClassList(parentEl)
+  ) {
+    const rocker = AporiaPipelineGuideUI.createAvionicsRockerSwitch(parentEl, opts);
+    const lblSpan = typeof rocker.querySelector === "function" ? rocker.querySelector(".aa-rocker-lbl") : null;
+    if (lblSpan && typeof lblSpan.setText !== "function") {
+      lblSpan.setText = (t) => {
+        lblSpan.textContent = String(t == null ? "" : t);
+      };
+    }
+    rocker.labelEl = lblSpan;
+    return rocker;
+  }
+  const o = opts && typeof opts === "object" ? opts : {};
+  let isOn = Boolean(o.value !== undefined ? o.value : o.checked);
+  const cls = ["aa-rocker-switch", isOn ? "is-on" : "", o.compact ? "is-compact" : "", o.cls || ""]
+    .filter(Boolean)
+    .join(" ");
+  const btn =
+    parentEl && typeof parentEl.createEl === "function"
+      ? parentEl.createEl("button", { type: "button", cls })
+      : parentEl.ownerDocument.createElement("button");
+  if (!btn.type) btn.type = "button";
+  if (o.disabled) btn.disabled = true;
+  if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+  const lblEl =
+    typeof btn.createSpan === "function"
+      ? btn.createSpan({ cls: "aa-rocker-lbl", text: String(o.label || "") })
+      : null;
+  btn.labelEl = lblEl;
+  const syncUi = () => {
+    if (typeof btn.toggleClass === "function") btn.toggleClass("is-on", isOn);
+    if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+  };
+  btn.addEventListener("click", (ev) => {
+    if (btn.disabled) return;
+    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+    isOn = !isOn;
+    syncUi();
+    if (typeof o.onChange === "function") o.onChange(isOn, ev);
+  });
+  Object.defineProperty(btn, "checked", {
+    configurable: true,
+    enumerable: true,
+    get: () => isOn,
+    set: (v) => {
+      isOn = Boolean(v);
+      syncUi();
+    },
+  });
+  btn.setRockerState = (v) => {
+    btn.checked = v;
+    return btn;
+  };
+  return btn;
+}
+
 function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
   const o = opts && typeof opts === "object" ? opts : {};
   const { contentEl } = modal;
@@ -511,6 +685,7 @@ function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
   const cleanTitle = stripTptLeadingEmoji(titleText);
   let head;
   let headingEl;
+  let subrowEl = null;
   let rightWrap;
   if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.renderUnifiedHeader === "function") {
     const uhead = AporiaPipelineGuideUI.renderUnifiedHeader(contentEl, modal.app, {
@@ -527,16 +702,25 @@ function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
     });
     head = uhead.rootEl;
     headingEl = uhead.titleEl;
+    subrowEl = uhead.subrowEl || null;
     rightWrap = uhead.rightEl;
   } else {
     head = contentEl.createDiv({ cls: "tpt-aa-modal-head" });
     const logoHost = head.createDiv({ cls: "tpt-modal-bento-logo" });
     appendTptSafeSvg(logoHost, renderTptBentoLogoSVG(theme));
     headingEl = head.createEl("h3", { text: cleanTitle });
+    subrowEl = head.createDiv({ cls: "aa-uhead-subrow" });
     rightWrap = head.createDiv({ cls: "tpt-cc-modal-head-right" });
   }
   if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
     AporiaPipelineGuideUI.appendBetaBadge(rightWrap, modal.app, {
+      sourcePluginId: "taxonomy-pdf-triage",
+      sourcePluginName: cleanTitle,
+    });
+  }
+  if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendCaptureCartButton === "function") {
+    AporiaPipelineGuideUI.appendCaptureCartButton(rightWrap, modal.app, {
+      compact: true,
       sourcePluginId: "taxonomy-pdf-triage",
       sourcePluginName: cleanTitle,
     });
@@ -549,7 +733,14 @@ function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
     });
   }
   let guideBtnEl = null;
-  if (typeof o.onOpenGuide === "function") {
+  if (o.hideGuideBtn !== true) {
+    const openGuideFn =
+      typeof o.onOpenGuide === "function"
+        ? o.onOpenGuide
+        : () => {
+            const pluginRef = modal.plugin || modal.app?.plugins?.plugins?.["taxonomy-pdf-triage"] || null;
+            new QuickStartModal(modal.app, pluginRef, doc, o.guideTab || "engine").open();
+          };
     guideBtnEl = rightWrap.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
     const gTip = o.guideTip || `Open ${cleanTitle} Visual Guide`;
     guideBtnEl.setAttribute("aria-label", gTip);
@@ -562,7 +753,7 @@ function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
     guideBtnEl.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      o.onOpenGuide(ev);
+      openGuideFn(ev);
     });
   }
   const seal = rightWrap.createEl("button", { type: "button", cls: "tpt-aa-corner-seal is-in-modal" });
@@ -576,7 +767,7 @@ function renderTptModalHeader(modal, titleText, emblemLabel = "", opts = null) {
     if (!hasCc) return;
     try { modal.app.commands.executeCommandById("taxonomy-pdf-triage:open-command-center"); } catch (_) {}
   });
-  return { head, headingEl, theme, rightWrap, guideBtnEl };
+  return { head, headingEl, subrowEl, theme, rightWrap, guideBtnEl };
 }
 
 class PdfPickerModal extends FuzzySuggestModal {
@@ -669,11 +860,16 @@ class MultiSelectContextSourceModal extends Modal {
     }
     this.modalEl?.addClass("tpt-source-picker-modal");
 
-    const { head } = renderTptModalHeader(this, this.modalTitle, "Context Sources", { stageId: "l2" });
-    if (this.objectiveName) {
-      const objBadge = head.createSpan({ cls: "tpt-picker-obj-badge", text: `Objective: ${this.objectiveName}` });
-      const aaAnchor = head.querySelector(".tpt-cc-modal-head-right, .tpt-aa-corner-seal, .tpt-aa-mark");
-      if (aaAnchor && aaAnchor.parentNode) aaAnchor.parentNode.insertBefore(objBadge, aaAnchor);
+    const { subrowEl } = renderTptModalHeader(this, this.modalTitle, "Context Sources", {
+      stageId: "l2",
+      guideTip: "Open Research Objectives & Context Grounding Visual Guide",
+      onOpenGuide: () => {
+        const doc = (this.contentEl && this.contentEl.ownerDocument) || null;
+        new ObjectivesGuideModal(this.app, doc).open();
+      },
+    });
+    if (this.objectiveName && subrowEl) {
+      subrowEl.createSpan({ cls: "tpt-picker-obj-badge", text: `Objective: ${this.objectiveName}` });
     }
     contentEl.createDiv({
       cls: "tpt-picker-sub",
@@ -698,15 +894,20 @@ class MultiSelectContextSourceModal extends Modal {
       const fWrap = contentEl.createDiv({ cls: "tpt-picker-filters" });
       this.filterBtnEls = [];
       for (const tab of this.filterTabs) {
+        const isTabActive = tab.id === this.activeFilter;
         const fb = fWrap.createEl("button", {
-          cls: `tpt-picker-filter-pill${tab.id === this.activeFilter ? " is-active" : ""}`,
+          type: "button",
+          cls: `tpt-picker-filter-pill${isTabActive ? " is-active" : ""}`,
           text: tab.label,
         });
+        fb.setAttribute("aria-pressed", isTabActive ? "true" : "false");
         if (tab.tip) setObsTip(fb, tab.tip);
         fb.addEventListener("click", () => {
           this.activeFilter = tab.id;
           for (const entry of this.filterBtnEls) {
-            entry.el.toggleClass("is-active", entry.id === this.activeFilter);
+            const on = entry.id === this.activeFilter;
+            entry.el.toggleClass("is-active", on);
+            entry.el.setAttribute("aria-pressed", on ? "true" : "false");
           }
           this.runSearch(this.queryInput.value);
         });
@@ -1067,7 +1268,10 @@ class ObjectivesGuideModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     const spec = TriageCore.RESEARCH_OBJECTIVES_VISUAL_SPEC || TriageCore.RESEARCH_OBJECTIVES_GUIDE;
-    const { theme } = renderTptModalHeader(this, spec.title, "Research Objectives Guide", { stageId: "l2" });
+    const { theme } = renderTptModalHeader(this, spec.title, "Research Objectives Guide", {
+      stageId: "l2",
+      hideGuideBtn: true,
+    });
 
     const body = contentEl.createDiv({ cls: "tpt-vguide-body" });
     if (spec.subtitle) {
@@ -1188,6 +1392,7 @@ class AuditDetailsModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl?.addClass?.("tpt-audit-modal");
     const a = this.audit || {};
     const healthy = a.ok === true || a.status === "healthy";
     const bodyCov = a.bodyCovered ?? a.coveredBodyPages ?? 0;
@@ -1195,10 +1400,27 @@ class AuditDetailsModal extends Modal {
     const maxGap = a.maxGap ?? a.longestGapPages ?? 0;
     const topSlot = a.dominantSlot || a.topSlot || "";
     const topSlotPct = a.dominantPct ?? a.topSlotPct;
-    renderTptModalHeader(this, `Self-Audit Health — ${this.docTitle}`, "Self-Audit Health");
+    const verifiedCount = Number(a.verified) || 0;
+    const skippedCount = Number(a.skipped) || 0;
+    const precisionNum =
+      a.precisionPct != null && Number.isFinite(Number(a.precisionPct))
+        ? Math.max(0, Math.min(100, Math.round(Number(a.precisionPct))))
+        : verifiedCount + skippedCount > 0
+        ? Math.round((verifiedCount / (verifiedCount + skippedCount)) * 100)
+        : 100;
+    const { subrowEl, theme } = renderTptModalHeader(this, "Self-Audit Health", "Self-Audit Health", {
+      stageId: "l2",
+    });
+    if (this.docTitle && subrowEl) {
+      subrowEl.createSpan({ cls: "tpt-picker-obj-badge", text: this.docTitle });
+    }
+    const statusLabel = a.summaryBadge || (healthy ? "✓ Healthy" : "⚠ Checks Flagged");
     const lines = [
-      `Status: ${a.summaryBadge || (healthy ? "✅ Healthy" : "⚠️ Checks flagged")}`,
-      `Verified: ${a.verified || 0} · Skipped: ${a.skipped || 0} · Verbatim Precision: ${a.precisionPct != null ? a.precisionPct + "%" : "n/a"}`,
+      `Document: ${this.docTitle || "Untitled"}`,
+      `Status: ${statusLabel}`,
+      `Verified: ${verifiedCount} · Skipped: ${skippedCount} · Verbatim Precision: ${
+        a.precisionPct != null ? `${a.precisionPct}%` : `${precisionNum}%`
+      }`,
     ];
     if (a.bodyPages > 0) {
       lines.push(`Body Page Coverage: ${bodyCov}/${a.bodyPages} (${covPct}%) · Longest Gap: ${maxGap} page(s)`);
@@ -1216,17 +1438,110 @@ class AuditDetailsModal extends Modal {
       lines.push("", "All automated quality checks passed with zero flags.");
     }
     const text = lines.join("\n");
-    const pre = contentEl.createEl("pre", { cls: "tpt-err-pre", text });
-    pre.setAttribute("tabindex", "0");
+
+    const hud = contentEl.createDiv({ cls: "tpt-audit-hud" });
+    const gaugeCard = hud.createDiv({ cls: "tpt-audit-gauge-card" });
+    const gaugeHost = gaugeCard.createDiv({ cls: "tpt-audit-gauge-svg" });
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.renderSemicircularAvionicsGaugeSvg === "function"
+    ) {
+      const svgStr = AporiaPipelineGuideUI.renderSemicircularAvionicsGaugeSvg({
+        value: precisionNum,
+        max: 100,
+        theme,
+        width: 118,
+        height: 68,
+        displayValue: `${precisionNum}%`,
+        subLabel: "PRECISION",
+      });
+      if (typeof AporiaPipelineGuideUI.mountAvionicsSvg === "function") {
+        AporiaPipelineGuideUI.mountAvionicsSvg(gaugeHost, svgStr);
+      } else {
+        appendTptSafeSvg(gaugeHost, svgStr);
+      }
+    }
+    gaugeCard.createDiv({
+      cls: `tpt-audit-status-stamp ${healthy ? "is-ok" : "is-warn"}`,
+      text: statusLabel,
+    });
+
+    const lcdGrid = hud.createDiv({ cls: "tpt-audit-lcd-grid" });
+    const addLcdTile = (kicker, val) => {
+      const tile = lcdGrid.createDiv({ cls: "tpt-audit-lcd-tile aa-lcd-readout" });
+      tile.createDiv({ cls: "tpt-audit-lcd-kicker", text: kicker });
+      tile.createDiv({ cls: "tpt-audit-lcd-val", text: val });
+    };
+    addLcdTile("VERIFIED", String(verifiedCount));
+    addLcdTile("SKIPPED", String(skippedCount));
+    addLcdTile("BODY COVERAGE", a.bodyPages > 0 ? `${bodyCov}/${a.bodyPages} (${covPct}%)` : "n/a");
+    addLcdTile(
+      "MAX GAP",
+      a.bodyPages > 0 ? `${maxGap} pg` : topSlot && topSlotPct != null ? `${topSlot} (${Math.round(topSlotPct)}%)` : "0 pg"
+    );
+
+    const flagsWell = contentEl.createDiv({ cls: "tpt-audit-flags-well" });
+    if (topSlot && topSlotPct != null) {
+      flagsWell.createDiv({
+        cls: "tpt-audit-flag-meta",
+        text: `Top Slot Share: ${topSlot} (${Math.round(topSlotPct)}%)${
+          a.autoHealedChunks > 0 ? ` · Auto-Healed Thin Chunks: ${a.autoHealedChunks}` : ""
+        }`,
+      });
+    } else if (a.autoHealedChunks > 0) {
+      flagsWell.createDiv({
+        cls: "tpt-audit-flag-meta",
+        text: `Auto-Healed Thin Chunks: ${a.autoHealedChunks}`,
+      });
+    }
+    if (Array.isArray(a.warnings) && a.warnings.length) {
+      for (const w of a.warnings) {
+        flagsWell.createDiv({
+          cls: `tpt-audit-flag-row is-${w.severity || "warn"}`,
+          text: `[${String(w.severity || "warn").toUpperCase()}] ${w.message}`,
+        });
+      }
+    } else {
+      flagsWell.createDiv({
+        cls: "tpt-audit-flag-clean",
+        text: "✓ All automated verbatim & body-coverage quality checks passed with zero flags.",
+      });
+    }
+
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
-    const copyRepBtn = actions.createEl("button", { text: "Copy Report" });
+    const copyRepBtn = actions.createEl("button", { type: "button", text: "Copy Report" });
     copyRepBtn.addEventListener("click", async () => {
       try {
         const ok = await copyTextInHost(copyRepBtn, text);
         new Notice(ok ? "Copied self-audit details to clipboard." : "Clipboard unavailable.");
       } catch (_) {}
     });
-    actions.createEl("button", { text: "Close", cls: "mod-cta" }).addEventListener("click", () => this.close());
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.bindObsidianShareKitToggle === "function" &&
+      hasTptRealDomClassList(actions)
+    ) {
+      const shareBtn = actions.createEl("button", { type: "button", text: "🎁 + Share Kit" });
+      const safeSlug = String(this.docTitle || "Document").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 48);
+      AporiaPipelineGuideUI.bindObsidianShareKitToggle(shareBtn, this.app, {
+        itemKey: `tpt-audit:${this.docTitle || "doc"}`,
+        fileName: `Self_Audit_${safeSlug}.md`,
+        sourcePluginId: "taxonomy-pdf-triage",
+        sourcePluginName: "Taxonomy Triage",
+        stageId: "l2",
+        buildAssets: () => [
+          {
+            key: `tpt-audit:${this.docTitle || "doc"}`,
+            fileName: `Self_Audit_${safeSlug}.md`,
+            title: `Self-Audit Health — ${this.docTitle || "Document"}`,
+            kind: "markdown",
+            mimeType: "text/markdown",
+            content: `# Self-Audit Health — ${this.docTitle || "Document"}\n\n\`\`\`text\n${text}\n\`\`\`\n`,
+          },
+        ],
+      });
+    }
+    actions.createEl("button", { type: "button", text: "Close" }).addEventListener("click", () => this.close());
   }
 }
 
@@ -1303,6 +1618,7 @@ class QuickStartModal extends Modal {
     const cur = tabs.find((t) => t.id === this.activeTabId) || tabs[0] || null;
     const { theme } = renderTptModalHeader(this, "Taxonomy Triage — Visual Studio Guide", "Triage Studio Guide", {
       stageId: "l2",
+      hideGuideBtn: true,
     });
 
     if (tabs.length) {
@@ -1444,9 +1760,9 @@ class DisciplinePresetGalleryModal extends Modal {
           new Notice(`Preset import failed: ${e.message}`);
         }
       };
-      actRow.createEl("button", { text: "Import Full Pack", cls: "mod-cta" }).addEventListener("click", () => applyPack("both"));
-      actRow.createEl("button", { text: "Objectives Only" }).addEventListener("click", () => applyPack("objectives"));
-      actRow.createEl("button", { text: "Taxonomy Only" }).addEventListener("click", () => applyPack("palette"));
+      actRow.createEl("button", { type: "button", text: "Import Full Pack", cls: "tpt-preset-primary-btn" }).addEventListener("click", () => applyPack("both"));
+      actRow.createEl("button", { type: "button", text: "Objectives Only" }).addEventListener("click", () => applyPack("objectives"));
+      actRow.createEl("button", { type: "button", text: "Taxonomy Only" }).addEventListener("click", () => applyPack("palette"));
     }
 
     const footer = contentEl.createDiv({ cls: "tpt-modal-actions" });
@@ -1643,7 +1959,7 @@ class MethodologyImportModal extends Modal {
         const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
         if (isZip || /\.qdpx$/i.test(file.name)) {
           if (/\.docx$/i.test(file.name)) {
-            throw new Error("This is a Word manuscript (.docx). Import .docx reviewer comments in Evidence Loom or audit .docx citations in Citation Provenance Auditor.");
+            throw new Error("This is a Word manuscript (.docx). Import .docx reviewer comments in Evidence Loom or audit .docx citations in Citation Provenance.");
           }
           try {
             const parsedArchive = TriageCore.parseRefiQdaArchive(bytes);
@@ -1874,7 +2190,10 @@ class OfflineVisualBookModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    renderTptModalHeader(this, `Offline Visual Book — ${this.docTitle}`, "Offline Visual Book");
+    const { subrowEl } = renderTptModalHeader(this, "Offline Visual Book", "Offline Visual Book");
+    if (this.docTitle && subrowEl) {
+      subrowEl.createSpan({ cls: "tpt-picker-obj-badge", text: this.docTitle });
+    }
     const totalQuotes = this.groups.reduce((acc, g) => acc + (g.quotes?.length || 0), 0);
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
     statsBar.createSpan({ cls: "tpt-stat-pill", text: "Mode: Offline / Zero AI" });
@@ -1895,20 +2214,18 @@ class OfflineVisualBookModal extends Modal {
     }
 
     const fmtPanel = contentEl.createDiv({ cls: "tpt-vb-panel" });
-    const exRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
-    const exCheck = exRow.createEl("input", { type: "checkbox" });
-    exCheck.checked = this.exportExcalidraw;
-    exRow.createSpan({ text: "🎨 Generate Excalidraw Visual Book (.excalidraw.md)" });
-
-    const pdfRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
-    const pdfCheck = pdfRow.createEl("input", { type: "checkbox" });
-    pdfCheck.checked = this.exportPdf;
-    pdfRow.createSpan({ text: "📄 Also export shareable PDF (.pdf)" });
-
-    const keyRow = fmtPanel.createDiv({ cls: "tpt-vb-toggle-row" });
-    const keyCheck = keyRow.createEl("input", { type: "checkbox" });
-    keyCheck.checked = this.includeTaxonomyKey;
-    keyRow.createSpan({ text: "🎨 Include Color Taxonomy Key card" });
+    const exCheck = mountTptAvionicsRocker(fmtPanel, {
+      label: "🎨 Generate Excalidraw Visual Book (.excalidraw.md)",
+      checked: this.exportExcalidraw,
+    });
+    const pdfCheck = mountTptAvionicsRocker(fmtPanel, {
+      label: "📄 Also export shareable PDF (.pdf)",
+      checked: this.exportPdf,
+    });
+    const keyCheck = mountTptAvionicsRocker(fmtPanel, {
+      label: "🎨 Include Color Taxonomy Key card",
+      checked: this.includeTaxonomyKey,
+    });
 
     if (!this.hasExcalidraw) {
       fmtPanel.createDiv({
@@ -1917,9 +2234,9 @@ class OfflineVisualBookModal extends Modal {
       });
     }
 
-    new Setting(contentEl)
-      .setName("Canvas topology")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      new Setting(contentEl).setName("Canvas topology"),
+      (dd) =>
         dd
           .addOption("bento", "Scholarly Bento Dashboard")
           .addOption("radial", "Concept-Flow Hub (Mind-Map)")
@@ -1927,19 +2244,22 @@ class OfflineVisualBookModal extends Modal {
           .setValue(this.layout)
           .onChange((v) => {
             this.layout = v;
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
-    new Setting(contentEl)
-      .setName("Canvas theme")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      new Setting(contentEl).setName("Canvas theme"),
+      (dd) => {
         for (const [val, lbl] of this.themeOptions) {
           dd.addOption(val, lbl);
         }
         dd.setValue(this.theme).onChange((v) => {
           this.theme = v;
         });
-      });
+      },
+      { app: this.app }
+    );
 
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
     actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
@@ -2040,7 +2360,7 @@ class TriagePreviewModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass?.("tpt-preview-modal");
-    const { head: prevHead } = renderTptModalHeader(this, `Taxonomy Triage — ${this.docTitle}`, "Triage Preview", {
+    const { subrowEl: prevSubrow } = renderTptModalHeader(this, "Taxonomy Triage Preview", "Triage Preview", {
       stageId: "l2",
       guideTip: "Open Visual Triage Studio Guide",
       onOpenGuide: () => {
@@ -2048,14 +2368,17 @@ class TriagePreviewModal extends Modal {
         new QuickStartModal(this.app, this.plugin, doc, "engine").open();
       },
     });
-    if (this.onOpenCommandCenter) {
-      const ccBtn = prevHead.createEl("button", { cls: "tpt-mini-btn", text: "🎛️ Command Center" });
-      setObsTip(ccBtn, "Open the full-tab Aporia Atelier Command Center");
-      ccBtn.addEventListener("click", () => {
-        this.onOpenCommandCenter();
-      });
-      const aaAnchor = prevHead.querySelector(".tpt-cc-modal-head-right, .tpt-aa-corner-seal, .tpt-aa-mark");
-      if (aaAnchor && aaAnchor.parentNode) aaAnchor.parentNode.insertBefore(ccBtn, aaAnchor);
+    if (prevSubrow) {
+      if (this.docTitle) {
+        prevSubrow.createSpan({ cls: "tpt-picker-obj-badge", text: this.docTitle });
+      }
+      if (this.onOpenCommandCenter) {
+        const ccBtn = prevSubrow.createEl("button", { type: "button", cls: "tpt-mini-btn", text: "🎛️ Command Center" });
+        setObsTip(ccBtn, "Open the full-tab Aporia Atelier Command Center");
+        ccBtn.addEventListener("click", () => {
+          this.onOpenCommandCenter();
+        });
+      }
     }
 
     const statsBar = contentEl.createDiv({ cls: "tpt-stats-bar" });
@@ -2128,21 +2451,19 @@ class TriagePreviewModal extends Modal {
       chosenDest = this.hasActiveNote ? "active" : "companion";
     }
 
-    new Setting(contentEl)
-      .setName("Summary destination")
-      .addDropdown((dd) => {
-        dd.addOption("active", "Insert into active note");
+    replaceTptSettingDropdown(
+      new Setting(contentEl).setName("Summary destination"),
+      (dd) => {
+        dd.addOption("active", "Insert into active note", { disabled: !this.hasActiveNote });
         dd.addOption("companion", "Create companion note");
         dd.addOption("clipboard", "Copy to clipboard");
-        if (!this.hasActiveNote) {
-          const opt = dd.selectEl.querySelector('option[value="active"]');
-          if (opt) opt.disabled = true;
-        }
         dd.setValue(chosenDest);
         dd.onChange((v) => {
           chosenDest = v;
         });
-      });
+      },
+      { app: this.app }
+    );
 
     const objCard = contentEl.createDiv({ cls: "tpt-batch-config tpt-objectives-card" });
     const objSub = objCard.createDiv({ cls: "tpt-batch-sub tpt-no-top-border" });
@@ -2251,29 +2572,31 @@ class TriagePreviewModal extends Modal {
     visHead.createSpan({ cls: "tpt-subcard-title", text: "🎨 Visual Books & Topology" });
 
     const visRow1 = visSub.createDiv({ cls: "tpt-batch-cfg-row" });
-    const vbLbl = visRow1.createEl("label", { cls: "tpt-batch-check" });
-    const vbCheck = vbLbl.createEl("input", { type: "checkbox" });
-    vbCheck.checked = this.visualBookEnabled;
-    vbLbl.createSpan({ text: this.hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (not installed)" });
-
-    const pdfLbl = visRow1.createEl("label", { cls: "tpt-batch-check" });
-    const pdfCheck = pdfLbl.createEl("input", { type: "checkbox" });
-    pdfCheck.checked = this.visualBookAlsoExportPdf;
-    pdfLbl.createSpan({ text: "📄 Vector PDF (.pdf)" });
+    const vbCheck = mountTptAvionicsRocker(visRow1, {
+      label: this.hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (not installed)",
+      checked: this.visualBookEnabled,
+      compact: true,
+    });
+    const pdfCheck = mountTptAvionicsRocker(visRow1, {
+      label: "📄 Vector PDF (.pdf)",
+      checked: this.visualBookAlsoExportPdf,
+      compact: true,
+    });
 
     const visRow2 = visSub.createDiv({ cls: "tpt-batch-cfg-row" });
     const layGrp = visRow2.createDiv({ cls: "tpt-batch-field tpt-layout-field" });
     layGrp.createSpan({ text: "Layout:" });
-    const laySel = layGrp.createEl("select", { cls: "dropdown" });
-    for (const [val, lbl] of [
-      ["bento", "Scholarly Bento"],
-      ["radial", "Concept Hub"],
-      ["flow", "Research Flow"],
-      ["slides", "🎞️ Seminar Slide Deck (16:9)"],
-    ]) {
-      const opt = laySel.createEl("option", { value: val, text: lbl });
-      if (val === vbLayout) opt.selected = true;
-    }
+    const laySel = mountTptAvionicsSelect(layGrp, {
+      heading: "Visual Book Layout",
+      value: vbLayout,
+      app: this.app,
+      options: [
+        { value: "bento", label: "Scholarly Bento" },
+        { value: "radial", label: "Concept Hub" },
+        { value: "flow", label: "Research Flow" },
+        { value: "slides", label: "🎞️ Seminar Slide Deck (16:9)" },
+      ],
+    });
     laySel.addEventListener("change", () => {
       vbLayout = laySel.value;
     });
@@ -2381,27 +2704,29 @@ class TriagePreviewModal extends Modal {
       };
     });
 
-    const thmGrp = visRow2.createEl("label", { cls: "tpt-batch-field" });
+    const thmGrp = visRow2.createDiv({ cls: "tpt-batch-field" });
     thmGrp.createSpan({ text: "Theme:" });
-    const thmSel = thmGrp.createEl("select", { cls: "dropdown" });
-    for (const [val, lbl] of this.themeOptions) {
-      const opt = thmSel.createEl("option", { value: val, text: lbl });
-      if (val === vbTheme) opt.selected = true;
-    }
+    const thmSel = mountTptAvionicsSelect(thmGrp, {
+      heading: "Visual Book Theme",
+      value: vbTheme,
+      app: this.app,
+      options: this.themeOptions.map(([value, label]) => ({ value, label })),
+    });
     thmSel.addEventListener("change", () => {
       vbTheme = thmSel.value;
     });
 
     const visRow3 = visSub.createDiv({ cls: "tpt-batch-cfg-row" });
-    const visKeyLbl = visRow3.createEl("label", { cls: "tpt-batch-check" });
-    const visKeyCheck = visKeyLbl.createEl("input", { type: "checkbox" });
-    visKeyCheck.checked = this.visualBookIncludeTaxonomyKey;
-    visKeyLbl.createSpan({ text: "🎨 Embed Color Key" });
-
-    const visBriefLbl = visRow3.createEl("label", { cls: "tpt-batch-check" });
-    const visBriefCheck = visBriefLbl.createEl("input", { type: "checkbox" });
-    visBriefCheck.checked = this.visualBookIncludeObjectiveBrief;
-    visBriefLbl.createSpan({ text: "📋 Embed Objective Brief" });
+    const visKeyCheck = mountTptAvionicsRocker(visRow3, {
+      label: "🎨 Embed Color Key",
+      checked: this.visualBookIncludeTaxonomyKey,
+      compact: true,
+    });
+    const visBriefCheck = mountTptAvionicsRocker(visRow3, {
+      label: "📋 Embed Objective Brief",
+      checked: this.visualBookIncludeObjectiveBrief,
+      compact: true,
+    });
 
     if (!this.hasExcalidraw) {
       visSub.createDiv({
@@ -2415,23 +2740,26 @@ class TriagePreviewModal extends Modal {
     delivHead.createSpan({ cls: "tpt-subcard-title", text: "📊 Briefs, Defense Q&A & CAQDAS" });
     const delivGrid = delivSub.createDiv({ cls: "tpt-deliverables-grid" });
 
-    const htmlBriefRow = delivGrid.createEl("label", { cls: "tpt-batch-check" });
-    const htmlBriefCheck = htmlBriefRow.createEl("input", { type: "checkbox" });
-    htmlBriefCheck.checked = this.exportAdvisorBriefHtml;
-    htmlBriefRow.createSpan({ text: "🌐 Advisor HTML Brief (.html)" });
-    setObsTip(htmlBriefRow, "Save a 100% offline OLED dark-mode interactive HTML brief (with slot filters, search, collapsible verbatim quotes, and zoomable SVG Visual Book) to share with advisors or co-authors");
+    const htmlBriefCheck = mountTptAvionicsRocker(delivGrid, {
+      label: "🌐 Advisor HTML Brief (.html)",
+      checked: this.exportAdvisorBriefHtml,
+      compact: true,
+      tip: "Save a 100% offline OLED dark-mode interactive HTML brief (with slot filters, search, collapsible verbatim quotes, and zoomable SVG Visual Book) to share with advisors or co-authors",
+    });
 
-    const qaRow = delivGrid.createEl("label", { cls: "tpt-batch-check" });
-    const qaCheck = qaRow.createEl("input", { type: "checkbox" });
-    qaCheck.checked = this.exportDefenseQADeck;
-    qaRow.createSpan({ text: "🎓 Defense Q&A (FSRS + .apkg)" });
-    setObsTip(qaRow, "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A cards (FSRS-4.5 Obsidian Spaced Repetition #flashcards/triage .md + native Anki .apkg + .tsv) anchored to surviving Pass 1 highlight IDs and printed page numbers");
+    const qaCheck = mountTptAvionicsRocker(delivGrid, {
+      label: "🎓 Defense Q&A (FSRS + .apkg)",
+      checked: this.exportDefenseQADeck,
+      compact: true,
+      tip: "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A cards (FSRS-4.5 Obsidian Spaced Repetition #flashcards/triage .md + native Anki .apkg + .tsv) anchored to surviving Pass 1 highlight IDs and printed page numbers",
+    });
 
-    const refiRow = delivGrid.createEl("label", { cls: "tpt-batch-check" });
-    const refiCheck = refiRow.createEl("input", { type: "checkbox" });
-    refiCheck.checked = this.exportRefiQdaBridge;
-    refiRow.createSpan({ text: "🔬 REFI-QDA (.qdpx + .csv)" });
-    setObsTip(refiRow, "Export a standards-compliant REFI-QDA 1.0 archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette plus a clean flat Coded Excerpts table (.csv) for R, SPSS, or Excel");
+    const refiCheck = mountTptAvionicsRocker(delivGrid, {
+      label: "🔬 REFI-QDA (.qdpx + .csv)",
+      checked: this.exportRefiQdaBridge,
+      compact: true,
+      tip: "Export a standards-compliant REFI-QDA 1.0 archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette plus a clean flat Coded Excerpts table (.csv) for R, SPSS, or Excel",
+    });
 
     const payloadFor = (action, forceVb = false) => {
       let genEx = vbCheck.checked;
@@ -2461,11 +2789,57 @@ class TriagePreviewModal extends Modal {
 
     const hasHighlights = Boolean(this.plan.highlights && this.plan.highlights.length);
     const actions = contentEl.createDiv({ cls: "tpt-modal-actions" });
-    const cancelBtn = actions.createEl("button", { text: "Cancel" });
+    const cancelBtn = actions.createEl("button", { type: "button", text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.close());
 
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.bindObsidianShareKitToggle === "function" &&
+      hasTptRealDomClassList(actions)
+    ) {
+      const shareBtn = actions.createEl("button", { type: "button", text: "🎁 + Share Kit" });
+      shareBtn.disabled = !hasHighlights;
+      const safeSlug = String(this.docTitle || "Preview").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 48);
+      AporiaPipelineGuideUI.bindObsidianShareKitToggle(shareBtn, this.app, {
+        itemKey: `tpt-preview:${this.docTitle || "doc"}`,
+        fileName: `Triage_Preview_${safeSlug}.md`,
+        sourcePluginId: "taxonomy-pdf-triage",
+        sourcePluginName: "Taxonomy Triage",
+        stageId: "l2",
+        buildAssets: () => {
+          const activeSet = new Set([...this.selectedSlots].map(String));
+          const lines = [
+            `# Taxonomy Triage Preview — ${this.docTitle || "Document"}`,
+            "",
+            `- Pages scanned: ${this.plan.pagesScanned} · Verified: ${this.plan.stats?.verified || 0} · Skipped: ${this.plan.stats?.skipped || 0}`,
+            "",
+          ];
+          for (const s of this.taxonomy.slots || []) {
+            if (!activeSet.has(String(s.num))) continue;
+            const slotHl = (this.plan.highlights || []).filter((h) => String(h.slot) === String(s.num));
+            if (!slotHl.length) continue;
+            lines.push(`## ${s.name} (${slotHl.length})`);
+            for (const h of slotHl) {
+              lines.push(`- "${h.text}" *(p. ${h.pageLabel || "?"})*`);
+            }
+            lines.push("");
+          }
+          return [
+            {
+              key: `tpt-preview:${this.docTitle || "doc"}`,
+              fileName: `Triage_Preview_${safeSlug}.md`,
+              title: `Triage Preview — ${this.docTitle || "Document"}`,
+              kind: "markdown",
+              mimeType: "text/markdown",
+              content: lines.join("\n"),
+            },
+          ];
+        },
+      });
+    }
+
     if (this.onExportRefiQdaNow) {
-      const refiNowBtn = actions.createEl("button", { text: "🔬 Export .qdpx / .csv" });
+      const refiNowBtn = actions.createEl("button", { type: "button", text: "🔬 Export .qdpx / .csv" });
       refiNowBtn.disabled = !hasHighlights;
       setObsTip(refiNowBtn, "Immediately save a REFI-QDA 1.0 (.qdpx) package for NVivo/ATLAS.ti/MAXQDA/Taguette and a flat Coded Excerpts table (.csv) to your vault export folder");
       refiNowBtn.addEventListener("click", async () => {
@@ -2482,7 +2856,8 @@ class TriagePreviewModal extends Modal {
     }
 
     const vbOnlyBtn = actions.createEl("button", {
-      text: "🎨 Visual Book only",
+      type: "button",
+      text: "🎨 Visual Book Only",
     });
     vbOnlyBtn.disabled = !hasHighlights;
     vbOnlyBtn.addEventListener("click", async () => {
@@ -2492,8 +2867,10 @@ class TriagePreviewModal extends Modal {
     });
 
     const summaryOnlyBtn = actions.createEl("button", {
-      text: "Build colored summary only (no PDF highlights)",
+      type: "button",
+      text: "Summary Only",
     });
+    setObsTip(summaryOnlyBtn, "Build colored summary only (no PDF highlights)");
     summaryOnlyBtn.disabled = !hasHighlights;
     summaryOnlyBtn.addEventListener("click", async () => {
       summaryOnlyBtn.disabled = true;
@@ -2502,7 +2879,8 @@ class TriagePreviewModal extends Modal {
     });
 
     const applyBtn = actions.createEl("button", {
-      text: "Apply highlights + build colored summary",
+      type: "button",
+      text: "Apply Highlights + Summary",
       cls: "mod-cta",
     });
     if (!this.isZoteroMode) {
@@ -2545,19 +2923,20 @@ class ResearchObjectivesModal extends Modal {
         openTptModalInHost(new ObjectivesGuideModal(this.app, doc), this.contentEl);
       },
     });
-    this.editorWrap = contentEl.createDiv();
+    const scrollBody = contentEl.createDiv({ cls: "tpt-obj-scroll-body" });
+    this.editorWrap = scrollBody.createDiv({ cls: "tpt-obj-editor-wrap" });
     const rerender = () => {
       this.editorWrap.empty();
       this.plugin.renderResearchObjectivesEditor(this.editorWrap, rerender);
     };
     rerender();
 
-    const footer = contentEl.createDiv({ cls: "tpt-batch-footer" });
+    const footer = contentEl.createDiv({ cls: "tpt-batch-footer tpt-obj-modal-footer" });
     footer.createSpan({
       cls: "tpt-modal-desc",
       text: "Changes save automatically and sync immediately to Batch & Preview.",
     });
-    const doneBtn = footer.createEl("button", { cls: "mod-cta", text: "Done" });
+    const doneBtn = footer.createEl("button", { type: "button", text: "Done" });
     doneBtn.addEventListener("click", () => this.close());
   }
 
@@ -2646,13 +3025,16 @@ class BatchTriageModal extends Modal {
     const studioBar = head.createDiv({ cls: "tpt-studio-bar" });
     const leftTrack = studioBar.createDiv({ cls: "aa-edge-track is-violet tpt-studio-track" });
     const swWrap = studioBar.createDiv({ cls: "aa-edge-track is-cyan tpt-studio-track tpt-batch-switcher" });
-    this.studyPackSel = leftTrack.createEl("select", { cls: "tpt-study-pack-select" });
-    setObsTip(this.studyPackSel, "Switch Study Profile / Methodology Pack (auto-snapshots your previous workspace and arms this study's palette, objectives, and output defaults)");
+    this.studyPackSel = mountTptAvionicsSelect(leftTrack, {
+      cls: "tpt-study-pack-select",
+      heading: "Study Profile / Methodology Pack",
+      tip: "Switch Study Profile / Methodology Pack (auto-snapshots your previous workspace and arms this study's palette, objectives, and output defaults)",
+      app: this.app,
+      options: [{ value: "", label: "📦 Study Pack…" }],
+      value: this.plugin.settings.activeStudyPackId || "",
+    });
     this.populateStudyPackSelect = () => {
       if (!this.studyPackSel) return;
-      this.studyPackSel.empty();
-      const curOpt = this.studyPackSel.createEl("option", { value: "", text: "📦 Study Pack…" });
-      curOpt.selected = !this.plugin.settings.activeStudyPackId;
       const allPacks = CommandCenterCore.listUnifiedPacks({
         savedPacks: this.plugin.settings.savedPacks || [],
         builtinPacks:
@@ -2660,15 +3042,14 @@ class BatchTriageModal extends Modal {
             ? TriageCore.getBuiltinDisciplinePacks()
             : TriageCore.BUILTIN_DISCIPLINE_PACKS || [],
       });
+      const packOpts = [{ value: "", label: "📦 Study Pack…" }];
       for (const p of allPacks) {
-        const o = this.studyPackSel.createEl("option", {
+        packOpts.push({
           value: p.id,
-          text: `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`,
+          label: `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`,
         });
-        if (this.plugin.settings.activeStudyPackId && this.plugin.settings.activeStudyPackId === p.id) {
-          o.selected = true;
-        }
       }
+      this.studyPackSel.setAvionicsOptions(packOpts, this.plugin.settings.activeStudyPackId || "");
       this._availableStudyPacks = allPacks;
     };
     this.populateStudyPackSelect();
@@ -2690,19 +3071,25 @@ class BatchTriageModal extends Modal {
 
     this.offlineEnginePillEl = swWrap.createSpan({ cls: "tpt-pill tpt-offline-engine-pill", text: "🎨 Offline · $0.00 Zero AI" });
     this.offlineEnginePillEl.hidden = true;
-    this.provSel = swWrap.createEl("select");
-    setObsTip(this.provSel, "Switch which engine processes this run (Gemini, Claude, OpenAI-compatible / Local Ollama, or $0.00 Deterministic Offline)");
-    for (const [val, txt] of [
-      ["gemini", "Gemini"],
-      ["anthropic", "Claude"],
-      ["openai", "OpenAI / Local"],
-      ["offline", "⚡ $0.00 Deterministic Offline"],
-    ]) {
-      const opt = this.provSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.modelSel = swWrap.createEl("select");
-    setObsTip(this.modelSel, "Choose the active AI model (for local Ollama, only models installed on your machine are listed)");
+    this.provSel = mountTptAvionicsSelect(swWrap, {
+      heading: "AI Engine Provider",
+      tip: "Switch which engine processes this run (Gemini, Claude, OpenAI-compatible / Local Ollama, or $0.00 Deterministic Offline)",
+      app: this.app,
+      value: cfg.provider || "gemini",
+      options: [
+        { value: "gemini", label: "Gemini" },
+        { value: "anthropic", label: "Claude" },
+        { value: "openai", label: "OpenAI / Local" },
+        { value: "offline", label: "⚡ $0.00 Deterministic Offline" },
+      ],
+    });
+    this.modelSel = mountTptAvionicsSelect(swWrap, {
+      heading: "Active AI Model",
+      tip: "Choose the active AI model (for local Ollama, only models installed on your machine are listed)",
+      app: this.app,
+      allowUnlistedValue: true,
+      options: [],
+    });
     this.btnFetchModels = swWrap.createEl("button", { type: "button", cls: "tpt-mini-btn", text: "↻" });
     setObsTip(this.btnFetchModels, "Refresh the live list of available models from your active provider (or installed Ollama models)");
     swWrap.createSpan({ cls: "aa-edge-track-kicker", text: "AI ENGINE" });
@@ -2713,20 +3100,21 @@ class BatchTriageModal extends Modal {
       const isOffProv = prov === "offline";
       const isLocal = prov === "openai" && TriageCore.isLocalLLM(c);
       this.provSel.value = prov;
-      this.modelSel.empty();
       if (isOffProv) {
-        const o = this.modelSel.createEl("option", { text: "Deterministic 9-Slot ($0.00)" });
-        o.value = "deterministic-9slot";
+        this.modelSel.setAvionicsOptions(
+          [{ value: "deterministic-9slot", label: "Deterministic 9-Slot ($0.00)" }],
+          "deterministic-9slot"
+        );
         this.syncModeAffordances?.();
         return;
       }
       const seen = new Set();
+      const modelOpts = [];
       const pushOpt = (id, label) => {
         const clean = String(id || "").trim();
         if (!clean || seen.has(clean)) return;
         seen.add(clean);
-        const o = this.modelSel.createEl("option", { text: label || clean });
-        o.value = clean;
+        modelOpts.push({ value: clean, label: label || clean });
       };
       const fetched = this.fetchedModelsByProvider[prov] || [];
       if (isLocal) {
@@ -2756,7 +3144,8 @@ class BatchTriageModal extends Modal {
         }
       }
       const nextCur = this.plugin.getLlmConfig().model;
-      this.modelSel.value = seen.has(nextCur) ? nextCur : (this.modelSel.options[0]?.value || "");
+      const chosenVal = seen.has(nextCur) ? nextCur : (modelOpts[0]?.value || "");
+      this.modelSel.setAvionicsOptions(modelOpts, chosenVal);
     };
     this.populateBatchModelSelect();
 
@@ -3227,34 +3616,40 @@ class BatchTriageModal extends Modal {
     recipeBar.createSpan({ cls: "tpt-recipe-kicker", text: "1-Click Preset:" });
 
     const row1 = runDeck.createDiv({ cls: "tpt-batch-cfg-row" });
-    const modeLbl = row1.createEl("label", { cls: "tpt-batch-field" });
+    const modeLbl = row1.createDiv({ cls: "tpt-batch-field" });
     setObsTip(modeLbl, "Choose whether to run full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing quotes), Inline Note Zing, Summary only, or $0.00 Offline Visuals");
     modeLbl.createSpan({ text: "Mode: " });
-    this.modeSel = modeLbl.createEl("select");
+    this.modeSel = mountTptAvionicsSelect(modeLbl, {
+      heading: "Run Execution Mode",
+      app: this.app,
+      options: [],
+    });
     this.rebuildModeOptions(this.opts.modeHint || (allMarkdown ? "inline-only" : "summary+visuals"));
 
-    const delayLbl = row1.createEl("label", { cls: "tpt-batch-field" });
+    const delayLbl = row1.createDiv({ cls: "tpt-batch-field" });
     const delayTip = `Pause duration inserted between consecutive ${itemPlural} to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.`;
     setObsTip(delayLbl, delayTip);
     delayLbl.createSpan({ text: "Pacing: " });
-    this.delaySel = delayLbl.createEl("select");
-    setObsTip(this.delaySel, delayTip);
-    for (const [val, txt] of [
-      ["0", "0s (Local / Ollama)"],
-      ["1000", `1s between ${itemPlural}`],
-      ["2000", `2s between ${itemPlural} (Cloud)`],
-      ["4000", "4s (Conservative)"],
-    ]) {
-      const opt = this.delaySel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.delaySel.value = cfg.provider === "offline" || TriageCore.isLocalLLM(cfg) ? "0" : "2000";
+    this.delaySel = mountTptAvionicsSelect(delayLbl, {
+      heading: "API Rate-Limit Pacing",
+      tip: delayTip,
+      app: this.app,
+      value: cfg.provider === "offline" || TriageCore.isLocalLLM(cfg) ? "0" : "2000",
+      options: [
+        { value: "0", label: "0s (Local / Ollama)" },
+        { value: "1000", label: `1s between ${itemPlural}` },
+        { value: "2000", label: `2s between ${itemPlural} (Cloud)` },
+        { value: "4000", label: "4s (Conservative)" },
+      ],
+    });
 
-    const skipLbl = row1.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(skipLbl, "When checked, full runs skip files that already have AI highlights, triage summaries, or visuals. Uncheck to re-run, or click 🎯 Re-Synthesize.");
-    this.skipCb = skipLbl.createEl("input", { type: "checkbox" });
-    this.skipCb.checked = this.opts.skipTriagedDefault !== false;
-    this.skipLblTextEl = skipLbl.createSpan({ text: allMarkdown ? "⏭ Skip already-triaged notes" : hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs" });
+    this.skipCb = mountTptAvionicsRocker(row1, {
+      label: allMarkdown ? "⏭ Skip already-triaged notes" : hasMarkdown ? "⏭ Skip already-triaged files" : "⏭ Skip already-triaged PDFs",
+      checked: this.opts.skipTriagedDefault !== false,
+      compact: true,
+      tip: "When checked, full runs skip files that already have AI highlights, triage summaries, or visuals. Uncheck to re-run, or click 🎯 Re-Synthesize.",
+    });
+    this.skipLblTextEl = this.skipCb.labelEl || null;
 
     const outDeck = this.cfgEl.createDiv({ cls: "tpt-deck-section tpt-deck-outputs" });
     this.outDeckLabelEl = outDeck.createDiv({
@@ -3286,52 +3681,52 @@ class BatchTriageModal extends Modal {
     this.mdStyleSectionEl.hidden = !hasMarkdown && !this.showMdStyleWhenPdfOnly;
     {
       const mdRow = this.mdStyleSectionEl.createDiv({ cls: "tpt-batch-cfg-row tpt-md-style-row" });
-      const stLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      const stLbl = mdRow.createDiv({ cls: "tpt-batch-field" });
       setObsTip(stLbl, "How AI semantic highlights are styled directly inside Markdown notes");
       stLbl.createSpan({ text: "Style: " });
-      this.mdStyleSel = stLbl.createEl("select");
-      for (const [val, txt] of [
-        ["layered", "✨ Layered (Highlight + Underline)"],
-        ["highlight", "🖍️ Highlights"],
-        ["text", "🎨 Text Color"],
-        ["underline", "🖊️ Underlines"],
-      ]) {
-        const opt = this.mdStyleSel.createEl("option", { text: txt });
-        opt.value = val;
-      }
-      this.mdStyleSel.value = this.plugin.settings.mdHighlightStyle || "layered";
+      this.mdStyleSel = mountTptAvionicsSelect(stLbl, {
+        heading: "Markdown Highlighting Style",
+        app: this.app,
+        value: this.plugin.settings.mdHighlightStyle || "layered",
+        options: [
+          { value: "layered", label: "✨ Layered (Highlight + Underline)" },
+          { value: "highlight", label: "🖍️ Highlights" },
+          { value: "text", label: "🎨 Text Color" },
+          { value: "underline", label: "🖊️ Underlines" },
+        ],
+      });
 
-      const layModeLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      const layModeLbl = mdRow.createDiv({ cls: "tpt-batch-field" });
       setObsTip(layModeLbl, "Same-Color underlines anchor phrases in the matching highlight color; Cross-Code underlines overlapping secondary categories in a contrasting color");
       layModeLbl.createSpan({ text: "Layered: " });
-      this.mdLayeredSel = layModeLbl.createEl("select");
-      for (const [val, txt] of [
-        ["same-color", "Same-Color Emphasis"],
-        ["cross-code", "Cross-Category Dual-Code"],
-      ]) {
-        const opt = this.mdLayeredSel.createEl("option", { text: txt });
-        opt.value = val;
-      }
-      this.mdLayeredSel.value = this.plugin.settings.mdLayeredMode || "same-color";
+      this.mdLayeredSel = mountTptAvionicsSelect(layModeLbl, {
+        heading: "Layered Underline Mode",
+        app: this.app,
+        value: this.plugin.settings.mdLayeredMode || "same-color",
+        options: [
+          { value: "same-color", label: "Same-Color Emphasis" },
+          { value: "cross-code", label: "Cross-Category Dual-Code" },
+        ],
+      });
       const syncMdLayerVis = () => {
         layModeLbl.hidden = this.mdStyleSel.value !== "layered";
       };
       this.mdStyleSel.addEventListener("change", syncMdLayerVis);
       syncMdLayerVis();
 
-      const denLbl = mdRow.createEl("label", { cls: "tpt-batch-field" });
+      const denLbl = mdRow.createDiv({ cls: "tpt-batch-field" });
       setObsTip(denLbl, "Controls how much of each paragraph is highlighted (prevents rainbow walls of color)");
       denLbl.createSpan({ text: "Density: " });
-      this.mdDensitySel = denLbl.createEl("select");
-      for (const [val, txt] of [
-        ["sparse", "Sparse (15–25%)"],
-        ["balanced", "Balanced (30–45%)"],
-        ["thorough", "Thorough (50–65%)"],
-      ]) {
-        const opt = this.mdDensitySel.createEl("option", { text: txt });
-        opt.value = val;
-      }
-      this.mdDensitySel.value = this.plugin.settings.mdHighlightDensity || "balanced";
+      this.mdDensitySel = mountTptAvionicsSelect(denLbl, {
+        heading: "Coding Density",
+        app: this.app,
+        value: this.plugin.settings.mdHighlightDensity || "balanced",
+        options: [
+          { value: "sparse", label: "Sparse (15–25%)" },
+          { value: "balanced", label: "Balanced (30–45%)" },
+          { value: "thorough", label: "Thorough (50–65%)" },
+        ],
+      });
 
       // Consistent 7-second Hover Sample Eye Icon beside Density (mirrors Note-Taker AI Zing bar)
       const eyeBtn = mdRow.createEl("button", { type: "button", cls: "tpt-mini-btn tpt-batch-eye-btn", text: "👁" });
@@ -3341,21 +3736,19 @@ class BatchTriageModal extends Modal {
       const optPreviewGrid = this.mdStyleSectionEl.createDiv({ cls: "tpt-md-options-preview-grid" });
       const optionsCol = optPreviewGrid.createDiv({ cls: "tpt-md-options-col" });
 
-      const tipLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
-      setObsTip(tipLbl, "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter");
-      this.mdTipCb = tipLbl.createEl("input", { type: "checkbox" });
-      this.mdTipCb.checked = this.plugin.settings.mdIncludeTooltips !== false;
-      const tipCopy = tipLbl.createDiv({ cls: "tpt-md-opt-copy" });
-      tipCopy.createSpan({ cls: "tpt-md-opt-title", text: "💬 Hover Rationales" });
-      tipCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Tooltip category + reason" });
+      this.mdTipCb = mountTptAvionicsRocker(optionsCol, {
+        label: "💬 Hover Rationales (tooltip category + reason)",
+        checked: this.plugin.settings.mdIncludeTooltips !== false,
+        compact: true,
+        tip: "Embed AI category + rationale in each span's hover tooltip (title attribute) with zero visible prose clutter",
+      });
 
-      const layerManLbl = optionsCol.createEl("label", { cls: "tpt-batch-check tpt-md-opt-item" });
-      setObsTip(layerManLbl, "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights");
-      this.mdPermitLayerCb = layerManLbl.createEl("input", { type: "checkbox" });
-      this.mdPermitLayerCb.checked = !!this.plugin.settings.mdPermitLayering;
-      const layerCopy = layerManLbl.createDiv({ cls: "tpt-md-opt-copy" });
-      layerCopy.createSpan({ cls: "tpt-md-opt-title", text: "🔀 Layer Over Manual" });
-      layerCopy.createSpan({ cls: "tpt-md-opt-hint", text: "Preserve existing manual colors" });
+      this.mdPermitLayerCb = mountTptAvionicsRocker(optionsCol, {
+        label: "🔀 Layer Over Manual (preserve existing colors)",
+        checked: !!this.plugin.settings.mdPermitLayering,
+        compact: true,
+        tip: "Allow AI coding to layer orthogonally (e.g., colored underline over manual highlight, or highlight inside manual text color) without modifying or deleting your existing manual highlights",
+      });
 
       // Live Visual Sample Preview on the Right reflecting Style / Layered / Density with active palette colors
       const sampleBox = optPreviewGrid.createDiv({ cls: "tpt-md-sample-box" });
@@ -3556,69 +3949,75 @@ class BatchTriageModal extends Modal {
     this.visualsModeHintEl.hidden = true;
 
     const row2 = this.visualsSubCardEl.createDiv({ cls: "tpt-batch-cfg-row" });
-    const excLbl = row2.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(excLbl, "Generate an editable Excalidraw Visual Book canvas (.excalidraw.md) in your vault");
-    this.excCb = excLbl.createEl("input", { type: "checkbox" });
-    this.excCb.checked = hasExcalidraw ? this.plugin.settings.visualBookEnabledInPreview !== false : false;
-    excLbl.createSpan({ text: hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (not installed)" });
+    this.excCb = mountTptAvionicsRocker(row2, {
+      label: hasExcalidraw ? "🎨 Excalidraw (.excalidraw.md)" : "🎨 Excalidraw (not installed)",
+      checked: hasExcalidraw ? this.plugin.settings.visualBookEnabledInPreview !== false : false,
+      compact: true,
+      tip: "Generate an editable Excalidraw Visual Book canvas (.excalidraw.md) in your vault",
+    });
 
-    const pdfLbl = row2.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(pdfLbl, "Export a crisp, infinitely scalable single-page vector PDF Visual Book (.pdf) that opens natively in Obsidian");
-    this.pdfCb = pdfLbl.createEl("input", { type: "checkbox" });
-    this.pdfCb.checked = !hasExcalidraw ? true : !!this.plugin.settings.visualBookAlsoExportPdf;
-    pdfLbl.createSpan({ text: "📄 Vector PDF (.pdf)" });
+    this.pdfCb = mountTptAvionicsRocker(row2, {
+      label: "📄 Vector PDF (.pdf)",
+      checked: !hasExcalidraw ? true : !!this.plugin.settings.visualBookAlsoExportPdf,
+      compact: true,
+      tip: "Export a crisp, infinitely scalable single-page vector PDF Visual Book (.pdf) that opens natively in Obsidian",
+    });
 
     const row2b = this.visualsSubCardEl.createDiv({ cls: "tpt-batch-cfg-row" });
     const layField = row2b.createDiv({ cls: "tpt-batch-field tpt-layout-field" });
     const layTxt = layField.createSpan({ text: "Layout:" });
     setObsTip(layTxt, "Click 👁 to visually preview Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck");
-    this.layoutSel = layField.createEl("select");
-    for (const [val, txt] of [
-      ["bento", "Scholarly Bento"],
-      ["radial", "Concept Hub"],
-      ["flow", "Research Flow"],
-      ["slides", "🎞️ Seminar Slide Deck (16:9)"],
-    ]) {
-      const opt = this.layoutSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
-    this.layoutSel.value = this.plugin.settings.visualBookLayout || "bento";
+    this.layoutSel = mountTptAvionicsSelect(layField, {
+      heading: "Visual Book Layout",
+      app: this.app,
+      value: this.plugin.settings.visualBookLayout || "bento",
+      options: [
+        { value: "bento", label: "Scholarly Bento" },
+        { value: "radial", label: "Concept Hub" },
+        { value: "flow", label: "Research Flow" },
+        { value: "slides", label: "🎞️ Seminar Slide Deck (16:9)" },
+      ],
+    });
     const eyeBtn = layField.createEl("button", { type: "button", cls: "tpt-mini-btn tpt-eye-btn", text: "👁" });
     eyeBtn.setAttribute("aria-label", "Preview Visual Book diagram layouts");
     const layoutPop = layField.createDiv({ cls: "tpt-layout-popover" });
     layoutPop.hidden = true;
     this.bindLayoutPreviewPopover(layField, layoutPop, eyeBtn);
 
-    const thmLbl = row2b.createEl("label", { cls: "tpt-batch-field" });
+    const thmLbl = row2b.createDiv({ cls: "tpt-batch-field" });
     setObsTip(thmLbl, "Choose Auto, Dark, Light, or unlocked Atelier Collector themes for Visual Books");
     thmLbl.createSpan({ text: "Theme: " });
-    this.themeSel = thmLbl.createEl("select");
+    this.themeSel = mountTptAvionicsSelect(thmLbl, {
+      heading: "Visual Book Theme",
+      app: this.app,
+      options: [],
+    });
     this.populateThemeSelect = () => {
       if (!this.themeSel) return;
       const cur = this.themeSel.value || this.plugin.settings.visualBookTheme || "auto";
-      this.themeSel.empty();
       const opts = this.plugin.getVisualBookThemeOptions({ shortAuto: true, currentTheme: cur });
       const valid = new Set(opts.map(([v]) => v));
-      for (const [val, txt] of opts) {
-        const opt = this.themeSel.createEl("option", { text: txt });
-        opt.value = val;
-      }
-      this.themeSel.value = valid.has(cur) ? cur : "auto";
+      this.themeSel.setAvionicsOptions(
+        opts.map(([value, label]) => ({ value, label })),
+        valid.has(cur) ? cur : "auto"
+      );
     };
     this.populateThemeSelect();
 
     const row2c = this.visualsSubCardEl.createDiv({ cls: "tpt-batch-cfg-row" });
-    const visKeyLbl = row2c.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(visKeyLbl, "Embed a compact Color Taxonomy Key legend card inside generated Visual Books");
-    this.visKeyCb = visKeyLbl.createEl("input", { type: "checkbox" });
-    this.visKeyCb.checked = !!this.plugin.settings.visualBookIncludeTaxonomyKey;
-    visKeyLbl.createSpan({ text: "🎨 Embed Color Key" });
+    this.visKeyCb = mountTptAvionicsRocker(row2c, {
+      label: "🎨 Embed Color Key",
+      checked: !!this.plugin.settings.visualBookIncludeTaxonomyKey,
+      compact: true,
+      tip: "Embed a compact Color Taxonomy Key legend card inside generated Visual Books",
+    });
 
-    const visBriefLbl = row2c.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(visBriefLbl, "Embed your Research Objective framework brief card inside generated Visual Books");
-    this.visBriefCb = visBriefLbl.createEl("input", { type: "checkbox" });
-    this.visBriefCb.checked = !!this.plugin.settings.visualBookIncludeObjectiveBrief;
-    visBriefLbl.createSpan({ text: "📋 Embed Objective Brief" });
+    this.visBriefCb = mountTptAvionicsRocker(row2c, {
+      label: "📋 Embed Objective Brief",
+      checked: !!this.plugin.settings.visualBookIncludeObjectiveBrief,
+      compact: true,
+      tip: "Embed your Research Objective framework brief card inside generated Visual Books",
+    });
 
     // Sub-Card C: Synthesis Reports, Living Matrix & Exchange Deliverables
     this.deliverablesSubCardEl = bentoOutGrid.createDiv({ cls: "tpt-bento-subcard is-cyan" });
@@ -3628,41 +4027,47 @@ class BatchTriageModal extends Modal {
     this.deliverablesModeHintEl.hidden = true;
 
     const rowDocs = this.deliverablesSubCardEl.createDiv({ cls: "tpt-deliverables-grid" });
-    const repLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(repLbl, "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack");
-    this.saveReportCb = repLbl.createEl("input", { type: "checkbox" });
-    this.saveReportCb.checked = this.plugin.settings.saveBatchReportMd !== false;
-    repLbl.createSpan({ text: "📊 Triage Report (.md)" });
+    this.saveReportCb = mountTptAvionicsRocker(rowDocs, {
+      label: "📊 Triage Report (.md)",
+      checked: this.plugin.settings.saveBatchReportMd !== false,
+      compact: true,
+      tip: "Automatically save a Full Batch Triage Run Report (.md) with model details, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack",
+    });
 
-    const matLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(matLbl, "Emit Living Literature Matrix (.csv + Obsidian .base database) and vector PRISMA Screening Summary (.svg) in _Triage_Reports/");
-    this.exportMatrixCb = matLbl.createEl("input", { type: "checkbox" });
-    this.exportMatrixCb.checked = this.plugin.settings.exportLiteratureMatrix !== false;
-    matLbl.createSpan({ text: "🗂️ Matrix (.base/.csv) + PRISMA" });
+    this.exportMatrixCb = mountTptAvionicsRocker(rowDocs, {
+      label: "🗂️ Matrix (.base/.csv) + PRISMA",
+      checked: this.plugin.settings.exportLiteratureMatrix !== false,
+      compact: true,
+      tip: "Emit Living Literature Matrix (.csv + Obsidian .base database) and vector PRISMA Screening Summary (.svg) in _Triage_Reports/",
+    });
 
-    const fmLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(fmLbl, "Non-destructively upsert reading_tier, thesis, methods, findings_count, open_gaps & lens_alignment (customizable in YAML Property Map) into note YAML frontmatter");
-    this.hydrateFmCb = fmLbl.createEl("input", { type: "checkbox" });
-    this.hydrateFmCb.checked = this.plugin.settings.hydrateFrontmatter !== false;
-    fmLbl.createSpan({ text: "🏷️ Hydrate Frontmatter" });
+    this.hydrateFmCb = mountTptAvionicsRocker(rowDocs, {
+      label: "🏷️ Hydrate Frontmatter",
+      checked: this.plugin.settings.hydrateFrontmatter !== false,
+      compact: true,
+      tip: "Non-destructively upsert reading_tier, thesis, methods, findings_count, open_gaps & lens_alignment (customizable in YAML Property Map) into note YAML frontmatter",
+    });
 
-    const htmlBriefLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(htmlBriefLbl, "Save a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html) with clickable slot filter pills, live search, PRISMA summary, and zoomable embedded SVG Visual Book");
-    this.exportHtmlBriefCb = htmlBriefLbl.createEl("input", { type: "checkbox" });
-    this.exportHtmlBriefCb.checked = !!this.plugin.settings.exportAdvisorBriefHtml;
-    htmlBriefLbl.createSpan({ text: "🌐 Advisor HTML Brief (.html)" });
+    this.exportHtmlBriefCb = mountTptAvionicsRocker(rowDocs, {
+      label: "🌐 Advisor HTML Brief (.html)",
+      checked: !!this.plugin.settings.exportAdvisorBriefHtml,
+      compact: true,
+      tip: "Save a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html) with clickable slot filter pills, live search, PRISMA summary, and zoomable embedded SVG Visual Book",
+    });
 
-    const qaLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(qaLbl, "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A Deck (FSRS-4.5 Obsidian Spaced Repetition .md + native Anki .apkg + .tsv) anchored to surviving Pass 1 highlight IDs and page citations");
-    this.exportDefenseQACb = qaLbl.createEl("input", { type: "checkbox" });
-    this.exportDefenseQACb.checked = !!this.plugin.settings.exportDefenseQADeck;
-    qaLbl.createSpan({ text: "🎓 Defense Q&A (FSRS + .apkg)" });
+    this.exportDefenseQACb = mountTptAvionicsRocker(rowDocs, {
+      label: "🎓 Defense Q&A (FSRS + .apkg)",
+      checked: !!this.plugin.settings.exportDefenseQADeck,
+      compact: true,
+      tip: "Generate verbatim-grounded Qualifying Exam / Defense / Viva Q&A Deck (FSRS-4.5 Obsidian Spaced Repetition .md + native Anki .apkg + .tsv) anchored to surviving Pass 1 highlight IDs and page citations",
+    });
 
-    const refiLbl = rowDocs.createEl("label", { cls: "tpt-batch-check" });
-    setObsTip(refiLbl, "Save a standards-compliant REFI-QDA 1.0 project archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette alongside a flat Coded Excerpts CSV (.csv) in _Triage_Reports/");
-    this.exportRefiQdaCb = refiLbl.createEl("input", { type: "checkbox" });
-    this.exportRefiQdaCb.checked = !!this.plugin.settings.exportRefiQdaBridge;
-    refiLbl.createSpan({ text: "🔬 REFI-QDA (.qdpx + .csv)" });
+    this.exportRefiQdaCb = mountTptAvionicsRocker(rowDocs, {
+      label: "🔬 REFI-QDA (.qdpx + .csv)",
+      checked: !!this.plugin.settings.exportRefiQdaBridge,
+      compact: true,
+      tip: "Save a standards-compliant REFI-QDA 1.0 project archive (.qdpx) for NVivo, ATLAS.ti, MAXQDA, and Taguette alongside a flat Coded Excerpts CSV (.csv) in _Triage_Reports/",
+    });
 
     // Wire 1-Click Output Recipes & Mode-Aware Visual Affordances
     const recipeDefs = [
@@ -4349,7 +4754,6 @@ class BatchTriageModal extends Modal {
   rebuildModeOptions(preferredVal) {
     if (!this.modeSel) return;
     const prev = preferredVal || this.modeSel.value;
-    this.modeSel.empty();
     const modeOptions = this.allMarkdown
       ? [
           ["inline-only", "✨ Inline Markdown Highlights Only (Zing Notes)"],
@@ -4376,12 +4780,12 @@ class BatchTriageModal extends Modal {
           ["visuals", "Visual Book(s) Only (No Summary Note)"],
           ["offline-visuals", "🎨 Offline Visual Books ($0.00 Zero AI — Existing Highlights)"],
         ];
-    for (const [val, txt] of modeOptions) {
-      const opt = this.modeSel.createEl("option", { text: txt });
-      opt.value = val;
-    }
     const valid = modeOptions.some(([v]) => v === prev);
-    this.modeSel.value = valid ? prev : this.allMarkdown ? "inline-only" : "summary+visuals";
+    const chosen = valid ? prev : this.allMarkdown ? "inline-only" : "summary+visuals";
+    this.modeSel.setAvionicsOptions(
+      modeOptions.map(([value, label]) => ({ value, label })),
+      chosen
+    );
   }
 
   syncQueueCapabilities({ addedCount = 0 } = {}) {
@@ -6601,21 +7005,6 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     playBtn.addEventListener("click", async () => {
       await this.plugin.launchLivePlayground();
     });
-
-    const qsBtn = acts.createEl("button", {
-      type: "button",
-      cls: "aa-guide-icon-btn",
-    });
-    qsBtn.setAttribute("aria-label", "Open Quick Start Guide");
-    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
-      AporiaPipelineGuideUI.mountGuideQuestionIcon(qsBtn, 14);
-    } else {
-      qsBtn.textContent = "?";
-    }
-    setObsTip(qsBtn, "Open a plain-English 60-second walkthrough of the Live Playground, Pass 1 & 2, Visual Layouts, Pacing, and Presets");
-    qsBtn.addEventListener("click", () => {
-      new QuickStartModal(this.app, this.plugin, containerEl.ownerDocument).open();
-    });
   }
 
   display() {
@@ -6700,6 +7089,13 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     }
     if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
       AporiaPipelineGuideUI.appendBetaBadge(brandRight, this.app, {
+        sourcePluginId: "taxonomy-pdf-triage",
+        sourcePluginName: "Taxonomy Triage Settings",
+      });
+    }
+    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendCaptureCartButton === "function") {
+      AporiaPipelineGuideUI.appendCaptureCartButton(brandRight, this.app, {
+        compact: true,
         sourcePluginId: "taxonomy-pdf-triage",
         sourcePluginName: "Taxonomy Triage Settings",
       });
@@ -6793,10 +7189,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       );
     }
 
-    tagSetting(new Setting(containerEl), "provider")
-      .setName("Provider")
-      .setDesc("Choose Google Gemini, Anthropic Claude, an OpenAI-compatible / local Ollama / LM Studio endpoint, or the $0.00 Deterministic Offline engine.")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "provider")
+        .setName("Provider")
+        .setDesc("Choose Google Gemini, Anthropic Claude, an OpenAI-compatible / local Ollama / LM Studio endpoint, or the $0.00 Deterministic Offline engine."),
+      (dd) =>
         dd
           .addOption("gemini", "Google Gemini API")
           .addOption("anthropic", "Anthropic Claude API")
@@ -6807,8 +7204,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.provider = v;
             await this.plugin.saveSettings();
             this.display();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     if (this.plugin.settings.provider === "offline") {
       const offBox = containerEl.createDiv({ cls: "tpt-privacy-box" });
@@ -6830,10 +7228,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
       const curGem = this.plugin.settings.geminiModel || TriageCore.DEFAULT_GEMINI_MODEL;
       const isGemPreset = TriageCore.GEMINI_MODEL_PRESETS.some((m) => m.id === curGem);
-      tagSetting(new Setting(containerEl), "geminiModel")
-        .setName("Gemini model preset")
-        .setDesc("Pick a recommended Gemini tier or fetch live models enabled on your API key.")
-        .addDropdown((dd) => {
+      replaceTptSettingDropdown(
+        tagSetting(new Setting(containerEl), "geminiModel")
+          .setName("Gemini model preset")
+          .setDesc("Pick a recommended Gemini tier or fetch live models enabled on your API key."),
+        (dd) => {
           for (const m of TriageCore.GEMINI_MODEL_PRESETS) dd.addOption(m.id, m.label);
           if (!isGemPreset) dd.addOption(curGem, `Custom (${curGem})`);
           dd.setValue(curGem).onChange(async (v) => {
@@ -6841,7 +7240,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             this.display();
           });
-        })
+        },
+        { app: this.app }
+      )
         .addButton((b) =>
           b.setButtonText("↻ Fetch models").onClick(async () => {
             b.setDisabled(true);
@@ -6899,9 +7300,10 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
       const curAnth = this.plugin.settings.anthropicModel || TriageCore.DEFAULT_ANTHROPIC_MODEL;
       const isAnthPreset = TriageCore.ANTHROPIC_MODEL_PRESETS.some((m) => m.id === curAnth);
-      tagSetting(new Setting(containerEl), "anthropicModel")
-        .setName("Claude model preset")
-        .addDropdown((dd) => {
+      replaceTptSettingDropdown(
+        tagSetting(new Setting(containerEl), "anthropicModel")
+          .setName("Claude model preset"),
+        (dd) => {
           for (const m of TriageCore.ANTHROPIC_MODEL_PRESETS) dd.addOption(m.id, m.label);
           if (!isAnthPreset) dd.addOption(curAnth, `Custom (${curAnth})`);
           dd.setValue(curAnth).onChange(async (v) => {
@@ -6909,7 +7311,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             this.display();
           });
-        })
+        },
+        { app: this.app }
+      )
         .addButton((b) =>
           b.setButtonText("↻ Fetch models").onClick(async () => {
             b.setDisabled(true);
@@ -7096,10 +7500,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(fBody)
-      .setName("Frontier provider")
-      .setDesc("Same provider as Standard inherits your primary API key automatically when Frontier API key is left blank.")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      new Setting(fBody)
+        .setName("Frontier provider")
+        .setDesc("Same provider as Standard inherits your primary API key automatically when Frontier API key is left blank."),
+      (dd) =>
         dd
           .addOption("gemini", "Google Gemini API")
           .addOption("anthropic", "Anthropic Claude API")
@@ -7109,8 +7514,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.frontierProvider = v;
             await this.plugin.saveSettings();
             this.display();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     const fProv = this.plugin.settings.frontierProvider || this.plugin.settings.provider || "gemini";
     new Setting(fBody)
@@ -7190,10 +7596,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         );
     }
 
-    tagSetting(new Setting(fBody), "defaultHighCognitionTier")
-      .setName("Default tier for high-cognition actions")
-      .setDesc("Choose whether Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis default to ⚡ Standard or 🧠 Frontier.")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(fBody), "defaultHighCognitionTier")
+        .setName("Default tier for high-cognition actions")
+        .setDesc("Choose whether Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis default to ⚡ Standard or 🧠 Frontier."),
+      (dd) =>
         dd
           .addOption("bulk", "⚡ Standard (Fast Bulk Model)")
           .addOption("frontier", "🧠 Frontier (Reasoning Escalation)")
@@ -7201,8 +7608,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.defaultHighCognitionTier = v === "frontier" ? "frontier" : "bulk";
             await this.plugin.saveSettings();
-          })
-      )
+          }),
+      { app: this.app }
+    )
       .addButton((b) =>
         b.setButtonText("Test Frontier").onClick(async () => {
           b.setDisabled(true);
@@ -7247,18 +7655,19 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       });
     }
 
-    tagSetting(new Setting(containerEl), "paletteSource")
-      .setName("Palette source")
-      .setDesc(
-        isInherited
-          ? "Currently inheriting live palette from Taxonomy Note-Taker."
-          : this.plugin.settings.paletteSource === "own"
-            ? syncStatus.status === "synced"
-              ? "Using local custom palette override (currently identical to Taxonomy Note-Taker)."
-              : "Using local custom palette override (decoupled from Taxonomy Note-Taker)."
-            : "Using built-in palette (Taxonomy Note-Taker not detected)."
-      )
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "paletteSource")
+        .setName("Palette source")
+        .setDesc(
+          isInherited
+            ? "Currently inheriting live palette from Taxonomy Note-Taker."
+            : this.plugin.settings.paletteSource === "own"
+              ? syncStatus.status === "synced"
+                ? "Using local custom palette override (currently identical to Taxonomy Note-Taker)."
+                : "Using local custom palette override (decoupled from Taxonomy Note-Taker)."
+              : "Using built-in palette (Taxonomy Note-Taker not detected)."
+        ),
+      (dd) =>
         dd
           .addOption("auto", "Auto-inherit from Taxonomy Note-Taker")
           .addOption("own", "Use built-in / custom palette below")
@@ -7267,8 +7676,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.paletteSource = v;
             await this.plugin.saveSettings();
             this.display();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     containerEl.createDiv({
       cls: "tpt-palette-source",
@@ -7437,10 +7847,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
       text: "Applies verbatim-verified semantic highlighting directly inside Markdown notes (via Note-Taker's below-selection Zing bar, Command Palette, or right-clicking Markdown notes/folders). Protects frontmatter, code blocks, LaTeX, links, and existing manual highlights.",
     });
 
-    new Setting(containerEl)
-      .setName("Default Markdown highlighting style")
-      .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on anchor phrases (matching the Note-Taker visual hierarchy).")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      new Setting(containerEl)
+        .setName("Default Markdown highlighting style")
+        .setDesc("Layered Study Style pairs soft highlights with bright colored underlines on anchor phrases (matching the Note-Taker visual hierarchy)."),
+      (dd) => {
         dd.addOption("layered", "✨ Layered Study Style (Highlight + Underline)");
         dd.addOption("highlight", "🖍️ Highlights Only");
         dd.addOption("text", "🎨 Semantic Text Color");
@@ -7450,12 +7861,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           this.plugin.settings.mdHighlightStyle = val;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
-    new Setting(containerEl)
-      .setName("Default Layered underline mode")
-      .setDesc("Same-Color Emphasis underlines key anchor phrases in the matching highlight color. Cross-Category Dual-Coding uses a second category's color when two meanings overlap.")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      new Setting(containerEl)
+        .setName("Default Layered underline mode")
+        .setDesc("Same-Color Emphasis underlines key anchor phrases in the matching highlight color. Cross-Category Dual-Coding uses a second category's color when two meanings overlap."),
+      (dd) => {
         dd.addOption("same-color", "Same-Color Emphasis (Default)");
         dd.addOption("cross-code", "Cross-Category Dual-Coding");
         dd.setValue(this.plugin.settings.mdLayeredMode || "same-color");
@@ -7463,12 +7877,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           this.plugin.settings.mdLayeredMode = val;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
-    new Setting(containerEl)
-      .setName("Default coding density")
-      .setDesc("Controls how much prose is highlighted to keep notes scannable without turning paragraphs into walls of color.")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      new Setting(containerEl)
+        .setName("Default coding density")
+        .setDesc("Controls how much prose is highlighted to keep notes scannable without turning paragraphs into walls of color."),
+      (dd) => {
         dd.addOption("sparse", "Sparse (~15–25% · high-signal snippets)");
         dd.addOption("balanced", "Balanced (~30–45% · recommended)");
         dd.addOption("thorough", "Thorough (~50–65% · dense qualitative coding)");
@@ -7477,7 +7894,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           this.plugin.settings.mdHighlightDensity = val;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Embed hover rationales (title attribute)")
@@ -7501,9 +7920,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("Summary output").setHeading();
 
-    new Setting(containerEl)
-      .setName("Default destination")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      new Setting(containerEl).setName("Default destination"),
+      (dd) =>
         dd
           .addOption("ask", "Ask in preview modal")
           .addOption("active", "Insert into active note")
@@ -7513,8 +7932,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.destination = v;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Companion summary folder")
@@ -7541,10 +7961,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
-      .setName("Color Taxonomy Key in summary notes")
-      .setDesc("Optionally include a collapsible Color Taxonomy Key legend callout in generated Markdown summaries.")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      new Setting(containerEl)
+        .setName("Color Taxonomy Key in summary notes")
+        .setDesc("Optionally include a collapsible Color Taxonomy Key legend callout in generated Markdown summaries."),
+      (dd) =>
         dd
           .addOption("off", "Off")
           .addOption("top", "Top of summary")
@@ -7553,13 +7974,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.noteIncludeTaxonomyKey = v;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
-    new Setting(containerEl)
-      .setName("Research Objective Brief in summary notes")
-      .setDesc("Optionally embed the active Research Objective(s) and primed brief inside generated summaries for methodological transparency.")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      new Setting(containerEl)
+        .setName("Research Objective Brief in summary notes")
+        .setDesc("Optionally embed the active Research Objective(s) and primed brief inside generated summaries for methodological transparency."),
+      (dd) =>
         dd
           .addOption("off", "Off")
           .addOption("top", "Top of summary")
@@ -7568,8 +7991,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.noteIncludeObjectiveBrief = v;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Saved Research Objectives folder")
@@ -7728,9 +8152,10 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
       );
 
-    tagSetting(new Setting(containerEl), "visualBookLayout")
-      .setName("Visual Book default layout (canvas topology)")
-      .addDropdown((dd) =>
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "visualBookLayout")
+        .setName("Visual Book default layout (canvas topology)"),
+      (dd) =>
         dd
           .addOption("bento", "Scholarly Bento Dashboard (2-column masonry)")
           .addOption("radial", "Concept-Flow Hub (central hub + curved arrows)")
@@ -7740,8 +8165,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.visualBookLayout = v;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Also export Marp / Obsidian Slides (.md) for Slide Deck layout")
@@ -7829,14 +8255,15 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         })
       );
 
-    tagSetting(new Setting(containerEl), "visualBookTheme")
-      .setName("Visual Book default theme (canvas)")
-      .setDesc(
-        this.plugin.isAtelierUnlocked()
-          ? "Includes 4 unlocked Atelier Collector Visual Book themes (Cyanotype, Parchment, Bauhaus, Synthwave)."
-          : "Choose Match Obsidian, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier themes)."
-      )
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "visualBookTheme")
+        .setName("Visual Book default theme (canvas)")
+        .setDesc(
+          this.plugin.isAtelierUnlocked()
+            ? "Includes 4 unlocked Atelier Collector Visual Book themes (Cyanotype, Parchment, Bauhaus, Synthwave)."
+            : "Choose Match Obsidian, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier themes)."
+        ),
+      (dd) => {
         for (const [val, lbl] of this.plugin.getVisualBookThemeOptions({
           currentTheme: this.plugin.settings.visualBookTheme,
         })) {
@@ -7846,7 +8273,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           this.plugin.settings.visualBookTheme = v;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
     if (this.plugin.isAtelierUnlocked()) {
       new Setting(containerEl)
@@ -8020,10 +8449,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
     // ── Full-Modality, Scanned PDF OCR & Cross-Lingual Triage ──────────────
     new Setting(containerEl).setName("Full-modality, scanned PDF OCR & cross-lingual triage").setHeading();
 
-    tagSetting(new Setting(containerEl), "scannedPdfFallback")
-      .setName("Scanned PDF fallback (opt-in)")
-      .setDesc("Action when a PDF has no embedded text layer. Vision sends up to 12 rendered pages to your active multimodal model; ocrmypdf runs locally on desktop only.")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "scannedPdfFallback")
+        .setName("Scanned PDF fallback (opt-in)")
+        .setDesc("Action when a PDF has no embedded text layer. Vision sends up to 12 rendered pages to your active multimodal model; ocrmypdf runs locally on desktop only."),
+      (dd) => {
         dd.addOption("skip", "Skip (default — offline & zero cost)")
           .addOption("vision", "Vision LLM OCR (multimodal API)")
           .addOption("ocrmypdf", "Local ocrmypdf (Desktop only)")
@@ -8032,7 +8462,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.scannedPdfFallback = v;
             await this.plugin.saveSettings();
           });
-      });
+      },
+      { app: this.app }
+    );
 
     tagSetting(new Setting(containerEl), "ocrLanguage")
       .setName("OCR language code")
@@ -8060,10 +8492,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
       );
 
-    tagSetting(new Setting(containerEl), "outputLanguage")
-      .setName("Cross-lingual output language")
-      .setDesc("Quotes ALWAYS stay 100% verbatim in the source document's original language; reasons, takeaways, and synthesis are written in this language.")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "outputLanguage")
+        .setName("Cross-lingual output language")
+        .setDesc("Quotes ALWAYS stay 100% verbatim in the source document's original language; reasons, takeaways, and synthesis are written in this language."),
+      (dd) => {
         for (const lang of TriageCore.CROSS_LINGUAL_PRESETS || ["match-source", "English"]) {
           dd.addOption(lang, lang === "match-source" ? "Match source document (default)" : lang);
         }
@@ -8071,7 +8504,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           this.plugin.settings.outputLanguage = v;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
     tagSetting(new Setting(containerEl), "crossLingualGloss")
       .setName("Include cross-lingual gloss")
@@ -8083,10 +8518,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
         })
       );
 
-    tagSetting(new Setting(containerEl), "notebooklmDefaultDepth")
-      .setName("NotebookLM default packet depth")
-      .setDesc("Choose whether Command Center's NotebookLM tab defaults to Highlights Only or 350k-word chunked Full-Text bundles.")
-      .addDropdown((dd) => {
+    replaceTptSettingDropdown(
+      tagSetting(new Setting(containerEl), "notebooklmDefaultDepth")
+        .setName("NotebookLM default packet depth")
+        .setDesc("Choose whether Command Center's NotebookLM tab defaults to Highlights Only or 350k-word chunked Full-Text bundles."),
+      (dd) => {
         dd.addOption("highlights", "Highlights Only (fast)")
           .addOption("fulltext", "Full-Text (page-anchored 350k bundles)")
           .setValue(this.plugin.settings.notebooklmDefaultDepth || "highlights")
@@ -8094,7 +8530,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             this.plugin.settings.notebooklmDefaultDepth = v;
             await this.plugin.saveSettings();
           });
-      });
+      },
+      { app: this.app }
+    );
 
     tagSetting(new Setting(containerEl), "notebooklmMaxWordsPerBundle")
       .setName("NotebookLM max words per bundle")
@@ -8158,10 +8596,11 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
           })
         );
 
-      tagSetting(new Setting(containerEl), "sentinelStaleMode")
-        .setName("Library Sentinel Stale Watch")
-        .setDesc("Flags downstream Study Chronicle stages Orange Stale when retracted papers, upgraded preprints, broken PDFs, missing DOIs, duplicate items, or unverified quotes are detected.")
-        .addDropdown((dd) =>
+      replaceTptSettingDropdown(
+        tagSetting(new Setting(containerEl), "sentinelStaleMode")
+          .setName("Library Sentinel Stale Watch")
+          .setDesc("Flags downstream Study Chronicle stages Orange Stale when retracted papers, upgraded preprints, broken PDFs, missing DOIs, duplicate items, or unverified quotes are detected."),
+        (dd) =>
           dd
             .addOption("auto", "Auto — Flag Active Study Stale (Default)")
             .addOption("on", "On — Flag All Chronicles in Library")
@@ -8169,8 +8608,9 @@ class TaxonomyTriageSettingTab extends PluginSettingTab {
             .setValue(chronCfg.sentinelStaleMode || "auto")
             .onChange(async (v) => {
               await chronRt.updateSettings({ sentinelStaleMode: v });
-            })
-        );
+            }),
+        { app: this.app }
+      );
     }
 
     // ── Research Objectives / Project Lenses (Opt-In, Multi-Color & Source-Primed) ──
@@ -10335,18 +10775,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     const archivedCount = profiles.filter((p) => p.archived).length;
 
     const toolbar = containerEl.createDiv({ cls: "tpt-profile-actions" });
-    const guideBtn = toolbar.createEl("button", { type: "button", cls: "aa-guide-icon-btn" });
-    guideBtn.setAttribute("aria-label", "Open a worked example explaining how Research Objectives connect verified highlights to conceptual lenses");
-    if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.mountGuideQuestionIcon === "function") {
-      AporiaPipelineGuideUI.mountGuideQuestionIcon(guideBtn, 14);
-    } else {
-      guideBtn.textContent = "?";
-    }
-    setObsTip(guideBtn, "Open a worked example explaining how Research Objectives connect verified highlights to conceptual lenses");
-    guideBtn.addEventListener("click", () => {
-      new ObjectivesGuideModal(this.app, (containerEl && containerEl.ownerDocument) || null).open();
-    });
-    const addBtn = toolbar.createEl("button", { cls: "mod-cta", text: "+ Add Objective" });
+    const addBtn = toolbar.createEl("button", { type: "button", cls: "mod-cta", text: "+ Add Objective" });
     setObsTip(addBtn, "Create a new Research Objective / Project Lens card with its own accent color and framework brief");
     addBtn.addEventListener("click", async () => {
       const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
@@ -10393,14 +10822,16 @@ class TaxonomyPdfTriagePlugin extends Plugin {
     });
 
     if (archivedCount > 0 || this._showArchivedObjectives) {
-      const archLbl = toolbar.createEl("label", { cls: "tpt-archived-toggle" });
-      const archCb = archLbl.createEl("input", { type: "checkbox" });
-      archCb.checked = this._showArchivedObjectives;
-      archCb.addEventListener("change", () => {
-        this._showArchivedObjectives = archCb.checked;
-        refresh();
+      mountTptAvionicsRocker(toolbar, {
+        label: `Show Archived (${archivedCount})`,
+        checked: this._showArchivedObjectives,
+        compact: true,
+        cls: "tpt-archived-toggle",
+        onChange: (next) => {
+          this._showArchivedObjectives = next;
+          refresh();
+        },
       });
-      archLbl.createSpan({ text: `Show Archived (${archivedCount})` });
     }
 
     const visibleEntries = profiles
@@ -10419,25 +10850,31 @@ class TaxonomyPdfTriagePlugin extends Plugin {
 
     for (const { prof, idx } of visibleEntries) {
       const isExpanded = this._expandedObjectiveIds.has(prof.id);
+      const cardHex = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
       const card = containerEl.createDiv({
         cls: `tpt-profile-card${prof.archived ? " is-archived" : ""}${isExpanded ? " is-expanded" : ""}`,
       });
+      setCssVar(card, "--tpt-obj-accent", cardHex);
       const head = card.createDiv({ cls: "tpt-profile-head" });
 
-      const enCb = head.createEl("input", { type: "checkbox" });
-      enCb.checked = !prof.archived && prof.enabled !== false;
-      enCb.disabled = Boolean(prof.archived);
-      setObsTip(enCb, prof.archived ? "Restore before enabling" : "Include this objective during triage & synthesis");
-      enCb.addEventListener("change", async () => {
-        prof.enabled = enCb.checked;
-        await this.saveSettings();
+      mountTptAvionicsRocker(head, {
+        label: "Enabled",
+        checked: !prof.archived && prof.enabled !== false,
+        disabled: Boolean(prof.archived),
+        compact: true,
+        tip: prof.archived ? "Restore before enabling" : "Include this objective during triage & synthesis",
+        onChange: async (next) => {
+          prof.enabled = next;
+          await this.saveSettings();
+        },
       });
 
       const colInp = head.createEl("input", { type: "color", cls: "tpt-profile-color-input" });
-      colInp.value = TriageCore.validHex(prof.color, TriageCore.DEFAULT_OBJECTIVE_COLOR);
+      colInp.value = cardHex;
       setObsTip(colInp, "Block accent color in Summary Notes & Visual Books");
       colInp.addEventListener("change", async () => {
         prof.color = colInp.value.toUpperCase();
+        setCssVar(card, "--tpt-obj-accent", prof.color);
         await this.saveSettings();
       });
 
@@ -15436,8 +15873,8 @@ class TaxonomyPdfTriagePlugin extends Plugin {
         active: Boolean(provPlugin),
         version: provPlugin?.manifest?.version || "",
         tooltip: provPlugin
-          ? "Citation Provenance Auditor Layer 4 active (verbatim quote verification & retraction shield)"
-          : "Optional: install Citation Provenance Auditor for draft quote checking & retraction watch",
+          ? "Citation Provenance Layer 4 active (verbatim quote verification & retraction shield)"
+          : "Optional: install Citation Provenance for draft quote checking & retraction watch",
       },
       {
         id: "atelier-organon",
@@ -19003,7 +19440,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       this.app.commands.executeCommandById(cmdId);
       return true;
     }
-    new Notice("Opened synthesis note. Enable Citation Provenance Auditor in Community Plugins for 1-click automated quote auditing.");
+    new Notice("Opened synthesis note. Enable Citation Provenance in Community Plugins for 1-click automated quote auditing.");
     return false;
   }
 
@@ -19734,7 +20171,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       },
       {
         id: "citation-provenance",
-        name: "Citation Provenance Auditor",
+        name: "Citation Provenance",
         layer: 4,
         installed: Boolean(citPlugin),
         version: citPlugin?.manifest?.version || "",
@@ -19762,7 +20199,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
                 run: () => this.openPluginSettingsTab("citation-provenance"),
               },
             ]
-          : makeInstallActions("Citation Provenance Auditor", "Asstrole/obsidian-citation-provenance"),
+          : makeInstallActions("Citation Provenance", "Asstrole/obsidian-citation-provenance"),
       },
       {
         id: "atelier-organon",
@@ -19900,7 +20337,7 @@ class TaxonomyPdfTriagePlugin extends Plugin {
       },
       {
         id: "zotero-citation-provenance",
-        name: "Zotero Citation Provenance Auditor",
+        name: "Zotero Citation Provenance",
         layerLabel: "Zotero · Layer 4",
         description: "Offline verbatim quote & .docx/.odt CSL_CITATION auditing, Item-Pane Provenance Shield & Retraction Watch checks",
         repo: "https://github.com/Asstrole/zotero-citation-provenance",
@@ -21090,6 +21527,7 @@ class RunHistoryDiffModal extends Modal {
       cls: `tpt-cc-tier-btn${this.selectedTier === "bulk" ? " is-active is-bulk" : ""}`,
       text: `⚡ Standard (${tierInfo.bulk.model})`,
     });
+    stdBtn.setAttribute("aria-pressed", this.selectedTier === "bulk" ? "true" : "false");
     stdBtn.addEventListener("click", () => {
       this.selectedTier = "bulk";
       this.render();
@@ -21099,6 +21537,7 @@ class RunHistoryDiffModal extends Modal {
       cls: `tpt-cc-tier-btn${this.selectedTier === "frontier" ? " is-active is-frontier" : ""}`,
       text: tierInfo.frontierConfigured ? `🧠 Frontier (${tierInfo.frontier.model})` : "🧠 Frontier (Fallback)",
     });
+    frBtn.setAttribute("aria-pressed", this.selectedTier === "frontier" ? "true" : "false");
     setObsTip(
       frBtn,
       tierInfo.frontierConfigured
@@ -21111,13 +21550,14 @@ class RunHistoryDiffModal extends Modal {
     });
 
     const ctlRow = actionBox.createDiv({ cls: "tpt-cc-btn-row tpt-cc-run-ctl-row" });
-    const visLbl = ctlRow.createEl("label", { cls: "tpt-cc-inline-chk" });
-    const visCb = visLbl.createEl("input", { type: "checkbox" });
-    visCb.checked = this.regenVisuals;
-    visCb.addEventListener("change", () => {
-      this.regenVisuals = visCb.checked;
+    mountTptAvionicsRocker(ctlRow, {
+      label: "Also regenerate Visual Book",
+      checked: this.regenVisuals,
+      compact: true,
+      onChange: (next) => {
+        this.regenVisuals = next;
+      },
     });
-    visLbl.createSpan({ text: "Also regenerate Visual Book" });
 
     const runBtn = ctlRow.createEl("button", {
       type: "button",

@@ -17,6 +17,82 @@ function createResearchRadarViewClass({
   setObsTip,
   VIEW_TYPE_RESEARCH_RADAR,
 }) {
+  function hasRadarRealDomClassList(hostEl) {
+    const doc = (hostEl && hostEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    if (!doc || typeof doc.createElement !== "function") return false;
+    try {
+      return Boolean(doc.createElement("span").classList);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function mountRadarAvionicsSelect(parentEl, opts = {}) {
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.createAvionicsSelect === "function" &&
+      hasRadarRealDomClassList(parentEl)
+    ) {
+      return AporiaPipelineGuideUI.createAvionicsSelect(parentEl, opts);
+    }
+    const o = opts && typeof opts === "object" ? opts : {};
+    const options = Array.isArray(o.options) ? o.options : [];
+    let curVal = o.value != null ? String(o.value) : options[0] ? String(options[0].value || "") : "";
+    const cls = ["aa-avio-select-btn", o.cls || ""].filter(Boolean).join(" ");
+    const btn = parentEl.createEl("button", { type: "button", cls });
+    if (o.ariaLabel && typeof btn.setAttribute === "function") {
+      btn.setAttribute("aria-label", String(o.ariaLabel));
+    }
+    const syncText = () => {
+      const hit = options.find((x) => String(x.value || "") === curVal) || options[0] || null;
+      const txt = hit ? String(hit.label || hit.value || "") : curVal;
+      if (typeof btn.setText === "function") btn.setText(txt);
+      else btn.textContent = txt;
+    };
+    syncText();
+    Object.defineProperty(btn, "value", {
+      configurable: true,
+      enumerable: true,
+      get: () => curVal,
+      set: (v) => {
+        curVal = String(v == null ? "" : v);
+        syncText();
+      },
+    });
+    return btn;
+  }
+
+  function mountRadarAvionicsRocker(parentEl, opts = {}) {
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.createAvionicsRockerSwitch === "function" &&
+      hasRadarRealDomClassList(parentEl)
+    ) {
+      return AporiaPipelineGuideUI.createAvionicsRockerSwitch(parentEl, opts);
+    }
+    const o = opts && typeof opts === "object" ? opts : {};
+    let isOn = Boolean(o.value !== undefined ? o.value : o.checked);
+    const cls = ["aa-rocker-switch", isOn ? "is-on" : "", o.compact ? "is-compact" : "", o.cls || ""]
+      .filter(Boolean)
+      .join(" ");
+    const btn = parentEl.createEl("button", { type: "button", cls, text: String(o.label || "") });
+    if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+    btn.addEventListener("click", (ev) => {
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+      isOn = !isOn;
+      if (typeof btn.toggleClass === "function") btn.toggleClass("is-on", isOn);
+      if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      if (typeof o.onChange === "function") o.onChange(isOn, ev);
+    });
+    return btn;
+  }
+
+  function makeRadarActionBtn(parentEl, cls, labelText) {
+    const btn = parentEl.createEl("button", { type: "button", cls });
+    btn.createSpan({ cls: "tpt-radar-btn-lbl", text: String(labelText || "") });
+    return btn;
+  }
+
   function mountSvgStringSafely(host, svgString) {
     if (!host || !svgString || typeof DOMParser !== "function") return null;
     try {
@@ -465,6 +541,13 @@ function createResearchRadarViewClass({
               sourcePluginName: "Browse Research Radar Papers",
             });
           }
+          if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendCaptureCartButton === "function") {
+            AporiaPipelineGuideUI.appendCaptureCartButton(brandRight, this.app, {
+              compact: true,
+              sourcePluginId: "taxonomy-pdf-triage",
+              sourcePluginName: "Browse Research Radar Papers",
+            });
+          }
           if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
             AporiaPipelineGuideUI.appendSuiteDoctorButton(brandRight, this.app, {
               compact: true,
@@ -509,17 +592,19 @@ function createResearchRadarViewClass({
 
           // 3-Mode Bar (Search · Zotero Collections · Vault Folders)
           const modeRow = contentEl.createDiv({ cls: "tpt-rb-mode-row" });
-          const modeTabs = modeRow.createDiv({ cls: "tpt-rb-mode-tabs" });
+          const modeTabs = modeRow.createDiv({ cls: "tpt-rb-mode-tabs aa-underline-tabs" });
           const modes = [
             { id: "search", icon: "search", label: "Search", tip: "Search all Vault notes, PDFs, & Zotero papers" },
             { id: "zotero", icon: "library", label: "Zotero Collections", tip: "Browse Zotero libraries & hierarchical collections" },
             { id: "vault", icon: "folder-tree", label: "Vault Folders", tip: "Browse Obsidian Vault folders" },
           ];
           for (const m of modes) {
+            const isModeActive = this.mode === m.id;
             const btn = modeTabs.createEl("button", {
               type: "button",
-              cls: `tpt-rb-mode-btn${this.mode === m.id ? " is-active" : ""}`,
+              cls: `tpt-rb-mode-btn aa-underline-tab${isModeActive ? " is-active" : ""}`,
             });
+            btn.setAttribute("aria-selected", isModeActive ? "true" : "false");
             const ic = btn.createSpan({ cls: "tpt-rb-mode-ic" });
             applyRadarIcon(ic, m.icon, m.label[0]);
             btn.createSpan({ text: m.label });
@@ -537,15 +622,16 @@ function createResearchRadarViewClass({
 
           if (this.mode === "zotero" && zotData.available) {
             const syncedCount = zotData.rows.filter((r) => Boolean(r.file)).length;
-            const filterPill = modeRow.createEl("button", {
-              type: "button",
-              cls: `tpt-rb-filter-pill${this.zotNotesOnly ? " is-active" : ""}`,
-              text: `Vault Notes Only (${syncedCount})`,
-            });
-            setObsTip(filterPill, "Show only Zotero items that already have a synced Markdown Literature Note in this vault");
-            filterPill.addEventListener("click", () => {
-              this.zotNotesOnly = !this.zotNotesOnly;
-              this.render();
+            mountRadarAvionicsRocker(modeRow, {
+              label: `Vault Notes Only (${syncedCount})`,
+              checked: this.zotNotesOnly,
+              compact: true,
+              cls: "tpt-rb-filter-rocker",
+              tip: "Show only Zotero items that already have a synced Markdown Literature Note in this vault",
+              onChange: (next) => {
+                this.zotNotesOnly = next;
+                this.render();
+              },
             });
           }
 
@@ -1334,7 +1420,7 @@ function createResearchRadarViewClass({
         { target: "command-center", pluginId: "taxonomy-pdf-triage", icon: "layout-dashboard", tone: "cc", label: "Command Center", tip: "Aporia Atelier Command Center", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateCommandCenterView === "function") { p.activateCommandCenterView("objectives"); return; } execCmd("taxonomy-pdf-triage:open-command-center"); } },
         { target: "taxonomy-constellation", pluginId: "taxonomy-constellation", icon: "sparkles", tone: "constellation", label: "Taxonomy Constellation", tip: "L3 · Taxonomy Constellation — Open Visual Literature Canvas", run: () => { const p = plugins["taxonomy-constellation"]; if (p && typeof p.activateView === "function") { p.activateView(); return; } execCmd("taxonomy-constellation:open-constellation"); } },
         { target: "evidence-loom", pluginId: "evidence-loom", icon: "layers", tone: "loom", label: "Evidence Loom", tip: "L3.5 · Evidence Loom — Open Manuscript Outliner", run: () => { const p = plugins["evidence-loom"]; if (p && typeof p.activateView === "function") { p.activateView(); return; } execCmd("evidence-loom:open-evidence-loom"); } },
-        { target: "citation-provenance", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", label: "Citation Provenance Auditor", tip: "L4 · Citation Provenance Auditor — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") { p.activateView(); return; } execCmd("citation-provenance:open-sidebar"); } },
+        { target: "citation-provenance", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", label: "Citation Provenance", tip: "L4 · Citation Provenance — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") { p.activateView(); return; } execCmd("citation-provenance:open-sidebar"); } },
         { target: "atelier-organon", pluginId: "atelier-organon", icon: "compass", tone: "organon", label: "Atelier Organon", tip: "L5 · Atelier Organon — Open AI Workbench", run: () => { const p = plugins["atelier-organon"]; if (p && typeof p.activateView === "function") { p.activateView(); return; } execCmd("atelier-organon:open-workbench"); } },
         { target: "vault-fleet-sync", pluginId: "vault-fleet-sync", icon: "folder-sync", tone: "fleet", label: "Vault Fleet Sync", tip: "L5 · Vault Fleet Sync — Open Fleet Matrix", run: () => { const p = plugins["vault-fleet-sync"]; if (p && typeof p.activateMatrixView === "function") { p.activateMatrixView(); return; } execCmd("vault-fleet-sync:open-fleet-matrix"); } },
       ];
@@ -1466,21 +1552,21 @@ function createResearchRadarViewClass({
           ? "Target paper is pinned — Research Radar stays locked on this paper while you browse other notes"
           : "Active Target paper — automatically follows your focused editor tab unless pinned"
       );
-      const sel = wrap.createEl("select", { cls: "tpt-radar-switcher" });
-      sel.setAttribute?.("aria-label", "Switch Research Radar target paper");
-      if (!options.length) {
-        const emptyOpt = sel.createEl("option", { text: "Browse Zotero Collections or Vault…" });
-        emptyOpt.value = "";
-        emptyOpt.selected = true;
-      } else {
-        for (const opt of options) {
-          const el = sel.createEl("option", { text: opt.label });
-          el.value = opt.path;
-          if (this.activeFile && opt.path === this.activeFile.path) {
-            el.selected = true;
-          }
-        }
-      }
+      const switcherOpts = options.length
+        ? options.map((opt) => ({ value: opt.path, label: opt.label }))
+        : [{ value: "", label: "Browse Zotero Collections or Vault…", disabled: true }];
+      const activePathVal =
+        this.activeFile && options.some((opt) => opt.path === this.activeFile.path)
+          ? this.activeFile.path
+          : (switcherOpts[0]?.value || "");
+      const sel = mountRadarAvionicsSelect(wrap, {
+        cls: "tpt-radar-switcher is-compact",
+        heading: "Research Radar Target Paper",
+        ariaLabel: "Switch Research Radar target paper",
+        app: this.app,
+        value: activePathVal,
+        options: switcherOpts,
+      });
       sel.addEventListener("change", () => {
         const targetPath = String(sel.value || "").trim();
         if (!targetPath) return;
@@ -1571,8 +1657,7 @@ function createResearchRadarViewClass({
         }
         this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile: null, zRow });
         if (hasPdf && typeof this.plugin?.openZoteroDeskTriageWorkspace === "function") {
-          const triageBtn = topRow.createEl("button", { cls: "tpt-radar-btn is-primary tpt-radar-triage-corner", text: "▶ Triage Zotero PDF" });
-          triageBtn.type = "button";
+          const triageBtn = makeRadarActionBtn(topRow, "tpt-radar-btn is-primary tpt-radar-triage-corner", "▶ Triage Zotero PDF");
           triageBtn.addEventListener("click", () => {
             this.plugin.openZoteroDeskTriageWorkspace([zRow], { sourceEl: triageBtn });
           });
@@ -1600,8 +1685,7 @@ function createResearchRadarViewClass({
         const actRow = zCard.createDiv({ cls: "tpt-radar-actions" });
         const zotPlugin = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"] || null;
         if (zotPlugin && typeof zotPlugin.openOrCreateNoteForItem === "function") {
-          const syncNoteBtn = actRow.createEl("button", { cls: "tpt-radar-btn", text: "📝 Import Literature Note" });
-          syncNoteBtn.type = "button";
+          const syncNoteBtn = makeRadarActionBtn(actRow, "tpt-radar-btn", "📝 Import Literature Note");
           syncNoteBtn.addEventListener("click", async () => {
             const created = await zotPlugin.openOrCreateNoteForItem(zRow.libraryScope || "users/0", zRow.key, "tab");
             if (created instanceof TFile) this.setTargetFile(created);
@@ -1615,8 +1699,7 @@ function createResearchRadarViewClass({
             filename: zRow.primaryPdf.filename,
             title: zRow.title,
           });
-          const openPdfBtn = actRow.createEl("button", { cls: "tpt-radar-btn", text: "📖 Read PDF" });
-          openPdfBtn.type = "button";
+          const openPdfBtn = makeRadarActionBtn(actRow, "tpt-radar-btn", "📖 Read PDF");
           openPdfBtn.addEventListener("click", () => {
             zotPlugin.openPdfInReaderTab(buildZotPdfSpec(), "tab");
           });
@@ -1674,8 +1757,7 @@ function createResearchRadarViewClass({
           text: "Open any Markdown literature note, PDF, or Visual Book in your vault to inspect its 9-color coding ribbon, armed Objective alignment, and live Ego-Constellation neighbors.",
         });
         const btnRow = emptyCard.createDiv({ cls: "tpt-radar-actions" });
-        const openCcBtn = btnRow.createEl("button", { cls: "tpt-radar-btn is-primary", text: "Open Command Center" });
-        openCcBtn.type = "button";
+        const openCcBtn = makeRadarActionBtn(btnRow, "tpt-radar-btn is-primary", "Open Command Center");
         openCcBtn.addEventListener("click", () => this.plugin.activateCommandCenterView("objectives"));
         return;
       }
@@ -1701,8 +1783,7 @@ function createResearchRadarViewClass({
           ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
         }
         this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile, zRow: null });
-        const triageBtn = topRow.createEl("button", { cls: "tpt-radar-btn is-primary tpt-radar-triage-corner", text: "▶ Triage This Paper" });
-        triageBtn.type = "button";
+        const triageBtn = makeRadarActionBtn(topRow, "tpt-radar-btn is-primary tpt-radar-triage-corner", "▶ Triage This Paper");
         triageBtn.addEventListener("click", () => {
           if (isPdf) {
             this.plugin.openBatchTriageModal([activeFile], `🧠 Triage PDF: ${activeFile.basename}`, {
@@ -1732,11 +1813,11 @@ function createResearchRadarViewClass({
 
         if (snap.sourcePdfPath || snap.zoteroUri) {
           const actRow = calmCard.createDiv({ cls: "tpt-radar-actions" });
-          const srcBtn = actRow.createEl("button", {
-            cls: "tpt-radar-btn",
-            text: snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero",
-          });
-          srcBtn.type = "button";
+          const srcBtn = makeRadarActionBtn(
+            actRow,
+            "tpt-radar-btn",
+            snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero"
+          );
           srcBtn.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
           if (
             (snap.sourcePdfPath || /^zotero:\/\/open-pdf\//i.test(String(snap.zoteroUri || ""))) &&
@@ -1807,7 +1888,7 @@ function createResearchRadarViewClass({
       if (snap.auditHealthState === "healthy") {
         const ab = metaRow.createEl("button", { cls: "tpt-radar-badge is-emerald is-clickable", text: "🛡️ Healthy" });
         ab.type = "button";
-        setObsTip(ab, "Re-audit quotes and references in Citation Provenance Auditor");
+        setObsTip(ab, "Re-audit quotes and references in Citation Provenance");
         ab.addEventListener("click", () => {
           const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
           if (targetMd) this.plugin.verifyNoteInCitationProvenanceAuditor(targetMd);
@@ -1815,7 +1896,7 @@ function createResearchRadarViewClass({
       } else if (snap.auditHealthState === "warn") {
         const ab = metaRow.createEl("button", { cls: "tpt-radar-badge is-amber is-clickable", text: "⚠️ Audit Review" });
         ab.type = "button";
-        setObsTip(ab, "Open in Citation Provenance Auditor to review flagged claims/quotes");
+        setObsTip(ab, "Open in Citation Provenance to review flagged claims/quotes");
         ab.addEventListener("click", () => {
           const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
           if (targetMd) this.plugin.verifyNoteInCitationProvenanceAuditor(targetMd);
@@ -1968,6 +2049,7 @@ function createResearchRadarViewClass({
             cls: `tpt-radar-slot-chip${isSel ? " is-selected" : ""}`,
           });
           chip.type = "button";
+          chip.setAttribute?.("aria-pressed", String(isSel));
           const dot = chip.createSpan({ cls: "tpt-radar-dot", text: "●" });
           setCssVar(dot, "--tpt-dot-color", sb.hex);
           chip.createSpan({ text: `${sb.num} (${sb.count})` });
@@ -1991,6 +2073,7 @@ function createResearchRadarViewClass({
             text: this.showChromaticMatrix ? "▾ 9-Slot Matrix" : "▸ 9-Slot Matrix",
           });
           matBtn.type = "button";
+          matBtn.setAttribute?.("aria-pressed", String(Boolean(this.showChromaticMatrix)));
           setObsTip(matBtn, "Toggle 9-Slot × Multi-Objective Chromatic Alignment SVG Matrix");
           matBtn.addEventListener("click", () => {
             this.showChromaticMatrix = !this.showChromaticMatrix;
@@ -2034,6 +2117,7 @@ function createResearchRadarViewClass({
           text: this.showAllNeighbors ? "Top 5" : `All (${Math.min(8, allPool.length)})`,
         });
         toggleAllBtn.type = "button";
+        toggleAllBtn.setAttribute?.("aria-pressed", String(Boolean(this.showAllNeighbors)));
         setObsTip(toggleAllBtn, this.showAllNeighbors ? "Collapse back to top 5 neighbors" : `Expand up to ${Math.min(8, allPool.length)} neighbors`);
         toggleAllBtn.addEventListener("click", () => {
           this.showAllNeighbors = !this.showAllNeighbors;
@@ -2055,6 +2139,7 @@ function createResearchRadarViewClass({
             cls: `tpt-radar-filter-pill${isAct ? " is-active" : ""}`,
           });
           btn.type = "button";
+          btn.setAttribute?.("aria-pressed", String(isAct));
           if (def.key !== "all") {
             const dot = btn.createSpan({ cls: "tpt-radar-dot", text: "●" });
             setCssVar(dot, "--tpt-dot-color", def.color);
@@ -2095,8 +2180,7 @@ function createResearchRadarViewClass({
       const strip = stripCard.createDiv({ cls: "tpt-radar-actions is-grid" });
 
       if (snap.triageOrigin === "highlights" && !snap.runCount) {
-        const btnAiTriage = strip.createEl("button", { cls: "tpt-radar-btn is-primary", text: "▶ AI Triage" });
-        btnAiTriage.type = "button";
+        const btnAiTriage = makeRadarActionBtn(strip, "tpt-radar-btn is-primary", "▶ AI Triage");
         setObsTip(btnAiTriage, "Run AI Taxonomy Triage on this highlighted note");
         btnAiTriage.addEventListener("click", () => {
           const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
@@ -2112,11 +2196,11 @@ function createResearchRadarViewClass({
         });
       } else {
         const hasDrift = Boolean(snap.objectiveDriftWarning?.drifted);
-        const btnResynth = strip.createEl("button", {
-          cls: `tpt-radar-btn ${hasDrift ? "is-amber" : "is-primary"}`,
-          text: hasDrift ? "🔄 Re-Synth · Drift" : "🔄 Re-Synth",
-        });
-        btnResynth.type = "button";
+        const btnResynth = makeRadarActionBtn(
+          strip,
+          `tpt-radar-btn ${hasDrift ? "is-amber" : "is-primary"}`,
+          hasDrift ? "🔄 Re-Synth · Drift" : "🔄 Re-Synth"
+        );
         setObsTip(
           btnResynth,
           hasDrift
@@ -2135,39 +2219,37 @@ function createResearchRadarViewClass({
         });
       }
 
-      const btnVb = strip.createEl("button", {
-        cls: `tpt-radar-btn${snap.visualBookPath ? " is-emerald" : ""}`,
-        text: snap.visualBookPath ? "🎨 Visual Book" : "🎨 Build VB",
-      });
-      btnVb.type = "button";
+      const btnVb = makeRadarActionBtn(
+        strip,
+        `tpt-radar-btn${snap.visualBookPath ? " is-emerald" : ""}`,
+        snap.visualBookPath ? "🎨 Visual Book" : "🎨 Build VB"
+      );
       setObsTip(btnVb, snap.visualBookPath ? "Open existing Visual Book" : "Generate an offline Excalidraw Visual Book");
       btnVb.addEventListener("click", () => this.handleVisualBookAction(snap, activeFile, isPdf));
 
-      const btnAudit = strip.createEl("button", { cls: "tpt-radar-btn", text: "🛡️ Audit" });
-      btnAudit.type = "button";
-      setObsTip(btnAudit, "Verify verbatim citations in Citation Provenance Auditor");
+      const btnAudit = makeRadarActionBtn(strip, "tpt-radar-btn", "🛡️ Audit");
+      setObsTip(btnAudit, "Verify verbatim citations in Citation Provenance");
       btnAudit.addEventListener("click", () => {
         const targetMd = this.resolveTargetMarkdownForAction(snap, activeFile);
         if (targetMd) {
           this.plugin.verifyNoteInCitationProvenanceAuditor(targetMd);
         } else {
-          new Notice("Open a Markdown literature note to run Citation Provenance Auditor.");
+          new Notice("Open a Markdown literature note to run Citation Provenance.");
         }
       });
 
-      const btnExpand = strip.createEl("button", { cls: "tpt-radar-btn is-violet", text: "🌌 Expand" });
-      btnExpand.type = "button";
+      const btnExpand = makeRadarActionBtn(strip, "tpt-radar-btn is-violet", "🌌 Expand");
       setObsTip(btnExpand, "Jump straight into Taxonomy Constellation centered on this exact paper");
       btnExpand.addEventListener("click", async () => {
         await this.plugin.openPaperInConstellation(snap, activeFile);
       });
 
       if (snap.sourcePdfPath || snap.zoteroUri) {
-        const btnSrc = strip.createEl("button", {
-          cls: "tpt-radar-btn",
-          text: snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero",
-        });
-        btnSrc.type = "button";
+        const btnSrc = makeRadarActionBtn(
+          strip,
+          "tpt-radar-btn",
+          snap.sourcePdfPath ? "📖 Source PDF" : "↗ Zotero"
+        );
         setObsTip(btnSrc, snap.sourcePdfPath ? "Open linked source PDF" : "Select item in Zotero");
         btnSrc.addEventListener("click", () => this.plugin.openRadarSourcePdfOrZotero?.(snap, activeFile));
         if (
@@ -2183,8 +2265,7 @@ function createResearchRadarViewClass({
         }
       }
 
-      const btnNlm = strip.createEl("button", { cls: "tpt-radar-btn", text: "📓 NotebookLM" });
-      btnNlm.type = "button";
+      const btnNlm = makeRadarActionBtn(strip, "tpt-radar-btn", "📓 NotebookLM");
       setObsTip(btnNlm, "Open NotebookLM Studio in Command Center");
       btnNlm.addEventListener("click", () => this.plugin.activateCommandCenterView("notebooklm"));
     }
@@ -2259,8 +2340,7 @@ function createResearchRadarViewClass({
           text: q.origin === "ai" ? "AI" : "Manual",
         });
         const right = meta.createDiv({ cls: "tpt-radar-head-acts" });
-        const copyBtn = right.createEl("button", { cls: "tpt-radar-btn is-sm", text: "📋 Copy" });
-        copyBtn.type = "button";
+        const copyBtn = makeRadarActionBtn(right, "tpt-radar-btn is-sm", "📋 Copy");
         copyBtn.addEventListener("click", () => {
           const formatted =
             typeof CommandCenterCore?.formatRadarQuoteCitation === "function"
@@ -2268,19 +2348,18 @@ function createResearchRadarViewClass({
               : `> "${q.text}"`;
           copyTextSafely(formatted, "Copied quote with citation.", this.contentEl?.ownerDocument);
         });
-        const jumpBtn = right.createEl("button", { cls: "tpt-radar-btn is-sm", text: "↗ Jump" });
-        jumpBtn.type = "button";
+        const jumpBtn = makeRadarActionBtn(right, "tpt-radar-btn is-sm", "↗ Jump");
         jumpBtn.addEventListener("click", () => {
           this.plugin.jumpToRadarQuote?.(targetMd || activeFile, q);
         });
       }
 
       if (quotes.length > 12) {
-        const moreBtn = drawer.createEl("button", {
-          cls: "tpt-radar-btn is-sm",
-          text: this.showAllSlotQuotes ? "Show fewer" : `Show all ${quotes.length}`,
-        });
-        moreBtn.type = "button";
+        const moreBtn = makeRadarActionBtn(
+          drawer,
+          "tpt-radar-btn is-sm",
+          this.showAllSlotQuotes ? "Show fewer" : `Show all ${quotes.length}`
+        );
         moreBtn.addEventListener("click", () => {
           this.showAllSlotQuotes = !this.showAllSlotQuotes;
           this.render();
@@ -2460,15 +2539,13 @@ function createResearchRadarViewClass({
       }
 
       const mFoot = micro.createDiv({ cls: "tpt-radar-micro-foot" });
-      const openNbBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm", text: "↗ Open" });
-      openNbBtn.type = "button";
+      const openNbBtn = makeRadarActionBtn(mFoot, "tpt-radar-btn is-sm", "↗ Open");
       setObsTip(openNbBtn, "Open neighbor paper");
       openNbBtn.addEventListener("click", async () => {
         await this.plugin.openRadarNeighbor(nb);
       });
 
-      const copyPairBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm", text: "📋 Pair" });
-      copyPairBtn.type = "button";
+      const copyPairBtn = makeRadarActionBtn(mFoot, "tpt-radar-btn is-sm", "📋 Pair");
       setObsTip(copyPairBtn, "Copy formatted Markdown comparison pair");
       copyPairBtn.addEventListener("click", () => {
         const md =
@@ -2482,8 +2559,7 @@ function createResearchRadarViewClass({
         nb.source === "constellation" ||
         Boolean(this.plugin?.app?.plugins?.plugins?.["taxonomy-constellation"]);
       if (hasConstellation) {
-        const focusBtn = mFoot.createEl("button", { cls: "tpt-radar-btn is-sm is-violet", text: "🌌 Edge" });
-        focusBtn.type = "button";
+        const focusBtn = makeRadarActionBtn(mFoot, "tpt-radar-btn is-sm is-violet", "🌌 Edge");
         setObsTip(focusBtn, "Inspect this edge in Taxonomy Constellation");
         focusBtn.addEventListener("click", async () => {
           await this.plugin.openPaperInConstellation(nb, null);

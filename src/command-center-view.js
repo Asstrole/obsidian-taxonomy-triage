@@ -45,7 +45,7 @@ function createCommandCenterViewClass(deps) {
       { target: "research-radar", pluginId: "taxonomy-pdf-triage", icon: "radar", tone: "radar", label: "Research Radar", tip: "L2 · Research Radar — Open Live Right Sidebar", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateResearchRadarView === "function") { Promise.resolve(p.activateResearchRadarView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-pdf-triage:open-research-radar"); } },
       { target: "taxonomy-constellation", pluginId: "taxonomy-constellation", icon: "sparkles", tone: "constellation", label: "Taxonomy Constellation", tip: "L3 · Taxonomy Constellation — Open Visual Literature Canvas", run: () => { const p = plugins["taxonomy-constellation"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("taxonomy-constellation:open-constellation"); } },
       { target: "evidence-loom", pluginId: "evidence-loom", icon: "layers", tone: "loom", label: "Evidence Loom", tip: "L3.5 · Evidence Loom — Open Manuscript Outliner", run: () => { const p = plugins["evidence-loom"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("evidence-loom:open-evidence-loom"); } },
-      { target: "citation-provenance", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", label: "Citation Provenance Auditor", tip: "L4 · Citation Provenance Auditor — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("citation-provenance:open-sidebar"); } },
+      { target: "citation-provenance", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", label: "Citation Provenance", tip: "L4 · Citation Provenance — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("citation-provenance:open-sidebar"); } },
       { target: "atelier-organon", pluginId: "atelier-organon", icon: "compass", tone: "organon", label: "Atelier Organon", tip: "L5 · Atelier Organon — Open AI Workbench", run: () => { const p = plugins["atelier-organon"]; if (p && typeof p.activateView === "function") { Promise.resolve(p.activateView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("atelier-organon:open-workbench"); } },
       { target: "vault-fleet-sync", pluginId: "vault-fleet-sync", icon: "folder-sync", tone: "fleet", label: "Vault Fleet Sync", tip: "L5 · Vault Fleet Sync — Open Fleet Matrix", run: () => { const p = plugins["vault-fleet-sync"]; if (p && typeof p.activateMatrixView === "function") { Promise.resolve(p.activateMatrixView()).then(focusLeafWindow).catch(() => {}); return; } execCmd("vault-fleet-sync:open-fleet-matrix"); } },
     ];
@@ -75,6 +75,91 @@ function createCommandCenterViewClass(deps) {
         host.appendChild(targetDoc.importNode(root, true));
       }
     } catch (_) {}
+  }
+
+  function hasRealDomClassList(host) {
+    try {
+      const d = (host && host.ownerDocument) || (typeof document !== "undefined" ? document : null);
+      if (!d || typeof d.createElement !== "function") return false;
+      const probe = d.createElement("span");
+      return Boolean(probe && probe.classList && typeof probe.classList.add === "function");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function mountCcAvionicsSelect(parentEl, opts = {}) {
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.createAvionicsSelect === "function" &&
+      hasRealDomClassList(parentEl)
+    ) {
+      return AporiaPipelineGuideUI.createAvionicsSelect(parentEl, opts);
+    }
+    const normOpts = (Array.isArray(opts.options) ? opts.options : []).map((x) => ({
+      value: String(x && x.value != null ? x.value : ""),
+      label: String(x && x.label != null ? x.label : x && x.value != null ? x.value : ""),
+    }));
+    let curVal =
+      opts.value != null && normOpts.some((x) => x.value === String(opts.value))
+        ? String(opts.value)
+        : normOpts[0]
+        ? normOpts[0].value
+        : String(opts.value || "");
+    const activeLbl = () => {
+      const hit = normOpts.find((x) => x.value === curVal) || normOpts[0];
+      return hit ? hit.label : opts.placeholder || "Select…";
+    };
+    const cls = ["aa-avio-select-btn", opts.compact ? "is-compact" : "", opts.cls || ""].filter(Boolean).join(" ");
+    const btn = parentEl.createEl("button", {
+      type: "button",
+      cls,
+      text: activeLbl(),
+      attr: { "aria-haspopup": "listbox", "aria-expanded": "false" },
+    });
+    const listeners = [];
+    if (typeof opts.onChange === "function") listeners.push(opts.onChange);
+    Object.defineProperty(btn, "value", {
+      get() { return curVal; },
+      set(v) {
+        curVal = String(v == null ? "" : v);
+        if (typeof btn.setText === "function") btn.setText(activeLbl());
+        else btn.textContent = activeLbl();
+      },
+      configurable: true,
+    });
+    btn.onChange = (fn) => { if (typeof fn === "function") listeners.push(fn); return btn; };
+    btn.setValue = (v) => { btn.value = v; return btn; };
+    btn.getValue = () => curVal;
+    return btn;
+  }
+
+  function mountCcAvionicsRocker(parentEl, opts = {}) {
+    if (
+      typeof AporiaPipelineGuideUI !== "undefined" &&
+      typeof AporiaPipelineGuideUI.createAvionicsRockerSwitch === "function" &&
+      hasRealDomClassList(parentEl)
+    ) {
+      return AporiaPipelineGuideUI.createAvionicsRockerSwitch(parentEl, opts);
+    }
+    let state = Boolean(opts.value != null ? opts.value : opts.checked);
+    const cls = ["aa-rocker-switch", opts.compact ? "is-compact" : "", state ? "is-on" : "", opts.cls || ""].filter(Boolean).join(" ");
+    const btn = parentEl.createEl("button", {
+      type: "button",
+      cls,
+      text: String(opts.label || ""),
+      attr: { "aria-pressed": state ? "true" : "false" },
+    });
+    if (opts.tip || opts.title) setObsTip(btn, String(opts.tip || opts.title));
+    btn.addEventListener("click", (ev) => {
+      if (btn.disabled) return;
+      if (opts.stopPropagation) ev.stopPropagation();
+      state = !state;
+      btn.setAttribute("aria-pressed", state ? "true" : "false");
+      if (btn.classList && typeof btn.classList.toggle === "function") btn.classList.toggle("is-on", state);
+      if (typeof opts.onChange === "function") opts.onChange(state, ev);
+    });
+    return btn;
   }
 
   function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
@@ -599,9 +684,11 @@ function createCommandCenterViewClass(deps) {
             }
           },
         });
+        const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+        const zPort = Number(tpt?.settings?.zoteroLocalPort || 23119) || 23119;
         return AporiaPipelineGuideUI.openStudioGuideModal(
           this.app,
-          CommandCenterCore.buildCommandCenterStudioGuideSpec(),
+          CommandCenterCore.buildCommandCenterStudioGuideSpec({ zoteroPort: zPort }),
           {
             initialTab: this.tabId || "objectives",
             targetDoc: this.hostDoc,
@@ -620,7 +707,12 @@ function createCommandCenterViewClass(deps) {
       this.modalEl?.addClass("tpt-cc-guide-modal");
       ensureAccessibleModalClose(this);
       contentEl.addClass("tpt-cc-modal");
-      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[this.tabId] || CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.objectives;
+      const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+      const zPort = Number(tpt?.settings?.zoteroLocalPort || 23119) || 23119;
+      const guide =
+        typeof CommandCenterCore.resolveCommandCenterTabGuide === "function"
+          ? CommandCenterCore.resolveCommandCenterTabGuide(this.tabId, { zoteroPort: zPort })
+          : CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[this.tabId] || CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.objectives;
 
       const head = contentEl.createDiv({ cls: "tpt-cc-guide-head tpt-aa-modal-head" });
       const guideLogo = head.createDiv({ cls: "tpt-modal-bento-logo" });
@@ -1212,13 +1304,21 @@ function createCommandCenterViewClass(deps) {
         subtitle: "Compare, checkpoint, and safely restore Objectives & 9-slot Palette workspace states",
         rightClass: "tpt-cc-modal-head-right",
       });
-      tmUhead.titleRowEl.createSpan({
+      const tmBadgeHost = tmUhead.subrowEl || tmUhead.titleRowEl;
+      tmBadgeHost.createSpan({
         cls: "tpt-cc-badge",
-        text: `${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS}`,
+        text: `${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS} checkpoints`,
       });
       const tmHeadRight = tmUhead.rightEl;
       if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
         AporiaPipelineGuideUI.appendBetaBadge(tmHeadRight, this.app, {
+          sourcePluginId: "taxonomy-pdf-triage",
+          sourcePluginName: "Snapshot Time-Machine",
+        });
+      }
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendCaptureCartButton === "function") {
+        AporiaPipelineGuideUI.appendCaptureCartButton(tmHeadRight, this.app, {
+          compact: true,
           sourcePluginId: "taxonomy-pdf-triage",
           sourcePluginName: "Snapshot Time-Machine",
         });
@@ -1645,7 +1745,7 @@ function createCommandCenterViewClass(deps) {
         subtitle: "Dry-run vault link repair, YAML backfill, palette drift alignment & non-destructive _Archive/ cleanup",
         rightClass: "tpt-cc-modal-brand-right",
       });
-      const hLeft = hmUhead.titleRowEl;
+      const hLeft = hmUhead.subrowEl || hmUhead.titleRowEl;
       const hRight = hmUhead.rightEl;
       if (typeof AporiaPipelineGuideUI !== "undefined") {
         if (typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
@@ -1653,6 +1753,13 @@ function createCommandCenterViewClass(deps) {
             sourcePluginId: "taxonomy-pdf-triage",
             sourcePluginName: "Handyman's Workbench",
             activeTab: "Handyman",
+          });
+        }
+        if (typeof AporiaPipelineGuideUI.appendCaptureCartButton === "function") {
+          AporiaPipelineGuideUI.appendCaptureCartButton(hRight, this.app, {
+            compact: true,
+            sourcePluginId: "taxonomy-pdf-triage",
+            sourcePluginName: "Handyman's Workbench",
           });
         }
         if (typeof AporiaPipelineGuideUI.appendSuiteDoctorButton === "function") {
@@ -1789,6 +1896,24 @@ function createCommandCenterViewClass(deps) {
         const split = contentEl.createDiv({ cls: "tpt-cc-handyman-split" });
         const rail = split.createDiv({ cls: "tpt-cc-handyman-rail" });
         const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+        const cleanCatsCount = cats.filter((c) => (audit.byCategory?.[c.id] || []).length === 0).length;
+        if (
+          typeof AporiaPipelineGuideUI !== "undefined" &&
+          typeof AporiaPipelineGuideUI.renderSemicircularAvionicsGaugeSvg === "function"
+        ) {
+          const gaugeWrap = rail.createDiv({ cls: "tpt-cc-handyman-gauge-card" });
+          const gaugeSvg = AporiaPipelineGuideUI.renderSemicircularAvionicsGaugeSvg({
+            value: cleanCatsCount,
+            max: Math.max(1, cats.length),
+            theme,
+            accentHex: audit.repairCount > 0 ? "#f59e0b" : "#10b981",
+            displayValue: `${cleanCatsCount}/${cats.length}`,
+            subLabel: `CLEAN / ${cats.length}`,
+            width: 176,
+            height: 102,
+          });
+          appendSvgNodeSafely(gaugeWrap, gaugeSvg);
+        }
         const repairCats = cats.filter((c) => c.tier === "repair");
         const houseCats = cats.filter((c) => c.tier !== "repair");
 
@@ -3456,14 +3581,14 @@ function createCommandCenterViewClass(deps) {
       // ── 2. Prominent Page Navigation Tabs (8 Domain Workspaces; Package & Share promoted to global header CTA) ──
       const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
       const tabs = [
-        { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
-        { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
-        { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
-        { id: "packs", label: `📦 Study Packs (${packs.length})` },
-        { id: "assets", label: `🗂️ Assets (${allAssets.length})` },
-        { id: "notebooklm", label: "📓 NotebookLM" },
-        { id: "analytics", label: "📊 Analytics & Posters" },
-        { id: "chronicle", label: "📜 Study Chronicle" },
+        { id: "cockpit", label: "Cockpit & IRR" },
+        { id: "palettes", label: `Palettes (${savedPalettes.length + 1})` },
+        { id: "objectives", label: `Objectives (${activeProfiles.length})` },
+        { id: "packs", label: `Packs (${packs.length})` },
+        { id: "assets", label: `Assets (${allAssets.length})` },
+        { id: "notebooklm", label: "NotebookLM" },
+        { id: "analytics", label: "Analytics" },
+        { id: "chronicle", label: "Chronicle" },
       ];
       for (const tab of tabs) {
         const btn = nav.createEl("button", {
@@ -3548,7 +3673,11 @@ function createCommandCenterViewClass(deps) {
     }
 
     renderTabPageBanner(container, tabId) {
-      const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[tabId];
+      const zPort = typeof this.getZoteroPort === "function" ? this.getZoteroPort() : 23119;
+      const guide =
+        typeof CommandCenterCore.resolveCommandCenterTabGuide === "function"
+          ? CommandCenterCore.resolveCommandCenterTabGuide(tabId, { zoteroPort: zPort })
+          : CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[tabId];
       if (!guide) return;
       const banner = container.createDiv({ cls: "tpt-cc-page-banner" });
       setCssVar(banner, "--tpt-cc-banner-accent", guide.accent || "#38bdf8");
@@ -3592,10 +3721,19 @@ function createCommandCenterViewClass(deps) {
     // ── TAB 1: RESEARCH OBJECTIVES MATRIX + INLINE STUDIO ────────────────────
 
     openObjectiveStudio(profile) {
-      if (profile) {
+      let resolved = profile;
+      if (typeof profile === "string") {
+        const pid = profile.trim();
+        resolved =
+          (typeof this.plugin?.getResearchProfileById === "function" && this.plugin.getResearchProfileById(pid)) ||
+          CommandCenterCore.normalizeCommandCenterObjectives(this.plugin?.settings?.researchProfiles || []).find((x) => x.id === pid) ||
+          null;
+        if (!resolved) return;
+      }
+      if (resolved) {
         this.editingIsNew = false;
-        this.editingObjectiveId = profile.id;
-        this.editingDraft = JSON.parse(JSON.stringify(profile));
+        this.editingObjectiveId = resolved.id;
+        this.editingDraft = JSON.parse(JSON.stringify(resolved));
       } else {
         this.editingIsNew = true;
         const newId = `prof_${Date.now().toString(36)}`;
@@ -3676,9 +3814,12 @@ function createCommandCenterViewClass(deps) {
         { id: "archived", label: `Archived (${profiles.filter((p) => p.archived).length})` },
       ];
       for (const opt of filterOpts) {
+        const isAct = this.objFilter === opt.id;
         const pBtn = pills.createEl("button", {
-          cls: `tpt-cc-pill${this.objFilter === opt.id ? " is-active" : ""}`,
+          type: "button",
+          cls: `tpt-cc-pill${isAct ? " is-active" : ""}`,
           text: opt.label,
+          attr: { "aria-pressed": isAct ? "true" : "false" },
         });
         pBtn.addEventListener("click", () => {
           this.objFilter = opt.id;
@@ -3877,12 +4018,10 @@ function createCommandCenterViewClass(deps) {
         });
       }
       const wrap = host.createDiv({ cls: "tpt-cc-table-wrap" });
-      const table = wrap.createEl("table", { cls: "tpt-cc-table" });
+      const table = wrap.createEl("table", { cls: "tpt-cc-table tpt-cc-objectives-table" });
       const hr = table.createEl("thead").createEl("tr");
       hr.createEl("th", { text: "Research Objective" });
-      hr.createEl("th", { text: "Batch Queue" });
-      hr.createEl("th", { text: "Single Preview" });
-      hr.createEl("th", { text: "Constellation" });
+      hr.createEl("th", { text: "Arming Targets" });
       hr.createEl("th", { text: "Vault .md" });
       hr.createEl("th", { text: "Saturation" });
       hr.createEl("th", { text: "Row actions" });
@@ -3911,7 +4050,7 @@ function createCommandCenterViewClass(deps) {
           setObsTip(
             dDot,
             hasSavedHash
-              ? "Modified since last Vault .md save — click the Vault .md pill to sync"
+              ? "Modified since last Vault .md save — click the Vault .md button to sync"
               : "Not yet saved as a standalone Vault .md note"
           );
         }
@@ -3966,11 +4105,15 @@ function createCommandCenterViewClass(deps) {
           new Notice(`♻️ Restored “${item.name}” to active objectives.`);
         };
 
-        // Col 2: Batch Queue
-        const batchTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
-        const batchPill = batchTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInBatch && !prof.archived ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInBatch && !prof.archived ? "✓ Armed" : "○ Off",
+        // Col 2: Grouped Arming Targets (Batch · Preview · Track A LED Rockers)
+        const armTd = tr.createEl("td", { cls: "tpt-cc-status-cell tpt-cc-arming-cell" });
+        const armGroup = armTd.createDiv({ cls: "tpt-cc-arming-group" });
+        const batchOn = Boolean(prof.enabledInBatch && !prof.archived);
+        const batchPill = armGroup.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-cell-pill is-arming-rocker ${batchOn ? "is-ok" : "is-disabled"}`,
+          text: batchOn ? "● Batch" : "○ Batch",
+          attr: { "aria-pressed": batchOn ? "true" : "false" },
         });
         setObsTip(
           batchPill,
@@ -3980,11 +4123,12 @@ function createCommandCenterViewClass(deps) {
         );
         batchPill.addEventListener("click", () => toggleField("enabledInBatch"));
 
-        // Col 3: Single Preview
-        const prevTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
-        const prevPill = prevTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInPreview && !prof.archived ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInPreview && !prof.archived ? "✓ Default" : "○ Off",
+        const prevOn = Boolean(prof.enabledInPreview && !prof.archived);
+        const prevPill = armGroup.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-cell-pill is-arming-rocker ${prevOn ? "is-ok" : "is-disabled"}`,
+          text: prevOn ? "● Preview" : "○ Preview",
+          attr: { "aria-pressed": prevOn ? "true" : "false" },
         });
         setObsTip(
           prevPill,
@@ -3994,11 +4138,12 @@ function createCommandCenterViewClass(deps) {
         );
         prevPill.addEventListener("click", () => toggleField("enabledInPreview"));
 
-        // Col 4: Constellation (Track A vs Epoché)
-        const conTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
-        const conPill = conTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${prof.enabledInConstellation && !prof.archived ? "is-ok" : "is-disabled"}`,
-          text: prof.enabledInConstellation && !prof.archived ? "✓ Track A" : "○ Epoché",
+        const conOn = Boolean(prof.enabledInConstellation && !prof.archived);
+        const conPill = armGroup.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-cell-pill is-arming-rocker ${conOn ? "is-ok" : "is-disabled"}`,
+          text: conOn ? "● Track A" : "○ Epoché",
+          attr: { "aria-pressed": conOn ? "true" : "false" },
         });
         setObsTip(
           conPill,
@@ -4010,12 +4155,13 @@ function createCommandCenterViewClass(deps) {
         );
         conPill.addEventListener("click", () => toggleField("enabledInConstellation"));
 
-        // Col 5: Vault .md sync pill
+        // Col 3: Vault .md sync pushbutton
         const mdTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const mdPillCls = !hasSavedHash ? "is-missing" : drifted ? "is-outdated" : "is-ok";
         const mdPillTxt = !hasSavedHash ? "+ Save .md" : drifted ? "● Modified" : "✓ Saved";
         const mdPill = mdTd.createEl("button", {
-          cls: `tpt-cc-cell-pill ${mdPillCls}`,
+          type: "button",
+          cls: `tpt-cc-cell-pill is-action-btn ${mdPillCls}`,
           text: mdPillTxt,
         });
         setObsTip(mdPill, "Write or update this reloadable Research Objective .md note inside your objectives folder");
@@ -4031,7 +4177,7 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
 
-        // Col 6: Live Evidence Saturation telemetry
+        // Col 4: Live Evidence Saturation telemetry
         const satTd = tr.createEl("td", { cls: "tpt-cc-status-cell" });
         const sat = satById.get(prof.id) || {
           paperCount: 0,
@@ -4053,7 +4199,7 @@ function createCommandCenterViewClass(deps) {
             : "is-disabled";
         const satText =
           sat.paperCount === 0
-            ? `0 papers · 0/${sat.totalLenses}L`
+            ? `0p · 0/${sat.totalLenses}L`
             : `${sat.paperCount}p · ${sat.passageCount}q · ${sat.coveredLenses}/${sat.totalLenses}L`;
         const satBadge = satTd.createSpan({ cls: `tpt-cc-sat-pill ${satCls}`, text: satText });
         setObsTip(
@@ -4062,14 +4208,14 @@ function createCommandCenterViewClass(deps) {
             (sat.uncoveredLenses.length ? `\nUncovered lenses: ${sat.uncoveredLenses.join(", ")}` : "\nAll lenses covered!")
         );
 
-        // Col 7: Stacked Row Actions (reclaims horizontal space for Matrix & Studio)
+        // Col 5: Stacked Row Actions (compact 2x2 grid so ROW ACTIONS never clips at >=780px)
         const actTd = tr.createEl("td", { cls: "tpt-cc-actions-cell" });
         const actStack = actTd.createDiv({ cls: "tpt-cc-actions-stack" });
         const actRow1 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
         const actRow2 = actStack.createDiv({ cls: "tpt-cc-btn-row" });
 
         if (!prof.archived) {
-          const qBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Queue Batch" });
+          const qBtn = actRow1.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-queue-btn", text: "▶ Batch" });
           const targetHint = this.contextFolderPath || prof.linkedFolder || "linked folder / vault corpus";
           setObsTip(
             qBtn,
@@ -4079,16 +4225,16 @@ function createCommandCenterViewClass(deps) {
             this.plugin.launchTargetedBatchForObjective(prof, { folderPath: this.contextFolderPath || "" });
           });
         } else {
-          const restBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-ok", text: "♻️ Restore" });
+          const restBtn = actRow1.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-ok", text: "♻️ Restore" });
           setObsTip(restBtn, `Restore “${prof.name}” from Archive and re-arm across Batch, Preview & Constellation`);
           restBtn.addEventListener("click", restoreArchivedObjective);
         }
 
-        const editBtn = actRow1.createEl("button", { cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "✎ Edit" });
+        const editBtn = actRow1.createEl("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", text: "✎ Edit" });
         setObsTip(editBtn, "Open inline Objective Authoring Studio (supports pop-out dialog)");
         editBtn.addEventListener("click", () => this.openObjectiveStudio(prof));
 
-        const bBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Broadcast →" });
+        const bBtn = actRow2.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Broadcast" });
         setObsTip(bBtn, "Sync active objectives & palette to Taxonomy Constellation and companion Aporia Atelier plugins");
         bBtn.addEventListener("click", async () => {
           const n = await this.plugin.broadcastPaletteToSuite(this.plugin.resolveActiveTaxonomy().slots);
@@ -4096,7 +4242,7 @@ function createCommandCenterViewClass(deps) {
           this.render();
         });
 
-        const shBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Share 📤" });
+        const shBtn = actRow2.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "Share 📤" });
         setObsTip(shBtn, "Open Colleague Share Kit builder pre-selected for this objective");
         shBtn.addEventListener("click", () => {
           this.shareTargetKey = `obj:${prof.id}`;
@@ -4441,7 +4587,7 @@ function createCommandCenterViewClass(deps) {
       });
 
       const addZotBtn = srcBtns.createEl("button", { cls: "tpt-cc-mini-btn", text: "+ Zotero Item…" });
-      setObsTip(addZotBtn, "Search Zotero Desktop (http://localhost:23119) and attach reference sources");
+      setObsTip(addZotBtn, `Search Zotero Desktop (http://localhost:${typeof this.getZoteroPort === "function" ? this.getZoteroPort() : 23119}) and attach reference sources`);
       addZotBtn.addEventListener("click", () => {
         this.plugin.openProfileZoteroSourcePicker(draft, () => this.render(), {
           hostDoc: this.contentEl && this.contentEl.ownerDocument,
@@ -5179,9 +5325,12 @@ function createCommandCenterViewClass(deps) {
         ["builtin", "Built-In Presets (5)"],
         ["vault", `Vault .md (${packs.filter((p) => p.origin === "vault").length})`],
       ]) {
+        const isAct = this.packFilter === id;
         const b = pills.createEl("button", {
-          cls: `tpt-cc-pill${this.packFilter === id ? " is-active" : ""}`,
+          type: "button",
+          cls: `tpt-cc-pill${isAct ? " is-active" : ""}`,
           text: label,
+          attr: { "aria-pressed": isAct ? "true" : "false" },
         });
         b.addEventListener("click", () => {
           this.packFilter = id;
@@ -5600,15 +5749,18 @@ function createCommandCenterViewClass(deps) {
           cls: "tpt-cc-input",
           placeholder: "New Palette name (e.g., Dissertation 5-Color Coding)",
         });
-        const templateSel = row.createEl("select", { cls: "dropdown" });
-        for (const [val, lbl] of [
-          ["clone", "Start from Active Codebook"],
-          ["default9", "Academic 9-Slot Defaults"],
-          ["compact5", "Purpose-Built 5-Slot (4 parked)"],
-          ["minimal4", "Minimal 4-Slot (5 parked)"],
-        ]) {
-          templateSel.createEl("option", { value: val, text: lbl });
-        }
+        const templateSel = mountCcAvionicsSelect(row, {
+          app: this.app,
+          compact: true,
+          heading: "PALETTE BASELINE TEMPLATE",
+          value: "clone",
+          options: [
+            { value: "clone", label: "Start from Active Codebook" },
+            { value: "default9", label: "Academic 9-Slot Defaults" },
+            { value: "compact5", label: "Purpose-Built 5-Slot (4 parked)" },
+            { value: "minimal4", label: "Minimal 4-Slot (5 parked)" },
+          ],
+        });
         const descIn = row.createEl("input", {
           type: "text",
           cls: "tpt-cc-input tpt-cc-flex-grow",
@@ -6501,20 +6653,22 @@ function createCommandCenterViewClass(deps) {
         const ctlRow = shareCard.createDiv({ cls: "tpt-cc-pb-switchboard tpt-cc-share-ctl-row" });
         const srcCluster = ctlRow.createDiv({ cls: "tpt-cc-pb-scope-cluster" });
         srcCluster.createSpan({ cls: "tpt-cc-pb-ctl-kicker", text: "SCOPE" });
-        const srcSel = srcCluster.createEl("select", { cls: "dropdown tpt-cc-pb-scope-select" });
-        const wsOpt = srcSel.createEl("option", { value: "workspace", text: "Active Workspace (All Active Objectives)" });
-        if (this.shareTargetKey === "workspace") wsOpt.selected = true;
-        for (const p of packs) {
-          const o = srcSel.createEl("option", { value: `pack:${p.id}`, text: `Pack: ${p.name}` });
-          if (this.shareTargetKey === `pack:${p.id}`) o.selected = true;
-        }
-        for (const o of profiles.filter((x) => !x.archived)) {
-          const opt = srcSel.createEl("option", { value: `obj:${o.id}`, text: `Objective: ${o.name}` });
-          if (this.shareTargetKey === `obj:${o.id}`) opt.selected = true;
-        }
-        srcSel.addEventListener("change", () => {
-          this.shareTargetKey = srcSel.value;
-          this.render();
+        const pbScopeOpts = [
+          { value: "workspace", label: "Active Workspace (All Active Objectives)", tag: "WORKSPACE" },
+          ...packs.map((p) => ({ value: `pack:${p.id}`, label: `Pack: ${p.name}`, tag: "PACK" })),
+          ...profiles.filter((x) => !x.archived).map((o) => ({ value: `obj:${o.id}`, label: `Objective: ${o.name}`, swatchHex: o.color, tag: "OBJ" })),
+        ];
+        const srcSel = mountCcAvionicsSelect(srcCluster, {
+          app: this.app,
+          compact: true,
+          cls: "tpt-cc-pb-scope-select",
+          heading: "PACKAGE BUILDER SCOPE",
+          value: this.shareTargetKey || "workspace",
+          options: pbScopeOpts,
+          onChange: (v) => {
+            this.shareTargetKey = v;
+            this.render();
+          },
         });
 
         const fmtCluster = ctlRow.createDiv({ cls: "tpt-cc-pb-fmt-cluster" });
@@ -7963,14 +8117,18 @@ function createCommandCenterViewClass(deps) {
         const draft = team.drafts[item.unitId] || { slot: item.majoritySlot ? String(item.majoritySlot) : "", rationale: "" };
         team.drafts[item.unitId] = draft;
         const ctl = row.createDiv({ cls: "tpt-cc-btn-row" });
-        const sel = ctl.createEl("select", { cls: "dropdown tpt-cc-input" });
-        sel.createEl("option", { value: "", text: "Consensus slot…" });
-        for (const s of slots) {
-          const opt = sel.createEl("option", { value: s.num, text: `● ${s.num} · ${s.name}` });
-          if (draft.slot === s.num) opt.selected = true;
-        }
-        sel.addEventListener("change", () => {
-          draft.slot = sel.value;
+        const sel = mountCcAvionicsSelect(ctl, {
+          app: this.app,
+          compact: true,
+          heading: "CONSENSUS TAXONOMY SLOT",
+          value: draft.slot || "",
+          options: [
+            { value: "", label: "Consensus slot…" },
+            ...slots.map((s) => ({ value: String(s.num), label: `${s.num} · ${s.name}`, swatchHex: s.hex })),
+          ],
+          onChange: (v) => {
+            draft.slot = v;
+          },
         });
         const rat = ctl.createEl("input", { type: "text", cls: "tpt-cc-input tpt-cc-flex-grow", placeholder: "Consensus rationale (documented in the adjudication log)…" });
         rat.value = draft.rationale;
@@ -8373,10 +8531,16 @@ function createCommandCenterViewClass(deps) {
 
       const stagePosterBtn = sumBtns.createEl("button", {
         type: "button",
-        cls: `tpt-cc-mini-btn tpt-cc-kit-pill${anyPosterStaged ? " is-staged" : " tpt-cc-btn-accent"}`,
-        text: anyPosterStaged ? "✓ Poster & Brief Staged in Share Kit" : "+ Stage Poster / Brief in Share Kit",
+        cls: `tpt-cc-mini-btn tpt-cc-kit-pill aa-share-toggle-btn${anyPosterStaged ? " is-staged is-loaded-toggle" : ""}`,
+        text: anyPosterStaged ? "✓ Poster & Brief in Share Kit" : "🎁 Stage Poster / Brief in Share Kit",
+        attr: { "aria-pressed": anyPosterStaged ? "true" : "false" },
       });
-      setObsTip(stagePosterBtn, "Add Executive Poster (.pdf) and OLED Progress Brief (.html) directly to the global Share Kit Cart (/05_Analytics/)");
+      setObsTip(
+        stagePosterBtn,
+        anyPosterStaged
+          ? "Executive Poster (.pdf) and OLED Progress Brief (.html) are staged in Share Kit Cart (/05_Analytics/) — click to remove"
+          : "Add Executive Poster (.pdf) and OLED Progress Brief (.html) directly to the global Share Kit Cart (/05_Analytics/)"
+      );
       stagePosterBtn.addEventListener("click", () => {
         const nextVal = !anyPosterStaged;
         this.shareCart = Object.assign({}, this.shareCart, {
@@ -8472,14 +8636,16 @@ function createCommandCenterViewClass(deps) {
         ["includeOledBrief", "OLED Progress Brief (.html)"],
         ["includePrismaFunnel", "PRISMA Funnel (.svg)"],
       ]) {
+        const isStagedIng = Boolean(ing[k]);
         const pill = stageBar.createEl("button", {
           type: "button",
-          cls: `tpt-cc-pill tpt-cc-kit-pill${ing[k] ? " is-staged is-active" : ""}`,
-          text: `${ing[k] ? "✓" : "+"} ${lbl}`,
+          cls: `tpt-cc-pill tpt-cc-kit-pill aa-share-toggle-btn${isStagedIng ? " is-staged is-active is-loaded-toggle" : ""}`,
+          text: `${isStagedIng ? "✓" : "🎁 +"} ${lbl}`,
+          attr: { "aria-pressed": isStagedIng ? "true" : "false" },
         });
         pill.addEventListener("click", () => {
           this.shareCart = Object.assign({}, this.shareCart, {
-            ingredients: Object.assign({}, this.shareCart.ingredients, { [k]: !ing[k] }),
+            ingredients: Object.assign({}, this.shareCart.ingredients, { [k]: !isStagedIng }),
           });
           this.render();
         });
@@ -8572,10 +8738,12 @@ function createCommandCenterViewClass(deps) {
           ["daily", "Daily"],
           ["weekly", "Weekly"],
         ]) {
+          const isBuck = this.analyticsVelocityBucket === bId;
           const bBtn = rightControls.createEl("button", {
             type: "button",
-            cls: `tpt-cc-pill${this.analyticsVelocityBucket === bId ? " is-active" : ""}`,
+            cls: `tpt-cc-pill${isBuck ? " is-active" : ""}`,
             text: bLbl,
+            attr: { "aria-pressed": isBuck ? "true" : "false" },
           });
           bBtn.addEventListener("click", () => {
             this.analyticsVelocityBucket = bId;
@@ -8606,52 +8774,7 @@ function createCommandCenterViewClass(deps) {
         getSvgForTheme: (th) => renderChartForTheme(th).svg,
       };
 
-      let svgStage = null;
-      const lbBtn = rightControls.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-pill",
-        text: "⤢ Pop-Out Lightbox",
-      });
-      setObsTip(lbBtn, "Open interactive full-screen Chart Lightbox (wheel zoom, drag pan, Slate/Paper toggle, 2× PNG)");
-      lbBtn.addEventListener("click", () => {
-        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.openAporiaChartLightbox === "function") {
-          AporiaPipelineGuideUI.openAporiaChartLightbox(
-            this.app,
-            Object.assign({}, chartStageMeta, {
-              sourceEl: svgStage || lbBtn,
-              targetDoc: deckBody.ownerDocument,
-            })
-          );
-        }
-      });
-
-      const kitBtn = rightControls.createEl("button", {
-        type: "button",
-        cls: "tpt-cc-pill",
-        text: "🎁 + Share Kit",
-      });
-      setObsTip(kitBtn, "Stage active vector chart (.svg) in the Universal Share Kit Cart");
-      kitBtn.addEventListener("click", () => {
-        if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.stageUniversalShareKitAssets === "function") {
-          void AporiaPipelineGuideUI.stageUniversalShareKitAssets(
-            this.app,
-            [
-              {
-                id: `cc-chart::${activeChartId}`,
-                title: chartStageMeta.title,
-                fileName: `${chartBaseSlug}.svg`,
-                ext: ".svg",
-                stageId: "l2",
-                collection: "Command Center Analytics",
-                content: renderChartForTheme(this.analyticsTheme).svg,
-              },
-            ],
-            { sourceDoc: deckBody.ownerDocument }
-          );
-        }
-      });
-
-      svgStage = deckBody.createDiv({
+      const svgStage = deckBody.createDiv({
         cls: `tpt-cc-svg-stage${activeChartId === "executive_one_pager" ? " is-wide-poster" : ""}`,
       });
       appendSvgNodeSafely(svgStage, svgRes.svg);
@@ -8694,14 +8817,22 @@ function createCommandCenterViewClass(deps) {
 
       // Compact Recipe selector inside Cart Drawer
       const recRow = drawer.createDiv({ cls: "tpt-cc-cart-recipe-row" });
-      const recSel = recRow.createEl("select", { cls: "dropdown tpt-cc-cart-recipe-select" });
-      for (const rec of CommandCenterCore.SHARE_KIT_RECIPES) {
-        const opt = recSel.createEl("option", { value: rec.id, text: `${rec.icon} ${rec.label}` });
-        if (this.shareCart.activeRecipe === rec.id) opt.selected = true;
-      }
-      recSel.addEventListener("change", () => {
-        this.shareCart = CommandCenterCore.applyShareKitRecipe(this.shareCart, recSel.value);
-        this.render();
+      mountCcAvionicsSelect(recRow, {
+        app: this.app,
+        compact: true,
+        cls: "tpt-cc-cart-recipe-select",
+        heading: "SHARE KIT MISSION RECIPE",
+        value: this.shareCart.activeRecipe || CommandCenterCore.SHARE_KIT_RECIPES[0]?.id || "custom_bundle",
+        options: CommandCenterCore.SHARE_KIT_RECIPES.map((rec) => ({
+          value: rec.id,
+          label: `${rec.icon} ${rec.label}`,
+          desc: rec.shortSubtitle || rec.description,
+          tag: rec.baysLabel || "",
+        })),
+        onChange: (v) => {
+          this.shareCart = CommandCenterCore.applyShareKitRecipe(this.shareCart, v);
+          this.render();
+        },
       });
 
       const body = drawer.createDiv({ cls: "tpt-cc-cart-body" });
@@ -8751,17 +8882,19 @@ function createCommandCenterViewClass(deps) {
         ["includeChronicleSlices", "L0–L5 Slices"],
       ];
       for (const [key, lbl] of ingItems) {
+        const isIngOn = Boolean(ing[key]);
         const pill = ingWrap.createEl("button", {
           type: "button",
-          cls: `tpt-cc-cart-ing-pill${ing[key] ? " is-active" : ""}`,
-          text: `${ing[key] ? "✓ " : ""}${lbl}`,
+          cls: `tpt-cc-cart-ing-pill${isIngOn ? " is-active" : ""}`,
+          text: `${isIngOn ? "● " : "○ "}${lbl}`,
+          attr: { "aria-pressed": isIngOn ? "true" : "false" },
         });
         pill.addEventListener("click", () => {
           const nextSlices = key === "includeChronicleSlices" ? [] : this.shareCart.chronicleSliceLevels;
           this.shareCart = Object.assign({}, this.shareCart, {
             activeRecipe: "custom_bundle",
             chronicleSliceLevels: nextSlices,
-            ingredients: Object.assign({}, this.shareCart.ingredients, { [key]: !ing[key] }),
+            ingredients: Object.assign({}, this.shareCart.ingredients, { [key]: !isIngOn }),
           });
           this.render();
         });
@@ -8771,7 +8904,8 @@ function createCommandCenterViewClass(deps) {
           const slPill = ingWrap.createEl("button", {
             type: "button",
             cls: "tpt-cc-cart-ing-pill is-active",
-            text: `✓ ${lvl} Slice ×`,
+            text: `● ${lvl} Slice ×`,
+            attr: { "aria-pressed": "true" },
           });
           setObsTip(slPill, `Remove ${lvl} slice from Share Kit Cart`);
           slPill.addEventListener("click", () => {
@@ -8915,9 +9049,12 @@ function createCommandCenterViewClass(deps) {
         ["grouped", "📁 Group by Study Run"],
         ["flat", "📄 Flat List"],
       ]) {
+        const isMode = this.assetViewMode === mode;
         const b = viewToggle.createEl("button", {
-          cls: `tpt-cc-pill${this.assetViewMode === mode ? " is-active" : ""}`,
+          type: "button",
+          cls: `tpt-cc-pill${isMode ? " is-active" : ""}`,
           text: lbl,
+          attr: { "aria-pressed": isMode ? "true" : "false" },
         });
         b.addEventListener("click", () => {
           this.assetViewMode = mode;
@@ -8926,8 +9063,10 @@ function createCommandCenterViewClass(deps) {
       }
 
       const supBtn = bar.createEl("button", {
+        type: "button",
         cls: `tpt-cc-pill${this.assetOnlySuperseded ? " is-active" : ""}`,
         text: `🧹 Superseded Only (${supersededList.length})`,
+        attr: { "aria-pressed": this.assetOnlySuperseded ? "true" : "false" },
       });
       supBtn.addEventListener("click", () => {
         this.assetOnlySuperseded = !this.assetOnlySuperseded;
@@ -8961,8 +9100,10 @@ function createCommandCenterViewClass(deps) {
       }
 
       const pubColBtn = bar.createEl("button", {
+        type: "button",
         cls: `tpt-cc-pill${this.assetShowPublishedCol ? " is-active" : ""}`,
         text: "📅 Published Col",
+        attr: { "aria-pressed": this.assetShowPublishedCol ? "true" : "false" },
       });
       setObsTip(pubColBtn, "Toggle the study's parent publication year column on or off");
       pubColBtn.addEventListener("click", () => {
@@ -8970,22 +9111,25 @@ function createCommandCenterViewClass(deps) {
         this.render();
       });
 
-      const sortSel = bar.createEl("select", { cls: "dropdown tpt-cc-sort-select" });
-      for (const [val, lbl] of [
-        ["newest", "Sort: Newest"],
-        ["oldest", "Sort: Oldest"],
-        ["name", "Sort: Study Name (A–Z)"],
-        ["published_newest", "Sort: Published (Newest)"],
-        ["published_oldest", "Sort: Published (Oldest)"],
-        ["largest", "Sort: Largest"],
-        ["scope", "Sort: Study Scope"],
-      ]) {
-        const opt = sortSel.createEl("option", { value: val, text: lbl });
-        if (this.assetSortBy === val) opt.selected = true;
-      }
-      sortSel.addEventListener("change", () => {
-        this.assetSortBy = sortSel.value;
-        this.renderAssetsMatrixBody(matrixHost, allAssets);
+      mountCcAvionicsSelect(bar, {
+        app: this.app,
+        compact: true,
+        cls: "tpt-cc-sort-select",
+        heading: "SORT RESEARCH ASSETS",
+        value: this.assetSortBy || "newest",
+        options: [
+          { value: "newest", label: "Sort: Newest" },
+          { value: "oldest", label: "Sort: Oldest" },
+          { value: "name", label: "Sort: Study Name (A–Z)" },
+          { value: "published_newest", label: "Sort: Published (Newest)" },
+          { value: "published_oldest", label: "Sort: Published (Oldest)" },
+          { value: "largest", label: "Sort: Largest" },
+          { value: "scope", label: "Sort: Study Scope" },
+        ],
+        onChange: (v) => {
+          this.assetSortBy = v;
+          this.renderAssetsMatrixBody(matrixHost, allAssets);
+        },
       });
 
       const rescanBtn = bar.createEl("button", { cls: "tpt-cc-mini-btn", text: "🔄 Rescan" });
@@ -9412,8 +9556,9 @@ function createCommandCenterViewClass(deps) {
 
           const kitBtn = actRow1.createEl("button", {
             type: "button",
-            cls: `tpt-cc-mini-btn tpt-cc-kit-pill${runAllChecked ? " is-staged" : ""}`,
-            text: runAllChecked ? "✓ Kit" : "+ Kit",
+            cls: `tpt-cc-mini-btn tpt-cc-kit-pill aa-share-toggle-btn${runAllChecked ? " is-staged is-loaded-toggle" : ""}`,
+            text: runAllChecked ? "✓ In Kit" : "🎁 + Kit",
+            attr: { "aria-pressed": runAllChecked ? "true" : "false" },
           });
           setObsTip(kitBtn, runAllChecked ? "Remove study run from Share Kit Cart" : "Stage all files in this study run into Share Kit Cart");
           kitBtn.addEventListener("click", () => {
@@ -9610,8 +9755,9 @@ function createCommandCenterViewClass(deps) {
 
       const kitBtn = actRow1.createEl("button", {
         type: "button",
-        cls: `tpt-cc-mini-btn tpt-cc-kit-pill${isStaged ? " is-staged" : ""}`,
-        text: isStaged ? "✓ Kit" : "+ Kit",
+        cls: `tpt-cc-mini-btn tpt-cc-kit-pill aa-share-toggle-btn${isStaged ? " is-staged is-loaded-toggle" : ""}`,
+        text: isStaged ? "✓ In Kit" : "🎁 + Kit",
+        attr: { "aria-pressed": isStaged ? "true" : "false" },
       });
       setObsTip(kitBtn, isStaged ? "Remove from Share Kit Cart" : "Stage in Share Kit Cart");
       kitBtn.addEventListener("click", () => {
@@ -9663,7 +9809,7 @@ function createCommandCenterViewClass(deps) {
       if (asset.category === "notebooklm" && asset.ext === ".md") {
         hasRow2 = true;
         const verBtn = actRow2.createEl("button", { cls: "tpt-cc-mini-btn", text: "Verify" });
-        setObsTip(verBtn, "Verify quotes & citations in Citation Provenance Auditor");
+        setObsTip(verBtn, "Verify quotes & citations in Citation Provenance");
         verBtn.addEventListener("click", () => this.plugin.verifyNoteInCitationProvenanceAuditor(asset.path));
       }
 
@@ -9803,31 +9949,41 @@ function createCommandCenterViewClass(deps) {
 
       const ctlRow = pktCard.createDiv({ cls: "tpt-cc-form-row" });
       ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Scope:" });
-      const scopeSel = ctlRow.createEl("select", { cls: "dropdown" });
-      for (const sc of scopes) {
-        const opt = scopeSel.createEl("option", { value: sc.key, text: sc.label });
-        if (sc.key === this.nlmScopeKey) opt.selected = true;
-      }
-      scopeSel.addEventListener("change", () => {
-        this.nlmScopeKey = scopeSel.value;
-        this.nlmCompiledPreview = "";
-        this.render();
+      mountCcAvionicsSelect(ctlRow, {
+        app: this.app,
+        compact: true,
+        heading: "NOTEBOOKLM PACKET SCOPE",
+        value: this.nlmScopeKey || "all",
+        options: scopes.map((sc) => ({
+          value: sc.key,
+          label: sc.label,
+          tag: sc.key.startsWith("folder:") ? "FOLDER" : sc.key.startsWith("cluster:") ? "CLUSTER" : sc.key.startsWith("run:") ? "RUN" : "CORPUS",
+        })),
+        onChange: (v) => {
+          this.nlmScopeKey = v;
+          this.nlmCompiledPreview = "";
+          this.render();
+        },
       });
 
       ctlRow.createSpan({ cls: "tpt-cc-muted", text: "Notebook Ledger:" });
-      const ledSel = ctlRow.createEl("select", { cls: "dropdown" });
-      for (const l of ledgers) {
-        const syncedCount = Object.keys(l.syncedHashes || {}).length;
-        const opt = ledSel.createEl("option", {
-          value: l.notebookId,
-          text: `${l.label} (${syncedCount} synced${l.lastSyncedISO ? ` · ${l.lastSyncedISO.slice(0, 10)}` : ""})`,
-        });
-        if (l.notebookId === activeLedger.notebookId) opt.selected = true;
-      }
-      ledSel.addEventListener("change", async () => {
-        this.plugin.settings.activeNotebooklmLedgerId = ledSel.value;
-        await this.plugin.saveSettings();
-        this.render();
+      mountCcAvionicsSelect(ctlRow, {
+        app: this.app,
+        compact: true,
+        heading: "NOTEBOOKLM DELTA SYNC LEDGER",
+        value: activeLedger.notebookId,
+        options: ledgers.map((l) => {
+          const syncedCount = Object.keys(l.syncedHashes || {}).length;
+          return {
+            value: l.notebookId,
+            label: `${l.label} (${syncedCount} synced${l.lastSyncedISO ? ` · ${l.lastSyncedISO.slice(0, 10)}` : ""})`,
+          };
+        }),
+        onChange: async (v) => {
+          this.plugin.settings.activeNotebooklmLedgerId = v;
+          await this.plugin.saveSettings();
+          this.render();
+        },
       });
 
       const newLedBtn = ctlRow.createEl("button", {
@@ -9906,6 +10062,7 @@ function createCommandCenterViewClass(deps) {
         type: "button",
         cls: `tpt-cc-pill${this.nlmPacketMode === "delta" ? " is-active" : ""}`,
         text: `⚡ Delta Packet (${delta.deltaCount} new)`,
+        attr: { "aria-pressed": this.nlmPacketMode === "delta" ? "true" : "false" },
       });
       setObsTip(deltaPill, "Emits ONLY newly triaged or re-synthesized sources since your last confirmed NotebookLM upload");
       deltaPill.addEventListener("click", () => {
@@ -9917,6 +10074,7 @@ function createCommandCenterViewClass(deps) {
         type: "button",
         cls: `tpt-cc-pill${this.nlmPacketMode === "full" ? " is-active" : ""}`,
         text: `📚 Full Packet (${delta.totalCount})`,
+        attr: { "aria-pressed": this.nlmPacketMode === "full" ? "true" : "false" },
       });
       setObsTip(fullPill, "Emits every triaged source in the active scope");
       fullPill.addEventListener("click", () => {
@@ -9929,6 +10087,7 @@ function createCommandCenterViewClass(deps) {
         type: "button",
         cls: `tpt-cc-pill${this.nlmPacketDepth !== "fulltext" ? " is-active" : ""}`,
         text: "🖍️ Highlights Only",
+        attr: { "aria-pressed": this.nlmPacketDepth !== "fulltext" ? "true" : "false" },
       });
       setObsTip(hlDepthPill, "Compiles verified highlights and thesis anchors only (fastest)");
       hlDepthPill.addEventListener("click", () => {
@@ -9940,6 +10099,7 @@ function createCommandCenterViewClass(deps) {
         type: "button",
         cls: `tpt-cc-pill${this.nlmPacketDepth === "fulltext" ? " is-active" : ""}`,
         text: "📖 Full-Text (350k Chunked)",
+        attr: { "aria-pressed": this.nlmPacketDepth === "fulltext" ? "true" : "false" },
       });
       setObsTip(ftDepthPill, "Compiles page-anchored [p. X | @citekey] full text split into 350,000-word NotebookLM bundles");
       ftDepthPill.addEventListener("click", () => {
@@ -10232,11 +10392,11 @@ function createCommandCenterViewClass(deps) {
       prmActs.createSpan({ cls: "tpt-cc-muted", text: activeTplMeta.description });
       prmCard.createEl("pre", { cls: "tpt-cc-rubric-pre tpt-cc-nlm-pre", text: livePromptText });
 
-      // ── Card 3: Verified Return Loop -> Citation Provenance Auditor ──────
+      // ── Card 3: Verified Return Loop -> Citation Provenance ──────────────
       const retCard = container.createDiv({ cls: "tpt-cc-card tpt-cc-mt-12" });
       retCard.createEl("h3", {
         cls: "tpt-cc-card-title",
-        text: "3. 📥 Capture & Verify NotebookLM Synthesis (Return Loop → Citation Provenance Auditor)",
+        text: "3. 📥 Capture & Verify NotebookLM Synthesis (Return Loop → Citation Provenance)",
       });
       retCard.createDiv({
         cls: "tpt-cc-muted tpt-cc-mb-8",
@@ -10326,8 +10486,8 @@ function createCommandCenterViewClass(deps) {
       setObsTip(
         verBtn,
         hasProv
-          ? "Save/open the current NotebookLM synthesis (or latest saved synthesis asset) and audit every quote & page locator via Citation Provenance Auditor"
-          : "Enable Citation Provenance Auditor for automated claim-to-quote verification"
+          ? "Save/open the current NotebookLM synthesis (or latest saved synthesis asset) and audit every quote & page locator via Citation Provenance"
+          : "Enable Citation Provenance for automated claim-to-quote verification"
       );
       verBtn.addEventListener("click", async () => {
         if (lastSaved && lastSaved.file) {
@@ -10622,8 +10782,9 @@ function createCommandCenterViewClass(deps) {
       const chronInCart = Boolean(this.shareCart?.ingredients?.includeStudyChronicle);
       const addChronCartBtn = actBar.createEl("button", {
         type: "button",
-        cls: `tpt-cc-btn${chronInCart ? " tpt-cc-btn-accent" : ""}`,
+        cls: `tpt-cc-btn aa-share-toggle-btn${chronInCart ? " is-loaded-toggle" : ""}`,
         text: chronInCart ? "✓ In Share Kit" : "🎁 + Share Kit",
+        attr: { "aria-pressed": chronInCart ? "true" : "false" },
       });
       setObsTip(
         addChronCartBtn,
@@ -10869,18 +11030,29 @@ function createCommandCenterViewClass(deps) {
         this.render();
       };
       if (vaultMdFiles.length > 0) {
-        const fileSel = loadBox.createEl("select", { attr: { style: "width:100%;margin-bottom:6px;" } });
-        for (const vf of vaultMdFiles.slice(0, 40)) {
-          fileSel.createEl("option", { value: vf.path, text: vf.name });
-        }
-        const optLbl = loadBox.createEl("label", { attr: { style: "display:flex;align-items:center;gap:6px;font-size:10.5px;margin-bottom:6px;cursor:pointer;" } });
-        const optCb = optLbl.createEl("input", { type: "checkbox" });
-        optCb.checked = activateOnThisLoad;
-        optCb.addEventListener("change", () => { activateOnThisLoad = optCb.checked; });
-        optLbl.createSpan({ text: "⚡ Make Active immediately (off = 👁️ Inspect Only)" });
+        const fileSel = mountCcAvionicsSelect(loadBox, {
+          app: this.app,
+          compact: true,
+          cls: "tpt-cc-full-width-sel",
+          heading: "VAULT STUDY CHRONICLES & SLICES",
+          value: vaultMdFiles[0].path,
+          options: vaultMdFiles.slice(0, 40).map((vf) => ({ value: vf.path, label: vf.name })),
+        });
+        fileSel.style.width = "100%";
+        fileSel.style.marginBottom = "6px";
+        const rockerHost = loadBox.createDiv({ attr: { style: "margin-bottom:6px;" } });
+        mountCcAvionicsRocker(rockerHost, {
+          compact: true,
+          label: "Make Active immediately",
+          value: activateOnThisLoad,
+          tip: "OFF opens safely in Read-Only Inspect Mode first; ON activates immediately with 1-click Undo",
+          onChange: (v) => {
+            activateOnThisLoad = Boolean(v);
+          },
+        });
 
         const loadVaultBtn = loadBox.createEl("button", { type: "button", cls: "tpt-cc-btn", text: "📂 Load Selected Study", attr: { style: "width:100%;" } });
-        setObsTip(loadVaultBtn, "Load the selected vault Study Chronicle or L0–L5 slice (opens safely in 👁️ Inspect Mode unless Make Active is checked)");
+        setObsTip(loadVaultBtn, "Load the selected vault Study Chronicle or L0–L5 slice (opens safely in 👁️ Inspect Mode unless Make Active is ON)");
         loadVaultBtn.addEventListener("click", async () => {
           const af = appRef && appRef.vault && appRef.vault.getAbstractFileByPath(fileSel.value);
           if (!af) return;
@@ -10948,24 +11120,34 @@ function createCommandCenterViewClass(deps) {
         "Help: 50-run history cap, 📌 Pinning milestones, and Longitudinal Delta comparison"
       );
       const histFilter = this._chronHistFilter || "ALL";
-      const filterSel = histCard.createEl("select", { attr: { style: "width:100%;margin:4px 0 6px;" } });
-      filterSel.createEl("option", { value: "ALL", text: "All Stages (L0–L5)" });
-      for (const sp of pipeCore.CHRONICLE_LEVEL_SPECS) {
-        const oEl = filterSel.createEl("option", { value: sp.code, text: `${sp.code} — ${sp.title}` });
-        if (histFilter === sp.code) oEl.selected = true;
-      }
-      filterSel.addEventListener("change", () => {
-        this._chronHistFilter = filterSel.value;
-        this.render();
+      const filterSel = mountCcAvionicsSelect(histCard, {
+        app: this.app,
+        compact: true,
+        cls: "tpt-cc-full-width-sel",
+        heading: "FILTER RUN HISTORY STAGE",
+        value: histFilter,
+        options: [
+          { value: "ALL", label: "All Stages (L0–L5)" },
+          ...pipeCore.CHRONICLE_LEVEL_SPECS.map((sp) => ({ value: sp.code, label: `${sp.code} — ${sp.title}` })),
+        ],
+        onChange: (v) => {
+          this._chronHistFilter = v;
+          this.render();
+        },
       });
-      const pinOnlyLbl = histCard.createEl("label", { attr: { style: "display:flex;align-items:center;gap:6px;font-size:10.5px;margin-bottom:6px;cursor:pointer;" } });
-      const pinOnlyCb = pinOnlyLbl.createEl("input", { type: "checkbox" });
-      pinOnlyCb.checked = Boolean(this._chronHistPinnedOnly);
-      pinOnlyCb.addEventListener("change", () => {
-        this._chronHistPinnedOnly = pinOnlyCb.checked;
-        this.render();
+      filterSel.style.width = "100%";
+      filterSel.style.margin = "4px 0 6px";
+      const pinOnlyHost = histCard.createDiv({ attr: { style: "margin-bottom:6px;" } });
+      mountCcAvionicsRocker(pinOnlyHost, {
+        compact: true,
+        label: "Pinned milestones only",
+        value: Boolean(this._chronHistPinnedOnly),
+        tip: "Filter Run History strictly to pinned milestone runs",
+        onChange: (v) => {
+          this._chronHistPinnedOnly = Boolean(v);
+          this.render();
+        },
       });
-      pinOnlyLbl.createSpan({ text: "Show 📌 Pinned milestones only" });
 
       const matchingRuns = store.runHistory.filter((r) => (histFilter === "ALL" || r.levelCode === histFilter) && (!this._chronHistPinnedOnly || r.pinned));
       const maxShown = this._chronHistShowAll ? 60 : 12;
@@ -10982,8 +11164,8 @@ function createCommandCenterViewClass(deps) {
           rCopy.createDiv({ cls: "tpt-cc-muted", attr: { style: "font-size:9.8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" }, text: r.headline || r.studyName });
           const pinBtn = rRow.createEl("button", {
             type: "button",
-            cls: "tpt-cc-btn",
-            attr: { style: `padding:2px 5px;opacity:${r.pinned ? "1" : "0.55"};` },
+            cls: `tpt-cc-btn${r.pinned ? " tpt-cc-btn-accent" : ""}`,
+            attr: { style: `padding:2px 5px;opacity:${r.pinned ? "1" : "0.55"};`, "aria-pressed": r.pinned ? "true" : "false" },
             text: "📌",
           });
           setObsTip(pinBtn, r.pinned ? "Pinned milestone (never ages out) — click to unpin" : "Pin this milestone run so it never ages out of auto-save history");
@@ -11015,12 +11197,16 @@ function createCommandCenterViewClass(deps) {
         "Help: Auto-save, Auto-activate safety, Cross-App Sync, and Library Sentinel Stale Watch"
       );
       const mkToggle = (label, checked, tip, onChange) => {
-        const lbl = cfgCard.createEl("label", { attr: { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;margin-top:7px;cursor:pointer;" } });
-        const sp = lbl.createSpan({ text: label });
-        setObsTip(sp, tip);
-        const cb = lbl.createEl("input", { type: "checkbox" });
-        cb.checked = Boolean(checked);
-        cb.addEventListener("change", () => onChange(cb.checked));
+        const rowHost = cfgCard.createDiv({ attr: { style: "margin-top:6px;" } });
+        const rk = mountCcAvionicsRocker(rowHost, {
+          compact: true,
+          label,
+          value: Boolean(checked),
+          tip,
+          onChange: (v) => onChange(Boolean(v)),
+        });
+        rk.style.width = "100%";
+        rk.style.justifyContent = "space-between";
       };
       mkToggle("Auto-save stage runs internally", settings.chronicleAutoSaveInternal, "Automatically record stage runs to rolling Run History", async (v) => {
         await rt.updateSettings({ chronicleAutoSaveInternal: v });
@@ -11034,7 +11220,7 @@ function createCommandCenterViewClass(deps) {
         await rt.updateSettings({ chronicleAutoActivateOnImport: v });
         this.render();
       });
-      mkToggle("Cross-App Zotero ↔ Obsidian sync", settings.chronicleCrossAppSync, "Sync active Study Chronicle over localhost:23119. Turn OFF to inspect external studies in Zotero while isolating your Obsidian study.", async (v) => {
+      mkToggle("Cross-App Zotero ↔ Obsidian sync", settings.chronicleCrossAppSync, `Sync active Study Chronicle over localhost:${zChronPort}. Turn OFF to inspect external studies in Zotero while isolating your Obsidian study.`, async (v) => {
         await rt.updateSettings({ chronicleCrossAppSync: v });
         this.render();
       });
@@ -11045,19 +11231,23 @@ function createCommandCenterViewClass(deps) {
         sentTitle,
         "Watches 6 upstream hygiene signals across your active cohort: (1) Retracted papers, (2) Upgraded preprints, (3) Missing/broken PDF attachments, (4) Missing DOIs, (5) Unmerged duplicates, and (6) Unverified Citation Provenance quotes."
       );
-      const sentSel = sentWrap.createEl("select", { attr: { style: "width:100%;" } });
-      for (const [val, txt] of [
-        ["auto", "Auto — Flag Active Study Stale (Default)"],
-        ["on", "On — Flag All Chronicles in Library"],
-        ["off", "Off — Disable Sentinel Stale Alerts"],
-      ]) {
-        const oEl = sentSel.createEl("option", { value: val, text: txt });
-        if (settings.sentinelStaleMode === val) oEl.selected = true;
-      }
-      sentSel.addEventListener("change", async () => {
-        await rt.updateSettings({ sentinelStaleMode: sentSel.value });
-        this.render();
+      const sentSel = mountCcAvionicsSelect(sentWrap, {
+        app: this.app,
+        compact: true,
+        cls: "tpt-cc-full-width-sel",
+        heading: "LIBRARY SENTINEL STALE WATCH",
+        value: settings.sentinelStaleMode || "auto",
+        options: [
+          { value: "auto", label: "Auto — Flag Active Study Stale (Default)" },
+          { value: "on", label: "On — Flag All Chronicles in Library" },
+          { value: "off", label: "Off — Disable Sentinel Stale Alerts" },
+        ],
+        onChange: async (v) => {
+          await rt.updateSettings({ sentinelStaleMode: v });
+          this.render();
+        },
       });
+      sentSel.style.width = "100%";
 
       const grid = main.createDiv({ cls: "tpt-cc-chron-levels-grid" });
       for (const spec of pipeCore.CHRONICLE_LEVEL_SPECS) {
@@ -11162,7 +11352,7 @@ function createCommandCenterViewClass(deps) {
           L2: ["taxonomy-pdf-triage:batch-analyze-vault-pdfs", "Batch Triage", null, null],
           L3: ["taxonomy-constellation:open-constellation", "Constellation", null, "taxonomy-constellation-view"],
           "L3.5": ["evidence-loom:open-evidence-loom", "Evidence Loom", null, "evidence-loom-workspace"],
-          L4: ["citation-provenance:open-sidebar", "Provenance Auditor", null, "citation-provenance-audit"],
+          L4: ["citation-provenance:open-sidebar", "Citation Provenance", null, "citation-provenance-audit"],
           L5: ["atelier-organon:open-workbench", "Atelier Organon", null, "atelier-organon-workbench"],
         };
         const stageLaunch = openStageMap[spec.code];
@@ -11227,8 +11417,9 @@ function createCommandCenterViewClass(deps) {
         const sliceInCart = (allSlicesInCart && Boolean(lv && lv.hasRun)) || sliceLevelsArr.includes(spec.code);
         const kitSliceBtn = cActs.createEl("button", {
           type: "button",
-          cls: `tpt-cc-btn${sliceInCart ? " tpt-cc-btn-accent" : ""}`,
+          cls: `tpt-cc-btn aa-share-toggle-btn${sliceInCart ? " is-loaded-toggle" : ""}`,
           text: sliceInCart ? "✓ In Kit" : "🎁 + Kit",
+          attr: { "aria-pressed": sliceInCart ? "true" : "false" },
         });
         setObsTip(
           kitSliceBtn,
@@ -11311,16 +11502,28 @@ function createCommandCenterViewClass(deps) {
         const selRow = diffCard.createDiv({ attr: { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;" } });
         const idA = this._chronDiffA && store.studies[this._chronDiffA] ? this._chronDiffA : studiesList[0].studyId;
         const idB = this._chronDiffB && store.studies[this._chronDiffB] ? this._chronDiffB : studiesList[Math.min(1, studiesList.length - 1)].studyId;
-        const selA = selRow.createEl("select");
-        const selB = selRow.createEl("select");
-        for (const s of studiesList) {
-          const oa = selA.createEl("option", { value: s.studyId, text: `Baseline A: ${s.studyName}` });
-          if (s.studyId === idA) oa.selected = true;
-          const ob = selB.createEl("option", { value: s.studyId, text: `Comparison B: ${s.studyName}` });
-          if (s.studyId === idB) ob.selected = true;
-        }
-        selA.addEventListener("change", () => { this._chronDiffA = selA.value; this.render(); });
-        selB.addEventListener("change", () => { this._chronDiffB = selB.value; this.render(); });
+        mountCcAvionicsSelect(selRow, {
+          app: this.app,
+          compact: true,
+          heading: "BASELINE STUDY CHRONICLE (A)",
+          value: idA,
+          options: studiesList.map((s) => ({ value: s.studyId, label: `Baseline A: ${s.studyName}` })),
+          onChange: (v) => {
+            this._chronDiffA = v;
+            this.render();
+          },
+        });
+        mountCcAvionicsSelect(selRow, {
+          app: this.app,
+          compact: true,
+          heading: "COMPARISON STUDY CHRONICLE (B)",
+          value: idB,
+          options: studiesList.map((s) => ({ value: s.studyId, label: `Comparison B: ${s.studyName}` })),
+          onChange: (v) => {
+            this._chronDiffB = v;
+            this.render();
+          },
+        });
 
         const cmp = pipeCore.compareStudyChronicles(store.studies[idA], store.studies[idB]);
         const copyDeltaBtn = selRow.createEl("button", { type: "button", cls: "tpt-cc-mini-btn", text: "📋 Copy Delta Table (.md)" });
