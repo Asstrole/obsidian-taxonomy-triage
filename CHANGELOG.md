@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.33.11] - 2027-01-01
+
+- Canonical 17-way Visual Studio Guide catalog upgrade (api._rev = 5: new 4-tab Synthesis Matrix Studio Guide, upgraded Library Sentinel, Living Frontier, Bibliography Chaser, Zotero Desk & Suite Doctor guides) and full GitHub README documentation parity.
+
 ## [1.33.10] - 2027-01-01
 
 - 4-Archetype Avionics modernization across Command Center, Package & Share Console, Study Chronicle & Triage modals, 100% Wayland zero-<select> custom Avionics selectors with Modal Escape isolation, wrapped modal action footers, and 41-module in-suite Component Picker.

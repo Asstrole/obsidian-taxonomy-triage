@@ -157,14 +157,16 @@ describe("ADR-03 & ADR-04 — Frontmatter Property Liberty & Lazy Studio Guide C
     assert.equal(canvasRes.markdown, canvasDoc);
   });
 
-  it("exposes all 15 STUDIO_GUIDE_CATALOG keys via lazy getters and returns null for unknown guide IDs", () => {
+  it("exposes all 16 STUDIO_GUIDE_CATALOG keys via lazy getters and returns null for unknown guide IDs", () => {
     const keys = Object.keys(PipelineCore.STUDIO_GUIDE_CATALOG);
-    assert.equal(keys.length, 15);
+    assert.equal(keys.length, 16);
     assert.equal(PipelineCore.getStudioGuideSpec("unknown-guide-xyz"), null);
     for (const k of keys) {
       const spec = PipelineCore.getStudioGuideSpec(k);
       assert.ok(spec && Array.isArray(spec.tabs) && spec.tabs.length >= 1, `Valid guide spec for ${k}`);
     }
+    const smSpec = PipelineCore.getStudioGuideSpec("synthesis-matrix");
+    assert.equal(smSpec.tabs.length, 4);
     const qsSpec = PipelineCore.getStudioGuideSpec("qualitative-studio");
     assert.equal(qsSpec.tabs.length, 8);
     assert.deepEqual(
