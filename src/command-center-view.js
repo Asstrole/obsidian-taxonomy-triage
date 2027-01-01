@@ -3335,7 +3335,7 @@ function createCommandCenterViewClass(deps) {
           stageId: "l2",
           selfTarget: "command-center",
           bentoSvg: renderTriageLogoBentoSVG(tptUiTheme),
-          title: "Aporia Atelier Command Center",
+          title: "Command Center",
           titleTip: "Aporia Atelier Command Center — Scholarly Research Suite Cockpit, Palettes, Objectives & Assets",
           pathChip: ccPathSpec,
           navView: this,
@@ -3351,7 +3351,7 @@ function createCommandCenterViewClass(deps) {
         topOrbWrap = uhead.rightEl;
       } else {
         const titleTop = titleBlock.createDiv({ cls: "tpt-cc-title-top" });
-        titleTop.createEl("h2", { cls: "aa-ws-title", text: "Aporia Atelier Command Center" });
+        titleTop.createEl("h2", { cls: "aa-ws-title", text: "Command Center" });
         topOrbWrap = titleTop.createDiv({ cls: "tpt-cc-brand-right" });
       }
       if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.appendBetaBadge === "function") {
@@ -3403,34 +3403,6 @@ function createCommandCenterViewClass(deps) {
         }
       });
 
-      const titleMeta = titleBlock.createDiv({ cls: "tpt-cc-title-meta" });
-      const kpiText = `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${allAssets.length} asset${allAssets.length === 1 ? "" : "s"}${supersededAssetsCount > 0 ? ` (${supersededAssetsCount} older)` : ""} · ${totalDrift} drift`;
-      const kpiBadge = titleMeta.createSpan({
-        cls: totalDrift > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok",
-        text: kpiText,
-      });
-      setObsTip(
-        kpiBadge,
-        `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${allAssets.length} indexed Research Assets (${supersededAssetsCount} superseded duplicate(s)), ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
-      );
-      const ccAppRef = this.app || (this.plugin && this.plugin.app) || null;
-      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
-        const chronRt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(ccAppRef);
-        const curChron = chronRt.getDisplayedChronicle();
-        const curTraffic = chronRt.getTrafficLights(curChron);
-        const chronPill = titleMeta.createEl("button", {
-          type: "button",
-          cls: `tpt-cc-badge ${curTraffic.overallStatus === "orange" ? "tpt-cc-badge-warn" : "tpt-cc-badge-ok"}`,
-          attr: { style: "cursor:pointer;margin-left:6px;" },
-          text: `📜 ${chronRt.isInspecting() ? "👁️ " : ""}${curChron.studyName}: ${curTraffic.overallGlyph} ${curTraffic.completedCount}/${curTraffic.totalStages}`,
-        });
-        setObsTip(chronPill, `Study Chronicle — ${curTraffic.overallLabel} (click to open Study Chronicle & Run Library)`);
-        chronPill.addEventListener("click", () => {
-          this.activeTab = "chronicle";
-          this._pendingScrollReset = true;
-          this.render();
-        });
-      }
       appendAporiaAtelierMark(topOrbWrap, { label: "Command Center", sealOnly: true, theme: tptUiTheme });
 
       const moreBtn = topOrbWrap.createEl("button", { type: "button", cls: "tpt-header-more-btn aa-ws-nav-btn" });
@@ -3464,9 +3436,137 @@ function createCommandCenterViewClass(deps) {
         }
       });
 
-      const headerActions = header.createDiv({ cls: "tpt-cc-btn-row" });
+      // ── 2. Prominent Page Navigation Tabs + Fixed Global Study & Utility Deck (Command Center Blue) ──
+      const consoleStack = contentEl.createDiv({ cls: "tpt-cc-console-stack" });
+      const nav = consoleStack.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
+      const tabs = [
+        { id: "cockpit", label: "Cockpit & IRR" },
+        { id: "palettes", label: `Palettes (${savedPalettes.length + 1})` },
+        { id: "objectives", label: `Objectives (${activeProfiles.length})` },
+        { id: "packs", label: `Packs (${packs.length})` },
+        { id: "assets", label: `Assets (${allAssets.length})` },
+        { id: "notebooklm", label: "NotebookLM" },
+        { id: "analytics", label: "Analytics" },
+        { id: "chronicle", label: "Chronicle" },
+      ];
+      for (const tab of tabs) {
+        const btn = nav.createEl("button", {
+          cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
+          text: tab.label,
+          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false", "data-tab-id": tab.id },
+        });
+        btn.addEventListener("click", () => {
+          this._lastDomainTab = tab.id;
+          this.activeTab = tab.id;
+          this._pendingScrollReset = true;
+          this.render();
+        });
+      }
 
-      const newObjBtn = headerActions.createEl("button", {
+      const studyDeck = consoleStack.createDiv({ cls: "tpt-cc-study-deck" });
+      const titleMeta = studyDeck.createDiv({ cls: "tpt-cc-title-meta tpt-cc-study-telemetry-row" });
+      const ccAppRef = this.app || (this.plugin && this.plugin.app) || null;
+      if (typeof AporiaPipelineGuideUI !== "undefined" && typeof AporiaPipelineGuideUI.getObsidianChronicleRuntime === "function") {
+        const chronRt = AporiaPipelineGuideUI.getObsidianChronicleRuntime(ccAppRef);
+        const chronStore = chronRt.getStore();
+        const chronSettings = (chronStore && chronStore.settings) || {};
+        const curChron = chronRt.getDisplayedChronicle();
+        const isChronInspecting = chronRt.isInspecting();
+        const curTraffic = chronRt.getTrafficLights(curChron);
+        const orangeCnt = Math.max(0, Number(curTraffic.orangeCount || 0));
+        const compCnt = Math.max(0, Number(curTraffic.completedCount || 0));
+        const totCnt = Math.max(1, Number(curTraffic.totalStages || 8));
+        const freshCnt = Math.max(0, compCnt - orangeCnt);
+        const ledTone = curTraffic.overallStatus === "green" ? "is-fresh" : compCnt > 0 ? "is-active" : "is-idle";
+        const chronPill = titleMeta.createEl("button", {
+          type: "button",
+          cls: `tpt-cc-badge tpt-cc-study-status-btn${this.activeTab === "chronicle" ? " is-current-tab" : ""}`,
+        });
+        chronPill.createSpan({ cls: `tpt-cc-study-led ${ledTone}` });
+        chronPill.createSpan({
+          cls: "tpt-cc-study-mode",
+          text: isChronInspecting ? "👁️ INSPECT" : "ACTIVE",
+        });
+        chronPill.createSpan({
+          cls: "tpt-cc-study-name",
+          text: curChron.studyName,
+        });
+        chronPill.createSpan({ cls: "tpt-cc-study-sep", text: "·" });
+        const progEl = chronPill.createSpan({ cls: "tpt-cc-study-progress" });
+        progEl.createSpan({ text: `${compCnt}/${totCnt}` });
+        if (compCnt === 0) {
+          progEl.createSpan({ cls: "tpt-cc-study-unrun", text: " unrun" });
+        } else if (orangeCnt > 0 && freshCnt > 0) {
+          progEl.createSpan({ text: " (" });
+          progEl.createSpan({ cls: "tpt-cc-study-stale", text: `${orangeCnt} stale` });
+          progEl.createSpan({ text: " · " });
+          progEl.createSpan({ cls: "tpt-cc-study-fresh", text: `${freshCnt} fresh` });
+          progEl.createSpan({ text: ")" });
+        } else if (orangeCnt > 0) {
+          progEl.createSpan({ text: " " });
+          progEl.createSpan({ cls: "tpt-cc-study-stale", text: `(${orangeCnt} stale)` });
+        } else {
+          progEl.createSpan({ cls: "tpt-cc-study-fresh", text: " fresh" });
+        }
+        setObsTip(chronPill, `Study Chronicle (${isChronInspecting ? "Read-Only Inspect Mode" : "Active Study"}) — ${curChron.studyName}: ${compCnt}/${totCnt} stages (${curTraffic.overallLabel}). Click to open Study Chronicle & Run Library.`);
+        chronPill.addEventListener("click", () => {
+          this.activeTab = "chronicle";
+          this._pendingScrollReset = true;
+          this.render();
+        });
+
+        const syncOwn =
+          this._chronZoteroSyncOwnership && this._chronZoteroSyncOwnership.studyId === curChron.studyId
+            ? this._chronZoteroSyncOwnership
+            : null;
+        let syncPillText = "🛡️ Isolated per-study";
+        let syncPillTip = "Cross-App Zotero sync is OFF — this Study Chronicle stays strictly local and isolated per-study.";
+        let syncOwnershipVal = "isolated";
+        if (isChronInspecting) {
+          syncPillText = "🛡️ Isolated per-study";
+          syncPillTip = `Read-Only Inspect Mode ("${curChron.studyId}") — external studies never merge into your active Zotero/Obsidian Chronicle.`;
+        } else if (chronSettings.chronicleCrossAppSync) {
+          if (syncOwn && (syncOwn.reason === "study-id-mismatch" || syncOwn.reason === "cross-app-sync-disabled")) {
+            syncPillText = "🛡️ Isolated per-study";
+            syncPillTip =
+              syncOwn.reason === "study-id-mismatch"
+                ? `Strict studyId isolation active — Zotero Desktop is on a different study, so "${curChron.studyId}" did not merge across studies.`
+                : `Zotero Desktop has Cross-App Chronicle Sync disabled — "${curChron.studyId}" remains isolated locally.`;
+          } else if (syncOwn && !syncOwn.synced) {
+            syncPillText = "🛡️ Isolated per-study";
+            syncPillTip = `Strict studyId sync armed for "${curChron.studyId}" — Zotero Desktop :${this.getZoteroPort()} is currently unreachable.`;
+          } else {
+            syncPillText = "🔗 Syncing exact studyId";
+            syncOwnershipVal = "exact-study-id";
+            syncPillTip = `Strict studyId sync enabled for "${curChron.studyId}" — only matching studyId runs merge with Zotero Desktop (:${this.getZoteroPort()}); unrelated studies in other vaults stay isolated.`;
+          }
+        }
+        const syncPill = titleMeta.createSpan({
+          cls: "tpt-cc-badge tpt-cc-badge-cyan-subtle tpt-cc-chron-sync-pill",
+          text: syncPillText,
+          attr: { "data-sync-ownership": syncOwnershipVal },
+        });
+        setObsTip(syncPill, syncPillTip);
+      }
+
+      const objSummary = armedCount === activeProfiles.length
+        ? `${activeProfiles.length} obj (${armedCount} armed)`
+        : `${activeProfiles.length} obj · ${armedCount} armed`;
+      const kpiText = `${objSummary} · ${packs.length} packs · ${allAssets.length} asset${allAssets.length === 1 ? "" : "s"} · ${totalDrift} drift`;
+      const kpiBadge = titleMeta.createSpan({
+        cls: "tpt-cc-badge tpt-cc-badge-cyan-subtle tpt-cc-kpi-readout",
+        text: kpiText,
+      });
+      setObsTip(
+        kpiBadge,
+        `${activeProfiles.length} active Research Objectives (${armedCount} armed in Batch Queue), ${packs.length} Methodology Packs, ${allAssets.length} indexed Research Assets (${supersededAssetsCount} superseded duplicate(s)), ${driftInfo.driftedCount} drifted suite plugin(s), ${driftedObjCount} objective(s) with unsaved Vault .md edits`
+      );
+
+      const headerActions = studyDeck.createDiv({ cls: "tpt-cc-btn-row tpt-cc-study-actions-row" });
+      const leftActions = headerActions.createDiv({ cls: "tpt-cc-study-actions-left" });
+      const rightActions = headerActions.createDiv({ cls: "tpt-cc-study-actions-right" });
+
+      const newObjBtn = leftActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "+ New Objective",
       });
@@ -3476,7 +3576,7 @@ function createCommandCenterViewClass(deps) {
         this.openObjectiveStudio(null);
       });
 
-      const savePackBtn = headerActions.createEl("button", {
+      const savePackBtn = leftActions.createEl("button", {
         cls: "tpt-cc-btn",
         text: "📸 Save Current as Pack",
       });
@@ -3488,7 +3588,7 @@ function createCommandCenterViewClass(deps) {
       });
 
       if (snapshots.length > 0) {
-        const restoreBtn = headerActions.createEl("button", {
+        const restoreBtn = leftActions.createEl("button", {
           cls: "tpt-cc-btn",
           text: `↩ Time-Machine… (${snapshots.length})`,
         });
@@ -3504,7 +3604,7 @@ function createCommandCenterViewClass(deps) {
         assets: allAssets,
         objectiveDriftCount: driftedObjCount,
       });
-      const handymanBtn = headerActions.createEl("button", {
+      const handymanBtn = rightActions.createEl("button", {
         cls: `tpt-cc-btn tpt-cc-btn-handyman is-${handymanPill.tone}`,
         text: handymanPill.label,
       });
@@ -3530,7 +3630,7 @@ function createCommandCenterViewClass(deps) {
       const shareCtaLabel = stagedDeliverables > 0
         ? `📦 Package & Share (${stagedDeliverables})`
         : "📦 Package & Share";
-      const shareCta = headerActions.createEl("button", {
+      const shareCta = rightActions.createEl("button", {
         cls: `mod-cta tpt-cc-share-cta${stagedDeliverables > 0 ? " has-staged" : ""}${isShareConsoleActive ? " is-active" : ""}`,
         text: shareCtaLabel,
         attr: { "aria-pressed": isShareConsoleActive ? "true" : "false" },
@@ -3577,32 +3677,6 @@ function createCommandCenterViewClass(deps) {
         this._pendingScrollReset = true;
         this.render();
       });
-
-      // ── 2. Prominent Page Navigation Tabs (8 Domain Workspaces; Package & Share promoted to global header CTA) ──
-      const nav = contentEl.createDiv({ cls: "tpt-cc-tabs", attr: { role: "tablist" } });
-      const tabs = [
-        { id: "cockpit", label: "Cockpit & IRR" },
-        { id: "palettes", label: `Palettes (${savedPalettes.length + 1})` },
-        { id: "objectives", label: `Objectives (${activeProfiles.length})` },
-        { id: "packs", label: `Packs (${packs.length})` },
-        { id: "assets", label: `Assets (${allAssets.length})` },
-        { id: "notebooklm", label: "NotebookLM" },
-        { id: "analytics", label: "Analytics" },
-        { id: "chronicle", label: "Chronicle" },
-      ];
-      for (const tab of tabs) {
-        const btn = nav.createEl("button", {
-          cls: `tpt-cc-tab-btn${this.activeTab === tab.id ? " is-active" : ""}`,
-          text: tab.label,
-          attr: { role: "tab", "aria-selected": this.activeTab === tab.id ? "true" : "false", "data-tab-id": tab.id },
-        });
-        btn.addEventListener("click", () => {
-          this._lastDomainTab = tab.id;
-          this.activeTab = tab.id;
-          this._pendingScrollReset = true;
-          this.render();
-        });
-      }
 
       // ── 3. Tab Body ───────────────────────────────────────────────────────
       const isMatrixTab = this.activeTab === "objectives" || this.activeTab === "packs" || this.activeTab === "assets";
@@ -10691,54 +10765,6 @@ function createCommandCenterViewClass(deps) {
         notifyHere(`Created new active Study Chronicle "${baseName}" — type to give it a study title.`);
         this.render();
       });
-
-      const statusWrap = row1.createDiv({ cls: "tpt-cc-chron-status-wrap" });
-      statusWrap.createSpan({
-        cls: inspecting
-          ? "tpt-cc-badge tpt-cc-badge-warn"
-          : traffic.overallStatus === "orange"
-          ? "tpt-cc-badge tpt-cc-badge-warn"
-          : traffic.overallStatus === "green"
-          ? "tpt-cc-badge tpt-cc-badge-ok"
-          : "tpt-cc-badge",
-        text: inspecting
-          ? `👁️ Inspect Only · ${traffic.overallGlyph} ${traffic.completedCount}/${traffic.totalStages}`
-          : `⚡ Active Study · ${traffic.overallGlyph} ${traffic.overallLabel}`,
-      });
-      const syncOwn =
-        this._chronZoteroSyncOwnership && this._chronZoteroSyncOwnership.studyId === chron.studyId
-          ? this._chronZoteroSyncOwnership
-          : null;
-      let syncPillText = "🛡️ Isolated per-study";
-      let syncPillCls = "tpt-cc-badge tpt-cc-chron-sync-pill";
-      let syncPillTip =
-        "Cross-App Zotero sync is OFF — this Study Chronicle stays strictly local and isolated per-study.";
-      if (inspecting) {
-        syncPillText = "🛡️ Isolated per-study";
-        syncPillTip = `Read-Only Inspect Mode ("${chron.studyId}") — external studies never merge into your active Zotero/Obsidian Chronicle.`;
-      } else if (settings.chronicleCrossAppSync) {
-        if (syncOwn && (syncOwn.reason === "study-id-mismatch" || syncOwn.reason === "cross-app-sync-disabled")) {
-          syncPillText = "🛡️ Isolated per-study";
-          syncPillCls = "tpt-cc-badge tpt-cc-badge-warn tpt-cc-chron-sync-pill";
-          syncPillTip =
-            syncOwn.reason === "study-id-mismatch"
-              ? `Strict studyId isolation active — Zotero Desktop is on a different study, so "${chron.studyId}" did not merge across studies.`
-              : `Zotero Desktop has Cross-App Chronicle Sync disabled — "${chron.studyId}" remains isolated locally.`;
-        } else if (syncOwn && !syncOwn.synced) {
-          syncPillText = "🛡️ Isolated per-study";
-          syncPillTip = `Strict studyId sync armed for "${chron.studyId}" — Zotero Desktop :${this.getZoteroPort()} is currently unreachable.`;
-        } else {
-          syncPillText = "🔗 Syncing exact studyId";
-          syncPillCls = syncOwn && syncOwn.synced ? "tpt-cc-badge tpt-cc-badge-ok tpt-cc-chron-sync-pill" : "tpt-cc-badge tpt-cc-chron-sync-pill";
-          syncPillTip = `Strict studyId sync enabled for "${chron.studyId}" — only matching studyId runs merge with Zotero Desktop (:${this.getZoteroPort()}); unrelated studies in other vaults stay isolated.`;
-        }
-      }
-      const syncPill = statusWrap.createSpan({
-        cls: syncPillCls,
-        text: syncPillText,
-        attr: { "data-sync-ownership": settings.chronicleCrossAppSync && !inspecting && (!syncOwn || syncOwn.synced) && !(syncOwn && (syncOwn.reason === "study-id-mismatch" || syncOwn.reason === "cross-app-sync-disabled")) ? "exact-study-id" : "isolated" },
-      });
-      setObsTip(syncPill, syncPillTip);
 
       const actBar = topCard.createDiv({ cls: "tpt-cc-chron-top-row tpt-cc-chron-act-row" });
       const snapAllBtn = actBar.createEl("button", {

@@ -89,7 +89,19 @@ function createResearchRadarViewClass({
 
   function makeRadarActionBtn(parentEl, cls, labelText) {
     const btn = parentEl.createEl("button", { type: "button", cls });
-    btn.createSpan({ cls: "tpt-radar-btn-lbl", text: String(labelText || "") });
+    const raw = String(labelText || "");
+    if (/^▶\s+/.test(raw) && typeof mountSvgStringSafely === "function") {
+      const ic = btn.createSpan({ cls: "tpt-radar-play-ic" });
+      if (typeof ic.setAttribute === "function") ic.setAttribute("aria-hidden", "true");
+      const mounted = mountSvgStringSafely(
+        ic,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="8" height="8"><path d="M2.1 1.6 L8.8 5 L2.1 8.4 Z" fill="currentColor"/></svg>`
+      );
+      if (!mounted) ic.textContent = "▶";
+      btn.createSpan({ cls: "tpt-radar-btn-lbl", text: raw.replace(/^▶\s+/, "") });
+      return btn;
+    }
+    btn.createSpan({ cls: "tpt-radar-btn-lbl", text: raw });
     return btn;
   }
 
@@ -1465,7 +1477,28 @@ function createResearchRadarViewClass({
           this.plugin.activateCommandCenterView("chronicle");
         }
       });
-      const statBadge = top.createSpan({
+      const statCluster = top.createDiv({ cls: "tpt-radar-chron-stats" });
+      let objMeta = null;
+      try {
+        objMeta = typeof this.plugin?.getActiveStudySummaryMeta === "function" ? this.plugin.getActiveStudySummaryMeta() : null;
+      } catch (_) {}
+      if (objMeta && typeof objMeta.objectiveCount === "number") {
+        const objBtn = statCluster.createEl("button", {
+          type: "button",
+          cls: "tpt-radar-badge is-mono is-sky is-clickable tpt-radar-chron-stat",
+          text: `${objMeta.objectiveCount} OBJ`,
+        });
+        setObsTip(
+          objBtn,
+          `Active Study Pack: ${objMeta.packName || "Custom"} · ${objMeta.objectiveCount} Research Objective(s) armed — Click to manage in Command Center`
+        );
+        objBtn.addEventListener("click", () => {
+          if (this.plugin && typeof this.plugin.activateCommandCenterView === "function") {
+            this.plugin.activateCommandCenterView("objectives");
+          }
+        });
+      }
+      const statBadge = statCluster.createSpan({
         cls: `tpt-radar-badge is-mono tpt-radar-chron-stat ${traffic.overallStatus === "orange" ? "is-amber" : traffic.overallStatus === "green" ? "is-emerald" : "is-muted"}`,
         text: `${traffic.completedCount}/${traffic.totalStages} STAGES`,
       });
@@ -1646,8 +1679,15 @@ function createResearchRadarViewClass({
         const hasPdf = Boolean(zRow.hasPdf);
         const zCard = contentEl.createDiv({ cls: "tpt-radar-card tpt-radar-calm" });
         const topRow = zCard.createDiv({ cls: "tpt-radar-calm-head" });
-        const badgeRow = topRow.createDiv({ cls: "tpt-radar-pills" });
-        badgeRow.createSpan({ cls: "tpt-radar-badge is-sky", text: "📚 Zotero Desk" });
+        const leadRow = topRow.createDiv({ cls: "tpt-radar-calm-lead" });
+        leadRow.createSpan({ cls: "tpt-radar-badge is-sky", text: "📚 Zotero Desk" });
+        if (hasPdf && typeof this.plugin?.openZoteroDeskTriageWorkspace === "function") {
+          const triageBtn = makeRadarActionBtn(topRow, "tpt-radar-btn is-primary tpt-radar-triage-corner", "▶ Triage Zotero PDF");
+          triageBtn.addEventListener("click", () => {
+            this.plugin.openZoteroDeskTriageWorkspace([zRow], { sourceEl: triageBtn });
+          });
+        }
+        const badgeRow = zCard.createDiv({ cls: "tpt-radar-pills" });
         badgeRow.createSpan({ cls: "tpt-radar-badge is-muted", text: hasPdf ? "📄 PDF Attached · Unsynced Note" : "Metadata Only" });
         if (snap.citekey) {
           const ckBtn = badgeRow.createEl("button", { cls: "tpt-radar-badge is-mono is-clickable", text: `@${snap.citekey}` });
@@ -1656,12 +1696,6 @@ function createResearchRadarViewClass({
           ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
         }
         this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile: null, zRow });
-        if (hasPdf && typeof this.plugin?.openZoteroDeskTriageWorkspace === "function") {
-          const triageBtn = makeRadarActionBtn(topRow, "tpt-radar-btn is-primary tpt-radar-triage-corner", "▶ Triage Zotero PDF");
-          triageBtn.addEventListener("click", () => {
-            this.plugin.openZoteroDeskTriageWorkspace([zRow], { sourceEl: triageBtn });
-          });
-        }
         zCard.createDiv({ cls: "tpt-radar-doc-title", text: snap.title });
         if (snap.authorByline) {
           zCard.createDiv({ cls: "tpt-radar-byline", text: snap.authorByline });
@@ -1773,16 +1807,9 @@ function createResearchRadarViewClass({
         preflightBar.createSpan({ cls: "tpt-radar-preflight-led" });
         preflightBar.createSpan({ cls: "tpt-radar-preflight-lbl", text: "PRE-FLIGHT DOSSIER · STANDBY" });
         const topRow = calmCard.createDiv({ cls: "tpt-radar-calm-head" });
-        const badgeRow = topRow.createDiv({ cls: "tpt-radar-pills" });
-        badgeRow.createSpan({ cls: "tpt-radar-badge is-mono is-sky", text: isPdf ? "PDF" : "MD" });
-        badgeRow.createSpan({ cls: "tpt-radar-badge is-mono is-muted", text: "UNTRIAGED" });
-        if (snap.citekey) {
-          const ckBtn = badgeRow.createEl("button", { cls: "tpt-radar-badge is-mono is-clickable", text: `@${snap.citekey}` });
-          ckBtn.type = "button";
-          setObsTip(ckBtn, `Copy [@${snap.citekey}]`);
-          ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
-        }
-        this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile, zRow: null });
+        const leadRow = topRow.createDiv({ cls: "tpt-radar-calm-lead" });
+        leadRow.createSpan({ cls: "tpt-radar-badge is-mono is-sky", text: isPdf ? "PDF" : "MD" });
+        leadRow.createSpan({ cls: "tpt-radar-badge is-mono is-muted", text: "UNTRIAGED" });
         const triageBtn = makeRadarActionBtn(topRow, "tpt-radar-btn is-primary tpt-radar-triage-corner", "▶ Triage This Paper");
         triageBtn.addEventListener("click", () => {
           if (isPdf) {
@@ -1795,6 +1822,15 @@ function createResearchRadarViewClass({
             });
           }
         });
+        const badgeRow = calmCard.createDiv({ cls: "tpt-radar-pills" });
+        if (snap.citekey) {
+          const ckBtn = badgeRow.createEl("button", { cls: "tpt-radar-badge is-mono is-clickable", text: `@${snap.citekey}` });
+          ckBtn.type = "button";
+          setObsTip(ckBtn, `Copy [@${snap.citekey}]`);
+          ckBtn.addEventListener("click", () => copyTextSafely(`[@${snap.citekey}]`, `Copied [@${snap.citekey}]`, this.contentEl?.ownerDocument));
+        }
+        this.renderPrismaTierQuickGroup(badgeRow, { snap, activeFile, zRow: null });
+        if (!badgeRow.childElementCount) badgeRow.remove();
 
         calmCard.createDiv({ cls: "tpt-radar-doc-title", text: snap.title || activeFile.basename });
         if (snap.authorByline) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.33.12] - 2027-01-01
+
+- **Airy Sky-Cyan `COMMAND CENTER` Masthead & Pinned Global Study & Utility Deck Below Tabs:** Streamlined `.tpt-cc-header` to a clean single-tier Sky-Cyan **`COMMAND CENTER`** workspace masthead and docked a fixed Command-Center-Blue Global Study & Utility Deck (`.tpt-cc-study-deck`) directly beneath the illuminated domain tabs — surfacing `[● ACTIVE | <Study> · 3/8 (N stale)]` (with semantic Chronicle stale-orange / fresh-emerald micro-telemetry), `[🔗 Syncing exact studyId]`, suite KPI counts, `[+ New Objective]`, `[📸 Save Current as Pack]`, `[↩ Time-Machine…]`, sole yellow utility `[🔧 Handyman]`, and `[● 📦 Package & Share]`, alongside a Sky-Cyan `ACTIVE RESEARCH STUDY` edit bar and deduplicated `Chronicle` header card.
+- **Single-Line Sky-Cyan `RESEARCH RADAR` Sidebar Accordion & Optically Centered `21px` `▶ Triage` CTA:** Switched docked `RESEARCH RADAR` to Sky-Cyan (`#38bdf8` / `#0369a1`) matching `TARGET` with `2.5px` left rails, moved `[N OBJ]` onto the `Study Chronicle` card, separated metadata pills onto a dedicated non-overlapping row beneath an optically centered `21px` geometric-SVG `▶ Triage` button, and added content-aware sidebar height auto-fit plus VS-Code-style native top-tab click-to-fold.
+
 ## [1.33.11] - 2027-01-01
 
 - Canonical 17-way Visual Studio Guide catalog upgrade (api._rev = 5: new 4-tab Synthesis Matrix Studio Guide, upgraded Library Sentinel, Living Frontier, Bibliography Chaser, Zotero Desk & Suite Doctor guides) and full GitHub README documentation parity.
